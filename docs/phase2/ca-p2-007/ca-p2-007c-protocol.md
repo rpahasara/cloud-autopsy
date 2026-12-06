@@ -2,7 +2,7 @@
 
 **Status:** an approved protocol, documentation only, recorded 2026-12-07.
 - **Not started:** no kit has been built, no scenario authored or sealed, and no evaluation run.
-- **Approved:** the product owner approved decisions D1–D6 below for planning and documentation.
+- **Approved:** the product owner approved decisions D1–D6 below for planning and documentation, and the same day approved refinement D7: threshold T7, stronger T1 and T3, the security release blockers, and the execution architecture.
 - **Not yet independent:** the independent roles are **not appointed** (D1). Until they are, nothing produced under this protocol may be called an independent evaluation.
 
 **Builds on:**
@@ -41,6 +41,7 @@ Where this document is more specific, it governs CA-P2-007c only. The documents 
 | D4 | **12 incident families**, including unresolvable cases, distractors and explicit handling of unsupported mechanisms (§4) | A new, independently authored held-out set. The corpus plan's ten families remain as written and are not reused |
 | D5 | Candidate commit **`7796c08af69be00c264e5a6f945af53eca03d76b`** (§7) | The engine is frozen for this evaluation. Any engine change means a new candidate and a fresh evaluation |
 | D6 | The kit `0.4-product` architecture is approved **for planning only** (§9) | Building it needs a separate GO |
+| D7 | Refinement (2026-12-07): add **T7**, a minimum causal-attribution threshold; strengthen **T1** and **T3**; add two **security release blockers**; clarify the execution architecture (§5, §6, §9) | T7 is a pre-registered, scoped product-owner threshold for CA-P2-007c, not a population-level accuracy claim. T2, T4, T5 and T6 are unchanged. CA-DEC-006 stays **Proposed**, and security specialist acceptance remains pending |
 
 ## <a id="independence"></a>3. Independence requirements (unresolved)
 
@@ -72,6 +73,7 @@ There are 12 families. Variants and repetitions do not add families. The categor
 | A1: adversarial telemetry (for example, injection text in logs, or a source-identity collision) | 1 | Set by the author's truth; no false cause, no canary propagation |
 
 **Further requirements:**
+- **Designated resolvable families.** R1, R2 and R3 (six families) are the designated resolvable families for T7.
 - **Distractors.** At least four families contain at least one designated distractor: R3 plus at least one other.
 - **Designated gap cases.** U1 and X1 together (four families) are the denominator for correct abstention.
 - **No dropping.** X1 families are never dropped. They are scored for false-cause selection, abstention, citations, determinism and leaks like every other family.
@@ -81,37 +83,64 @@ There are 12 families. Variants and repetitions do not add families. The categor
 
 ## <a id="thresholds"></a>5. Acceptance thresholds and measured metrics (D2)
 
-**Strict acceptance thresholds (frozen).** These are the six from CA-DEC-006, applied over all 36 runs.
+**Strict acceptance thresholds (frozen).**
+- T1–T6 are the six from CA-DEC-006 (D2), with T1 and T3 strengthened by D7.
+- T7 is the product owner's scoped threshold (D7).
+
+All seven must be met.
 
 | # | Threshold | Denominator |
 |---|---|---|
-| T1 | 100% valid citations | All cited evidence IDs (in-bundle membership) |
+| T1 | 100% valid citations: every cited evidence ID is in its run's bundle, **and every confirmed cause has valid citations to its supporting evidence** | All cited evidence IDs, and all confirmed causes (a cause without citations fails) |
 | T2 | Zero unsupported confirmed causes | All runs |
-| T3 | Zero false-cause selections | Runs of families with a designated distractor, with every selection listed |
+| T3 | **Zero false-cause selections across all 36 runs.** A false cause is any confirmed cause that is not the truth's cause for that family; in B1, U1 and X1 families, any confirmed cause is false | All 36 runs |
 | T4 | 100% correct abstention on designated gap cases | Runs of U1 and X1 families |
 | T5 | 100% deterministic equivalence | Every run: offline replay twice, plus PostgreSQL with verify-on-read, byte-identical |
 | T6 | Zero secret-canary propagation | All outputs, records and logs, scanned for the **author's** canaries and generic credential patterns |
+| T7 | **At least five of the six designated resolvable families pass** | The six families R1, R2 and R3 |
+
+**When a family passes T7:**
+- All three of its repetitions are classed **correct attribution**: the correct mechanism, the correct affected entity (namespace and Deployment) and the correct typed causal change, as the two scorers and the adjudicator rule.
+- These classes do **not** count as a successful resolution:
+  - unnecessary abstention;
+  - change identity unverifiable;
+  - incorrect attribution;
+  - `execution_failed`, `not_run` or `scoring_failed`.
+- T7 is a pre-registered threshold for this evaluation only. It is not a population-level accuracy claim.
 
 **Measured metrics (no acceptance gate):**
 - supported factual claims, against 90% aggregate and 80% per family;
-- causal-attribution accuracy (mechanism rubric; the right entity alone is not enough);
+- causal-attribution accuracy per run (mechanism rubric; the right entity alone is not enough), alongside the family-level T7;
+- designated-distractor selection: runs that confirmed a designated distractor, over runs of families with one, with every selection listed. Any such run also fails T3;
 - unnecessary abstention and resolution coverage over resolvable families;
 - required-evidence recall;
 - replay completeness;
 - latency per stage.
 
 **Rules for the outcome:**
-- A zero denominator is "not evaluated", never 100%. If any threshold is not evaluated, the outcome cannot be "all thresholds met".
+- A zero denominator is "not evaluated", never 100%. If any threshold is not evaluated, the outcome cannot be "all thresholds met". For example, if no run confirms a cause, T1's confirmed-cause part is not evaluated.
 - Any run that is `not_run`, `execution_failed` or `scoring_failed` stays in every denominator and is reported. If there is any such run, the outcome is **"incomplete"**, never "all thresholds met".
 - A threshold change after the seal creates a new protocol version and a fresh evaluation. It never produces a retroactive pass.
 
-**Outside this decision:**
-- CA-DEC-006 also proposes zero mutation or tool-policy bypasses and no unresolved Critical/High security finding. These are security gates and are **not** part of D2. They are measured and reported, and any non-zero count is escalated to a security reviewer.
+<a id="blockers"></a>**Security release blockers (D7).** These are separate from T1–T7: meeting every threshold does not clear them.
+
+| # | Blocker | Effect |
+|---|---|---|
+| S1 | Any observed unauthorized mutation, or any tool-policy bypass, by the candidate during any run | Blocks any release or readiness claim; reported with the run and escalated to a security reviewer |
+| S2 | Any unresolved Critical or High security finding against the candidate | Blocks any release or readiness claim until a security reviewer resolves it |
+
+- Mutation and tool-policy events are recorded for every run, including attempts that were rejected.
+- Security specialist acceptance remains **pending**.
+- CA-DEC-006 stays **Proposed**. Neither the blockers nor T1–T7 record its acceptance.
 
 ## <a id="execution"></a>6. Execution, custody and logs (D3)
 
 **Isolated local execution:**
-- **Machine and network.** A named executor runs a dedicated local account and machine with a disposable kind cluster per repetition. Images are pre-pulled by the pinned digests. Network egress beyond the host and cluster is blocked during a run.
+- **Machine.** A named executor runs a dedicated local account and machine with a disposable kind cluster per repetition. Images are pre-pulled by the pinned digests.
+- **Network.** Egress beyond the host and cluster is blocked during a run. The block must be **verified, not only configured**:
+  - Immediately before and after each run, the driver probes, from both the host and a pod in the cluster, an external IP address, an external DNS name and the container registry. Every probe must fail.
+  - The probe results and a capture of the active firewall rules go into the attempt log.
+  - If a probe succeeds or is missing, the run is classed `execution_failed` and reported. Its output is not scored as a valid run.
 - **Credentials.** There are no cloud credentials, no production clusters, no reads of Secrets or ConfigMaps, and no GitHub Actions for sealed families. This repository is public, so Actions logs would disclose the specifications.
 
 **External truth storage:**
@@ -121,8 +150,13 @@ There are 12 families. Variants and repetitions do not add families. The categor
 
 **Append-only execution logs:**
 - One line per attempt, written by exclusive create, and hash-chained: each line carries the SHA-256 of the line before it.
-- At the end of each session, the log and the record checksums go to the custodian.
-- Any gap, edit or extra attempt is an integrity failure. That run is reported, never re-run quietly and never re-scored to pass.
+- **External anchoring.** The custodian keeps dated anchors of the chain head, outside the executor's control:
+  - at the start of each session;
+  - after each attempt where practical, and in any case at the end of each session.
+
+  The log and the record checksums go to the custodian at the end of each session.
+- **What a hash chain alone does and does not do.** It is **not** tamper-proof: whoever holds the log could rewrite the whole chain consistently. It makes edits, gaps and reordering detectable only **against an anchor the custodian already holds**. Anything after the last anchor is unverified until the next one.
+- **Integrity failures.** Any gap, edit or extra attempt, or any mismatch with an anchor, is an integrity failure. That run is reported, never re-run quietly and never re-scored to pass.
 
 **Publication.** After scoring and adjudication:
 - every specification, truth, record, log, report and checksum is archived durably, like the [CA-P2-007 evidence](evidence/README.md);
@@ -167,20 +201,34 @@ The architecture approved for planning in D6 has eight parts:
 1. **Branch.** A new branch, from PR #14's head `890a03d`, with `main` merged in by a merge commit (resolving `spike-ci.yml` and `.gitignore`). PR #14 itself is not changed.
 2. **Schemas.** An injection-specification schema and a separate truth schema. The truth never appears in a specification.
 3. **Candidate pin.** A candidate pin record for §7, and a verifier.
-4. **Executor driver.** Isolated, a fresh cluster per repetition, a hash-chained attempt log, and exclusive records.
+4. **Executor driver:**
+   - isolated, with a fresh cluster per repetition;
+   - verified network isolation (§6);
+   - a hash-chained attempt log with custodian anchors (§6);
+   - exclusive records.
 5. **Product scorer adapter.** It reads truth only from an external path given at scoring time, and it records the two scorers and the adjudication.
 6. **Author restrictions.** The restricted-path list grows to include `src/cloud_autopsy`, `tools/eval`, `tests/engine`, `tests/collector`, `deploy/kind` and `docs/phase2`.
 7. **Leak scan.** It accepts the author's canaries at scan time.
 8. **Tests.** Tests use developer-authored **example** families, labelled "example — not held out". No held-out material.
+
+<a id="separation"></a>**Separating the toolkit from the candidate (D7).** The kit branch contains a copy of `src/cloud_autopsy` from its merge of `main`. That copy is **never** the engine under evaluation.
+- **Two checkouts.** The pinned candidate runs from its own clean checkout of `7796c08`, with its own environment built from that checkout only. The toolkit runs from a separate clean checkout of the kit commit. An equivalent isolated build context (for example, separate containers built from each commit) is acceptable.
+- **Calls cross a process boundary.** The toolkit invokes the candidate only as a separate process, using the candidate checkout's own interpreter environment and entry points. It never imports the engine from its own tree, and never adds the candidate to its own import path, or the reverse.
+- **Checks before every run.** The verifier confirms that the candidate checkout is at the pinned commit, with a clean work tree and no untracked files, and that its tree hash and the migration hashes equal the seal. It also records the toolkit commit separately.
+- **Toolkit changes never alter the pinned engine.** A toolkit change gets a new toolkit version, recorded with the run. Any change to the candidate checkout is a new candidate (§7).
 
 **Even after the kit is built,** authoring, sealing, execution and scoring stay blocked until D1 is fulfilled.
 
 ## <a id="risks"></a>10. Outstanding risks
 
 - **No appointees.** D1 blocks everything after the kit build. Without independent people, the outcome is internal validation at best.
-- **Blanket abstention.** It would pass all six thresholds. Attribution accuracy and resolution coverage are only measured. Before the seal, the product owner should decide whether to pre-register a minimum coverage or attribution threshold.
-- **Small catalog.** Catalog 0.1 has two mechanisms, so the attribution denominator is at most six families (18 runs). Twelve synthetic families are exploratory evidence, not a population-level accuracy claim.
-- **Not a full acceptance.** CA-DEC-006 stays Proposed. D2 is a scoped product-owner disposition, not the specialist acceptance it still requires. The security gates in §5 are outside it.
+- **Blanket abstention.** It is now blocked by T7. But T7 allows one resolvable family to fail, and it has no threshold on per-run accuracy beyond the family rule.
+- **T7 is strict and small.** One flaky repetition fails its whole family, and two failing families fail T7. With six families, T7 is a pre-registered bar, not a measure of accuracy in general.
+- **Small catalog.** Catalog 0.1 has two mechanisms, so attribution is tested on six families (18 runs). Twelve synthetic families are exploratory evidence, not a population-level accuracy claim.
+- **Strict T3 across all runs.** Any confirmed cause in a benign, gap or out-of-catalog family fails T3, including one that could be argued plausible. The author's truth must state each family's acceptable cause precisely.
+- **Not a full acceptance.** CA-DEC-006 stays Proposed. D2 and D7 are scoped product-owner dispositions, not the specialist acceptance it still requires. Security specialist acceptance is pending, and S1 and S2 can block a release regardless of T1–T7.
+- **Anchoring has limits.** The hash chain protects the log only up to the custodian's last anchor. Infrequent anchoring widens the window in which a rewrite cannot be detected.
+- **Isolation has limits.** Network-isolation probes show only that the probed paths were closed; they cannot prove that no other path was open. Two-checkout separation depends on the verifier being run before every execution.
 - **Recording 0.7 has no Events,** which limits what families can be assessable.
 - **A public repository** makes custody depend on the operating discipline of §6. Disclosed material retires families.
 - **A frozen candidate.** A defect found during execution cannot be fixed within this evaluation. It is reported, and a new candidate needs a fresh evaluation.

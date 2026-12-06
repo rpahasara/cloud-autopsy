@@ -146,5 +146,13 @@ The plan above is kept as written. On 2026-12-07 the product owner approved deci
 - **D4:** 12 families.
 - **D5:** candidate `7796c08`.
 - **D6:** kit `0.4-product` is approved for planning only.
+- **D7** (refinement, the same day):
+  - T7, a minimum attribution threshold of at least five of the six resolvable families, with all three repetitions correct;
+  - stronger T1 and T3;
+  - security release blockers S1 and S2;
+  - separate checkouts for the toolkit and the candidate;
+  - custodian-anchored logs and verified network isolation.
+
+  CA-DEC-006 remains Proposed.
 
 Delivery step 1 (§2.6) is therefore **not** complete. Step 2 is complete for CA-P2-007c only. Steps 3–6 have not started, and no independent accuracy claim is made.
