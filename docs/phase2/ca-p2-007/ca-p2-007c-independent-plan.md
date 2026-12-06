@@ -136,3 +136,15 @@ The records, attempt logs, reports and their checksums are archived durably (as 
 6. **Score, adjudicate and report.** Every family and run is reported, including failures.
 
 **Until step 6 is complete, no independent accuracy claim is made.**
+
+## Status addendum (2026-12-07)
+
+The plan above is kept as written. On 2026-12-07 the product owner approved decisions D1–D6 for planning and documentation. They are recorded in the [CA-P2-007c protocol](ca-p2-007c-protocol.md):
+- **D1:** the appointments remain pending.
+- **D2:** the six CA-DEC-006 thresholds are frozen, and supported claims are measured only.
+- **D3:** isolated local execution, external truth storage and append-only execution logs.
+- **D4:** 12 families.
+- **D5:** candidate `7796c08`.
+- **D6:** kit `0.4-product` is approved for planning only.
+
+Delivery step 1 (§2.6) is therefore **not** complete. Step 2 is complete for CA-P2-007c only. Steps 3–6 have not started, and no independent accuracy claim is made.
