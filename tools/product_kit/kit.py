@@ -51,9 +51,10 @@ def restrictions():
     return S.validate_restrictions(load_json(RESTRICTIONS, "author restrictions"))
 
 
-def gate_from(args, candidate_commit, toolkit_manifest_sha256):
+def gate_from(args, binding):
     """Run the independence gate when independent mode is asked for; never fall back to internal. The command line
-    never accepts synthetic test material."""
+    never accepts synthetic test material. ``binding()`` returns the candidate commit and toolkit manifest digest
+    the custody material must be bound to; it is called only once appointments are given."""
     if args.mode != "independent":
         return None
     decls = {}
@@ -64,6 +65,7 @@ def gate_from(args, candidate_commit, toolkit_manifest_sha256):
         decls[role] = path
     if args.appointments is None:
         return K.independence_gate(None, decls, restrictions())
+    candidate_commit, toolkit_manifest_sha256 = binding()
     ctx = G.custody(args.trust_root, args.owner_fingerprint, args.registry, candidate_commit,
                     toolkit_manifest_sha256, allow_test=False)
     return K.independence_gate(args.appointments, decls, restrictions(), ctx)
@@ -105,8 +107,8 @@ def cmd_commit(args):
 
 def cmd_independence_gate(args):
     args.mode = "independent"
-    manifest = C.load_candidate_manifest(args.manifest)
-    emit(gate_from(args, manifest["candidate_commit"], digest(C.toolkit_manifest(TOOLKIT_ROOT))))
+    emit(gate_from(args, lambda: (C.load_candidate_manifest(args.manifest)["candidate_commit"],
+                                  digest(C.toolkit_manifest(TOOLKIT_ROOT)))))
 
 
 def cmd_verify_signature(args):
@@ -126,9 +128,14 @@ def cmd_verify_signature(args):
 
 def cmd_seal(args):
     manifest = C.load_candidate_manifest(args.manifest)
-    toolkit = C.toolkit_manifest(TOOLKIT_ROOT)
-    gate = gate_from(args, manifest["candidate_commit"], digest(toolkit))
+    built = {}
+
+    def binding():
+        built["toolkit"] = C.toolkit_manifest(TOOLKIT_ROOT)
+        return manifest["candidate_commit"], digest(built["toolkit"])
+    gate = gate_from(args, binding)
     K.require_mode(args.mode, gate)
+    toolkit = built.get("toolkit") or C.toolkit_manifest(TOOLKIT_ROOT)
     commitments = [S.validate_commitment(load_json(p, "commitment")) for p in args.commitment]
     seal = K.make_seal(commitments, manifest, toolkit, args.mode, args.label, args.sealed_by,
                        gate["appointments_sha256"] if gate else None)
@@ -139,7 +146,7 @@ def cmd_seal(args):
 def _execute(args, rehearsal):
     import pk_executor as X
     seal = K.load_seal(args.seal)
-    gate = gate_from(args, seal["candidate_commit"], seal["toolkit_manifest_sha256"])
+    gate = gate_from(args, lambda: (seal["candidate_commit"], seal["toolkit_manifest_sha256"]))
     K.require_mode(args.mode, gate)
     if args.mode != seal["mode"]:
         raise KitError("--mode differs from the seal's mode")
@@ -208,7 +215,7 @@ def cmd_scorer_packet(args):
 
 def cmd_score(args):
     seal = K.load_seal(args.seal)
-    gate = gate_from(args, seal["candidate_commit"], seal["toolkit_manifest_sha256"])
+    gate = gate_from(args, lambda: (seal["candidate_commit"], seal["toolkit_manifest_sha256"]))
     if args.mode != seal["mode"]:
         raise KitError("--mode differs from the seal's mode")
     if gate and gate["appointments_sha256"] != seal["appointments_sha256"]:
