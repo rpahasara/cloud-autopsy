@@ -907,7 +907,23 @@ jobs:
           done
           sudo iptables -I DOCKER-USER 1 -s 172.16.0.0/12 ! -d 172.16.0.0/12 -j REJECT
           sudo ip6tables -I DOCKER-USER 1 -s fc00::/7 ! -d fc00::/7 -j REJECT || echo "no IPv6 DOCKER-USER chain"
-          sudo iptables -S CAPK-OUT; sudo iptables -S DOCKER-USER
+          # Docker's embedded DNS (user-defined networks, such as kind's) forwards lookups from the daemon in the
+          # host namespace, outside the owner rules: a first isolated attempt showed a pod resolving names that
+          # way, and the kit refused the run. Refuse DNS from the Docker daemon and containerd as well.
+          for t in iptables ip6tables; do
+            for unit in docker.service containerd.service; do
+              for proto in udp tcp; do
+                sudo $t -I OUTPUT 1 -m cgroup --path "system.slice/$unit" -p $proto --dport 53 -j REJECT
+              done
+            done
+          done
+          sudo iptables -S CAPK-OUT; sudo iptables -S DOCKER-USER; sudo iptables -S OUTPUT
+          docker network create capk-dns-check >/dev/null
+          node_image=$(python -I -c "import json; print(json.load(open('tools/product_kit/candidate-7796c08.json'))['images']['kind_node'])")
+          if docker run --rm --network capk-dns-check --entrypoint getent "$node_image" hosts example.com; then
+            echo "a container on a user-defined Docker network still resolves names"; exit 1; fi
+          docker network rm capk-dns-check >/dev/null
+          echo "user-defined Docker network: no name resolution"
           # Show the isolation from capk's side before the kit checks it itself.
           if sudo -u capk -H "$PY" -I -c "import socket; socket.create_connection(('1.1.1.1', 443), 5)"; then
             echo "capk still has egress"; exit 1; fi
