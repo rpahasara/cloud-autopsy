@@ -5,13 +5,20 @@
   rehearse   one developer EXAMPLE run on a real kind cluster through the same path (real candidate checkout,
              collector, offline replay x2, database replay, audit), never isolated; then freeze, anchor and check
              that scoring refuses a rehearsal.
+  provision  before isolation: pull the kind node and PostgreSQL images by digest, and copy the workload image
+             with every platform and its index digest into an OCI archive (nothing is pulled once isolated).
+  isolated   a genuinely isolated, non-rehearsal execution of one developer EXAMPLE family (three runs), run as an
+             OS user whose egress the disposable CI runner blocks; then freeze, anchor and compute the machine
+             facts. No scorer records exist, so the outcome is "incomplete" by design: the adapter never scores.
 
 Everything runs outside the repository in a work directory given on the command line. Not an evaluation.
 """
 
 import argparse
 import json
+import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -49,7 +56,7 @@ def prepare(work, families):
     return seal, specs, manifest, store
 
 
-def executor(args, work, seal, specs, manifest, rehearsal):
+def executor(args, work, seal, specs, manifest, rehearsal, isolated=False):
     def verify():
         report = C.verify_candidate(args.candidate, REPO, manifest, sys.executable, args.db_site)
         if report["toolkit_manifest_sha256"] != seal["toolkit_manifest_sha256"]:
@@ -62,6 +69,9 @@ def executor(args, work, seal, specs, manifest, rehearsal):
            "session_id": "ci-example-session"}
     if rehearsal:
         cfg["rehearsal_max_runs"] = 1
+    if isolated:
+        cfg["image_archives"] = [args.image_archive]
+        cfg["firewall_commands"] = [["sudo", "-n", "iptables-save"], ["sudo", "-n", "ip6tables-save"]]
     return X.Executor(cfg, X.SystemRunner(), seal, specs, work / "outputs", manifest, verify, rehearsal=rehearsal)
 
 
@@ -113,16 +123,67 @@ def rehearse(args):
         raise AssertionError("scoring accepted a rehearsal")
 
 
+def provision(args):
+    manifest = C.load_candidate_manifest()
+    compose = (Path(args.candidate) / "db/test/compose.yaml").read_text(encoding="utf-8")
+    postgres = re.findall(r"image:\s*(\S+@sha256:[0-9a-f]{64})", compose)
+    assert len(postgres) == 1, postgres
+    for ref in (manifest["images"]["kind_node"], postgres[0]):
+        subprocess.run(["docker", "pull", ref], check=True)
+    name_tag, dig = manifest["images"]["workload"].split("@")
+    repo, tag = name_tag.rsplit(":", 1)
+    out = Path(args.image_archive)
+    subprocess.run(["skopeo", "copy", "--all", "--preserve-digests", f"docker://{repo}@{dig}",
+                    f"oci-archive:{out}:{repo}:{tag}"], check=True)
+    print(json.dumps({"kind_node": manifest["images"]["kind_node"], "postgres": postgres[0],
+                      "workload_archive": str(out), "workload": manifest["images"]["workload"]}, indent=1))
+
+
+def isolated(args):
+    work = Path(args.work)
+    seal, specs, manifest, store = prepare(work, {"EX-R1a": "R1"})
+    records = executor(args, work, seal, specs, manifest, rehearsal=False, isolated=True).run_session()
+    for rec in records:
+        print(json.dumps({"run_id": rec["run_id"], "status": rec["status"], "failure_stage": rec["failure_stage"],
+                          "detail": rec["facts"].get("failure_detail"),
+                          "stages": [(s["name"], s["status"]) for s in rec["stages"]],
+                          "isolation": rec["isolation"], "security_events": rec["security_events"],
+                          "offline_identical": rec["facts"].get("offline_identical"),
+                          "database_matches_offline": rec["facts"].get("database_matches_offline"),
+                          "engine_outcome": (rec["facts"].get("offline_a") or {}).get("outcome"),
+                          "cleanup": rec["cleanup"]}, indent=1))
+    out = work / "outputs"
+    freeze = K.freeze_outputs(out, seal)
+    rep = L.verify_log(out / "attempts.log", seal)
+    anchors = [dict(L.make_anchor(rep, "ci"), seq=1, entry_sha256=rep["by_seq"][1]),
+               L.make_anchor(rep, "ci", freeze["aggregate_sha256"])]
+    spec_paths = {f: (work / "specs" / f"{f}.spec.json", work / "specs" / f"{f}.spec.salt") for f in specs}
+    summary = P.score(seal, out, freeze, anchors, K.DirectoryTruthStore(store), spec_paths, {})
+    print(json.dumps({k: summary[k] for k in ("label", "threshold_outcome", "runs", "security_blockers")}, indent=1))
+    print(json.dumps({t: {k: v for k, v in summary["thresholds"][t].items() if k != "detail"}
+                      for t in ("T5", "T6")}, indent=1))
+    for rec in records:
+        assert rec["status"] == "completed", (rec["run_id"], rec["failure_stage"], rec["facts"].get("failure_detail"))
+        assert rec["isolation"]["verified"] and not rec["rehearsal"]
+    assert summary["thresholds"]["T5"]["status"] == "pass"
+    assert summary["thresholds"]["T6"]["status"] in ("pass", "incomplete") and not summary["thresholds"]["T6"]["detail"]["hits"]
+    assert summary["security_blockers"]["S1"]["state"] == "no_events_observed"
+    assert summary["threshold_outcome"] == "incomplete"          # no scorer records: never scored by the kit
+    print("isolated example execution: 3 runs completed with verified isolation; T5 and T6 machine facts pass; "
+          "S1 no events observed; not scored (no scorers)")
+
+
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("mode", choices=("negative", "rehearse"))
+    p.add_argument("mode", choices=("negative", "rehearse", "provision", "isolated"))
     p.add_argument("--candidate", required=True)
     p.add_argument("--work", required=True)
-    p.add_argument("--kind", required=True)
-    p.add_argument("--kubectl", required=True)
+    p.add_argument("--kind", default=None)
+    p.add_argument("--kubectl", default=None)
     p.add_argument("--db-site", default=None)
+    p.add_argument("--image-archive", default=None)
     args = p.parse_args()
-    (negative if args.mode == "negative" else rehearse)(args)
+    {"negative": negative, "rehearse": rehearse, "provision": provision, "isolated": isolated}[args.mode](args)
 
 
 if __name__ == "__main__":

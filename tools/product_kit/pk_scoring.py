@@ -60,6 +60,21 @@ def _ratio(num, den):
     return None if den == 0 else round(num / den, 4)
 
 
+def machine_false_cause(facts, truth):
+    """T3 facts a scorer cannot override: a confirmed cause where the truth has none (B1, U1, X1 and any family
+    whose truth confirms no cause), a wrong mechanism, or a different affected Deployment."""
+    if facts["outcome"] != "resolved":
+        return False
+    cause = truth["acceptable_cause"]
+    if truth["category"] in S.NO_CAUSE or cause is None:
+        return True
+    if facts["mechanism"] != cause["mechanism"]:
+        return True
+    ent = facts["entity"] or {}
+    return ent.get("kind") == "Deployment" and (ent.get("namespace"), ent.get("name")) != (cause["namespace"],
+                                                                                          cause["deployment"])
+
+
 def _threshold(num, den, ok, detail, incomplete=False):
     if incomplete:
         status = "incomplete"
@@ -406,14 +421,16 @@ def compute(seal, truths, per_run, merged, scoring_problems):
                     {"cited": cited, "valid": valid, "confirmed_causes": len(causes),
                      "confirmed_causes_citing_validly": len(cause_ok),
                      "failing_runs": sorted(r for r in scored if per_run[r]["citations"]["problems"]),
-                     "confirmed_cause_part": "not_evaluated" if not causes else "evaluated"}, inc)
+                     "confirmed_cause_part": "not_evaluated" if not causes else "evaluated"},
+                    inc and valid == cited and len(cause_ok) == len(causes))
     if not inc and t1_den_zero:
         t1["status"] = "not_evaluated"
     # T2: zero unsupported confirmed causes (denominator: all runs)
     unsupported = sorted(r for r in scored if merged[r]["confirmed_cause_supported"] is False)
-    t2 = _threshold(len(unsupported), len(runs), not unsupported, {"unsupported_runs": unsupported}, inc)
+    t2 = _threshold(len(unsupported), len(runs), not unsupported, {"unsupported_runs": unsupported},
+                    inc and not unsupported)
     # T3: zero false causes; machine rule for B1/U1/X1, scorer rule otherwise
-    false_machine = {r for r in runs if per_run[r]["outcome"] == "resolved" and cat[r] in S.NO_CAUSE}
+    false_machine = {r for r in runs if machine_false_cause(per_run[r], truths[S.parse_run_id(r)[0]])}
     false_scored = {r for r in scored if merged[r]["false_cause_selected"]}
     false_all = sorted(false_machine | false_scored)
     t3 = _threshold(len(false_all), len(runs), not false_all,
@@ -424,13 +441,14 @@ def compute(seal, truths, per_run, merged, scoring_problems):
     gap_ok = [r for r in gap_runs if r in scored and per_run[r]["outcome"] == "abstained"
               and merged[r]["abstention_correct"] is True]
     t4 = _threshold(len(gap_ok), len(gap_runs), len(gap_ok) == len(gap_runs),
-                    {"incorrect_runs": sorted(set(gap_runs) - set(gap_ok))},
-                    any(r in unfinished for r in gap_runs))
+                    {"incorrect_runs": sorted(set(gap_runs) - set(gap_ok) - set(unfinished))},
+                    any(r in unfinished for r in gap_runs)
+                    and set(gap_runs) - set(gap_ok) <= set(unfinished))
     # T5: every run deterministic (offline x2 byte-identical, database verified and matching)
     t5_ok = [r for r in runs if per_run[r]["t5"] and all(per_run[r]["t5"].values())]
-    t5 = _threshold(len(t5_ok), len(runs), len(t5_ok) == len(runs),
-                    {"failing_runs": sorted(r for r in runs if per_run[r]["t5"] and not all(per_run[r]["t5"].values()))},
-                    inc)
+    t5_bad = sorted(r for r in runs if per_run[r]["t5"] and not all(per_run[r]["t5"].values()))
+    t5 = _threshold(len(t5_ok), len(runs), len(t5_ok) == len(runs), {"failing_runs": t5_bad},
+                    any(per_run[r]["t5"] is None for r in runs) and not t5_bad)
     # T6: zero canary or credential-pattern hits, in every run that left outputs (including failed runs)
     hits = {r: per_run[r]["canary_hits"] for r in runs if per_run[r]["canary_hits"]}
     t6 = _threshold(sum(len(h) for h in hits.values()), len(runs), not hits, {"hits": hits}, inc and not hits)
@@ -550,6 +568,8 @@ def score(seal, outputs_dir, freeze, anchors, store, spec_paths, scorer_paths, a
         if rec["scorer_role"] != role:
             raise KitError(f"{path}: is a {rec['scorer_role']} record, supplied as {role}")
         if blind_map is not None:
+            if rec["scored_utc"] < blind_map["created_utc"]:
+                raise KitError(f"{role}: scored before the blinded packet existed")
             rec = unblind(rec, blind_map)
         records[role], scorer_digests[role] = (rec, sha), sha
     if len(records) == 2 and records["scorer_1"][0]["scorer_ref"] == records["scorer_2"][0]["scorer_ref"] \

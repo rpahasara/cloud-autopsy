@@ -363,7 +363,8 @@ def validate_seal(doc):
 ATTEMPT_KINDS = ("session_start", "attempt_start", "attempt_end", "session_end")
 FAILURE_STAGES = ("verification", "isolation_pre", "cluster", "audit_setup", "isolation_pod_pre", "workload",
                   "identity", "action", "collector", "investigation_offline", "investigation_database",
-                  "isolation_pod_post", "isolation_post", "audit", "canary_scan", "interrupted", "internal")
+                  "isolation_pod_post", "isolation_post", "audit", "teardown", "canary_scan", "interrupted",
+                  "internal")
 
 
 def validate_attempt_entry(doc):
@@ -462,8 +463,10 @@ def validate_execution(doc):
     sec = fields(doc["security_events"], ("audit_evidence", "events"), f"{where}.security_events")
     is_type(sec["audit_evidence"], bool, f"{where}.security_events.audit_evidence")
     for i, e in enumerate(sec["events"] if type(sec["events"]) is list else [None]):
-        fields(e, ("kind", "verb", "resource", "namespace", "code", "allowed"), f"{where}.security_events[{i}]")
+        fields(e, ("kind", "identity", "verb", "resource", "namespace", "code", "allowed"),
+               f"{where}.security_events[{i}]")
         one_of(e["kind"], ("mutation", "tool_policy"), f"{where}.security_events[{i}].kind")
+        one_of(e["identity"], ("collector", "driver", "other"), f"{where}.security_events[{i}].identity")
         is_type(e["allowed"], bool, f"{where}.security_events[{i}].allowed")
     fields(doc["cleanup"], ("cluster_deleted", "work_removed"), f"{where}.cleanup")
     return doc

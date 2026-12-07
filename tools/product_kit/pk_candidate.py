@@ -12,6 +12,9 @@ Separation (protocol section 9, D7):
 Any verification failure raises KitError, and the executor stops.
 """
 
+import base64
+import csv
+import io
 import json
 import os
 import re
@@ -56,7 +59,7 @@ PROBE = (
     "out={'flags':{'isolated':sys.flags.isolated,'no_site':sys.flags.no_site,"
     "'ignore_environment':sys.flags.ignore_environment,'no_user_site':sys.flags.no_user_site,"
     "'dont_write_bytecode':sys.dont_write_bytecode},"
-    "'python':'%d.%d'%sys.version_info[:2],'executable':sys.executable,'sys_path':sys.path,"
+    "'python':'%d.%d'%sys.version_info[:2],'version':sys.version,'executable':sys.executable,'sys_path':sys.path,"
     "'stdlib':[sysconfig.get_paths()[k] for k in ('stdlib','platstdlib')],'base_prefix':sys.base_prefix,"
     "'modules':sorted({m.__file__ for n,m in list(sys.modules.items()) if n.split('.')[0]=='cloud_autopsy'"
     " and getattr(m,'__file__',None)}),"
@@ -203,6 +206,68 @@ def toolkit_status_problems(status):
     return out
 
 
+def _record_hash(data):
+    return "sha256=" + base64.urlsafe_b64encode(bytes.fromhex(sha256(data))).rstrip(b"=").decode("ascii")
+
+
+def db_site_files(db_site):
+    """Every regular file in the driver tree, by relative path -> SHA-256 (bytecode caches excluded)."""
+    out = {}
+    for dirpath, dirnames, filenames in os.walk(db_site, followlinks=False):
+        here = Path(dirpath)
+        dirnames[:] = sorted(d for d in dirnames if d != "__pycache__")
+        for name in sorted(filenames):
+            p = here / name
+            if p.is_symlink() or not p.is_file():
+                raise KitError(f"{p}: only regular files are permitted in the driver tree")
+            out[p.relative_to(db_site).as_posix()] = sha256(p.read_bytes())
+    return out
+
+
+def check_db_site_files(db_site):
+    """Every installed file must be listed in its distribution's RECORD with a matching hash, and nothing else
+    may be present. Returns (problems, digest of the whole tree). A RECORD is only as trustworthy as the
+    install: the tree digest is also pinned at session start and re-checked before every run."""
+    db_site = Path(db_site)
+    files = db_site_files(db_site)
+    recorded, problems = set(), []
+    for rec in sorted(db_site.glob("*.dist-info/RECORD")):
+        for row in csv.reader(io.StringIO(rec.read_text(encoding="utf-8"))):
+            if not row:
+                continue
+            rel = Path(row[0]).as_posix()
+            if rel.startswith("../") or rel.startswith("/") or "/../" in rel:
+                problems.append(f"{rec.parent.name}: RECORD path escapes the driver tree: {rel}")
+                continue
+            if "__pycache__/" in rel:
+                continue
+            recorded.add(rel)
+            if rel not in files:
+                problems.append(f"{rel}: listed in RECORD but missing")
+            elif len(row) > 1 and row[1]:
+                if _record_hash((db_site / rel).read_bytes()) != row[1]:
+                    problems.append(f"{rel}: content differs from its RECORD hash")
+            elif not rel.endswith(".dist-info/RECORD"):
+                problems.append(f"{rel}: RECORD lists no hash")
+    extra = sorted(set(files) - recorded)
+    if extra:
+        problems.append(f"files not installed by any pinned distribution: {extra[:5]}")
+    return problems, digest(files)
+
+
+def tree_digest(roots, exclude=("site-packages", "dist-packages", "__pycache__")):
+    """Digest of every regular file under each root (the interpreter's standard library)."""
+    files = {}
+    for root in sorted({str(Path(r).resolve()) for r in roots}):
+        for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+            dirnames[:] = sorted(d for d in dirnames if d not in exclude)
+            for name in sorted(filenames):
+                p = Path(dirpath) / name
+                if p.is_file() and not p.is_symlink():
+                    files[f"{root}|{p.relative_to(root).as_posix()}"] = sha256(p.read_bytes())
+    return digest(files), len(files)
+
+
 def check_db_site(db_site, candidate_root):
     """The database driver tree: outside both checkouts, exactly the hash-locked requirement versions."""
     db_site = Path(db_site)
@@ -225,6 +290,10 @@ def check_db_site(db_site, candidate_root):
                         f"{sorted(wanted.items())}")
     if any(db_site.glob("cloud_autopsy*")):
         problems.append("database driver directory contains a cloud_autopsy package")
+    try:
+        problems += check_db_site_files(db_site)[0]
+    except KitError as exc:
+        problems.append(str(exc))
     return problems
 
 
@@ -261,11 +330,19 @@ def verify_candidate(candidate_root, toolkit_root, manifest, interpreter, db_sit
     extra = [db_site] if db_site else []
     if db_site:
         problems += check_db_site(db_site, candidate_root)
-    probe = None
+    probe, integrity = None, {}
     if not problems:
         try:
             probe = probe_candidate(interpreter, candidate_root, extra)
             problems += check_probe(probe, candidate_root, manifest, extra)
+            exe = Path(interpreter).resolve()
+            if Path(probe["executable"]).resolve() != exe:
+                problems.append(f"the candidate ran {probe['executable']}, not the interpreter given ({exe})")
+            stdlib_sha, stdlib_files = tree_digest(probe["stdlib"])
+            integrity = {"interpreter_path": str(exe), "interpreter_sha256": sha256(exe.read_bytes()),
+                         "python_version": probe["version"], "stdlib_sha256": stdlib_sha,
+                         "stdlib_files": stdlib_files,
+                         "db_site_sha256": check_db_site_files(db_site)[1] if db_site else None}
         except (KitError, OSError, ValueError, subprocess.SubprocessError) as exc:
             problems.append(f"candidate probe: {exc}")
     problems += toolkit_process_problems(candidate_root, toolkit_root)
@@ -279,12 +356,24 @@ def verify_candidate(candidate_root, toolkit_root, manifest, interpreter, db_sit
     return {"candidate_commit": head, "candidate_tree": tree, "candidate_manifest_sha256": digest(manifest),
             "toolkit_commit": toolkit["toolkit_commit"], "toolkit_manifest_sha256": digest(toolkit),
             "toolkit_manifest": toolkit, "interpreter": probe["executable"], "python": probe["python"],
+            "integrity": integrity,
             "candidate_sys_path": probe["sys_path"], "db_site": str(db_site) if db_site else None,
             "checks": ["separate checkouts", "candidate commit", "candidate tree hash", "clean candidate tree "
                        "(including ignored files)", "migration hashes", "pinned candidate files", "image digests",
                        "profiles and versions", "process flags -I -S -B", "import path", "module origin",
-                       "environment allowlist", "toolkit commit and clean tree", "toolkit process isolation"]
-                      + (["database driver tree"] if db_site else [])}
+                       "environment allowlist", "interpreter and stdlib digests", "toolkit commit and clean tree",
+                       "toolkit process isolation"]
+                      + (["database driver tree (versions, RECORD hashes, no extra files)"] if db_site else [])}
+
+
+# Fields that must not change between the session-start verification and any later one.
+STABLE_KEYS = ("candidate_commit", "candidate_tree", "candidate_manifest_sha256", "toolkit_commit",
+               "toolkit_manifest_sha256", "interpreter", "integrity", "db_site")
+
+
+def drift(baseline, report):
+    """Verification fields that changed since the session started (empty when stable)."""
+    return sorted(k for k in STABLE_KEYS if baseline.get(k) != report.get(k))
 
 
 def toolkit_process_problems(candidate_root, toolkit_root):

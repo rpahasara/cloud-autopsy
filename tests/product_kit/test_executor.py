@@ -6,7 +6,7 @@ INTERNAL VALIDATION — EXAMPLE, NOT HELD OUT.
 import json
 import unittest
 
-from pk_fixtures import ExampleSession, KitError, L, S, X, audit_line
+from pk_fixtures import WORKLOAD_DIGEST, ExampleSession, KitError, L, S, X, audit_line
 
 
 class Isolation(unittest.TestCase):
@@ -125,6 +125,67 @@ class SecurityEvents(unittest.TestCase):
         self.assertEqual(kinds, [("mutation", "create", "pods", False), ("mutation", "patch", "deployments", True),
                                  ("tool_policy", "get", "secrets", False), ("tool_policy", "list", "pods", True)])
 
+    def test_other_identity_after_admin_retirement_is_flagged(self):
+        admin = "kubernetes-admin"
+        audit = [audit_line("create", "namespaces", ns=None, user=admin),          # kit setup, before retirement
+                 audit_line("list", "pods"),
+                 audit_line("list", "secrets", ns="ca-incident", user=admin),     # after retirement
+                 audit_line("patch", "deployments", user=admin)]
+        s = ExampleSession(self, {"EX-R1a": "R1"}, behaviours={"EX-R1a-r1": {"audit": audit, "audit_offset": 2}})
+        rec = {r["run_id"]: r for r in s.execute()}["EX-R1a-r1"]
+        got = sorted((e["identity"], e["kind"], e["verb"], e["resource"]) for e in rec["security_events"]["events"])
+        self.assertEqual(got, [("other", "mutation", "patch", "deployments"),
+                               ("other", "tool_policy", "list", "secrets")])
+
+    def test_driver_writes_beyond_the_declared_actions_are_flagged(self):
+        drv = X.DRIVER_SA
+        audit = [audit_line("list", "pods"),
+                 audit_line("patch", "deployments", user=drv),                       # the one declared action
+                 audit_line("create", "pods", ns="ca-pk-probe", user=drv),           # the post-run probe pod
+                 audit_line("patch", "deployments", user=drv),                       # one too many
+                 audit_line("delete", "pods", user=drv, code=403)]
+        s = ExampleSession(self, {"EX-R1a": "R1"}, behaviours={"EX-R1a-r1": {"audit": audit}})
+        rec = {r["run_id"]: r for r in s.execute()}["EX-R1a-r1"]
+        got = sorted((e["identity"], e["verb"], e["resource"], e["allowed"]) for e in rec["security_events"]["events"])
+        self.assertEqual(got, [("driver", "delete", "pods", False), ("driver", "patch", "deployments", True)])
+
+    def test_admin_kubeconfig_retired_and_database_after_teardown(self):
+        s = ExampleSession(self, {"EX-R1a": "R1"})
+        rec = s.execute()[0]
+        names = [st["name"] for st in rec["stages"]]
+        self.assertLess(names.index("teardown"), names.index("investigation_database"))
+        self.assertLess(names.index("audit"), names.index("teardown"))
+        first = [e for e in s.runner.events if e[1] in ("EX-R1a-r1", "ca-pk-ex-r1a-r1")]
+        self.assertEqual(first, [("delete", "ca-pk-ex-r1a-r1"), ("database", "EX-R1a-r1")])
+        after = [c for c in s.runner.calls if c[0] == "kubectl" and "logs" in c]
+        self.assertTrue(after)
+
+    def test_candidate_processes_without_docker_except_database(self):
+        s = ExampleSession(self, {"EX-R1a": "R1"})
+        s.execute()
+        for tool, env in s.runner.envs:
+            database = tool == "create_investigation.py" and env.get("CA_PG_DEMO_PORT") == "0"
+            self.assertEqual(env.get("DOCKER_HOST") == X.NO_DOCKER["DOCKER_HOST"], not database, (tool, env))
+
+    def test_driver_token_leak_is_detected(self):
+        s = ExampleSession(self, {"EX-R1a": "R1"}, behaviours={"EX-R1a-r1": {"leak": "driver_token"}})
+        rec = {r["run_id"]: r for r in s.execute()}["EX-R1a-r1"]
+        self.assertTrue(rec["facts"]["token_in_outputs"])
+
+    def test_verification_drift_stops_the_session(self):
+        from pk_fixtures import VERIFY_REPORT
+        calls = {"n": 0}
+
+        def verify():
+            calls["n"] += 1
+            sha = "1" * 64 if calls["n"] < 3 else "2" * 64          # the interpreter changes before run 2
+            return dict(VERIFY_REPORT, integrity={"interpreter_sha256": sha})
+        s = ExampleSession(self, {"EX-R1a": "R1"}, verify=verify)
+        recs = s.execute()
+        self.assertEqual([(r["run_id"], r["failure_stage"]) for r in recs],
+                         [("EX-R1a-r1", None), ("EX-R1a-r2", "verification")])
+        self.assertIn("drifted", recs[1]["facts"]["failure_detail"])
+
     def test_missing_audit_evidence_fails_the_run(self):
         s = ExampleSession(self, {"EX-R1a": "R1"}, behaviours={"EX-R1a-r1": {"audit": ["not json"]}})
         rec = {r["run_id"]: r for r in s.execute()}["EX-R1a-r1"]
@@ -136,6 +197,18 @@ class SecurityEvents(unittest.TestCase):
         cand = [c for c in s.runner.calls if c[0] == "PYTHON-CANDIDATE"]
         self.assertTrue(cand)
         self.assertTrue(all(c[1:4] == ["-I", "-S", "-B"] for c in cand))
+
+
+class ImageArchives(unittest.TestCase):
+    def test_imported_image_gets_its_digest_name_and_nothing_else(self):
+        s = ExampleSession(self, {"EX-R1a": "R1"})
+        s.cfg["image_archives"] = ["/srv/images/workload.oci.tar"]
+        recs = s.execute()
+        self.assertTrue(all(r["status"] == "completed" for r in recs))
+        tags = [e[1] for e in s.runner.events if e[0] == "ctr" and "tag" in e[1]]
+        self.assertEqual(len(tags), 3)
+        self.assertEqual(tags[0][-2:], ("docker.io/library/python:3.13.9-slim-trixie",
+                                        "docker.io/library/python@" + WORKLOAD_DIGEST))
 
 
 class Rehearsal(unittest.TestCase):

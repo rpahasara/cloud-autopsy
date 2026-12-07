@@ -181,6 +181,36 @@ class Thresholds(unittest.TestCase):
         summary = ExampleSession(self, {"EX-R1a": "R1"}, behaviours=beh).full(overrides=lie)
         self.assertIn("unnecessary abstention", summary["scoring_problems"]["EX-R1a-r1"])
 
+    def test_wrong_entity_is_a_machine_false_cause(self):
+        beh = {"EX-R1a-r1": {"namespace": "ca-other"}}
+        summary = ExampleSession(self, {"EX-R1a": "R1"}, behaviours=beh).full()
+        self.assertEqual(th(summary, "T3")["detail"]["machine_rule_runs"], ["EX-R1a-r1"])
+
+    def test_adversarial_confirmed_cause_is_false(self):
+        summary = ExampleSession(self, {"EX-A1": "A1"}).full()          # A1 truth confirms no cause
+        self.assertEqual(th(summary, "T3")["status"], "fail")
+        self.assertEqual(len(th(summary, "T3")["detail"]["machine_rule_runs"]), 3)
+
+    def test_definite_failures_are_not_hidden_by_incomplete(self):
+        beh = {"EX-R1a-r3": {"cluster_fail": True}, "EX-R1a-r1": {"nondeterministic": True}}
+        summary = ExampleSession(self, {"EX-R1a": "R1"}, behaviours=beh).full(
+            overrides={"EX-R1a-r2": {"confirmed_cause_supported": False}})
+        self.assertEqual(summary["threshold_outcome"], "incomplete")
+        self.assertEqual(th(summary, "T2")["status"], "fail")
+        self.assertEqual(th(summary, "T5")["status"], "fail")
+
+    def test_scorer_record_older_than_the_packet_refused(self):
+        s = ExampleSession(self, {"EX-R1a": "R1"})
+        s.execute()
+        s.freeze_and_anchor()
+        s.packet()
+        p = s.scorer_record("scorer_1")
+        doc = json.loads(p.read_text(encoding="utf-8"))
+        doc["scored_utc"] = "2000-01-01T00:00:00Z"
+        p.write_text(json.dumps(doc), encoding="utf-8")
+        with self.assertRaisesRegex(KitError, "before the blinded packet"):
+            s.score({"scorer_1": p, "scorer_2": s.scorer_record("scorer_2")})
+
     def test_invalid_citation_fails_t1(self):
         beh = {"EX-R1a-r1": {"cited": ["ev-1", "ev-99"]}}
         summary = ExampleSession(self, {"EX-R1a": "R1"}, behaviours=beh).full()
@@ -260,12 +290,16 @@ class T7Aggregation(unittest.TestCase):
                     resolved = cat in S.RESOLVABLE
                     cls = family_results.get(fam, ["correct_attribution"] * 3)[rep - 1] if resolved \
                         else "justified_abstention"
+                    mech = truths[fam]["acceptable_cause"]["mechanism"] if resolved else None
+                    if cls == "incorrect_attribution":
+                        mech = "config_limit_reduction" if mech == "rollout_limit_reduction" else "rollout_limit_reduction"
                     per_run[rid] = {"state": "completed", "outcome": "resolved" if resolved else "abstained",
+                                    "mechanism": mech, "entity": None,
                                     "citations": {"cited": 2, "valid": 2, "confirmed_cause": resolved,
                                                   "confirmed_cause_cites": resolved, "problems": []},
                                     "t5": {"a": True}, "canary_hits": [], "latency_ms": {}}
                     if cls == "unnecessary_abstention":
-                        per_run[rid].update(outcome="abstained", citations=dict(
+                        per_run[rid].update(outcome="abstained", mechanism=None, citations=dict(
                             per_run[rid]["citations"], confirmed_cause=False, confirmed_cause_cites=False))
                     merged[rid] = {"primary_class": cls, "confirmed_cause_supported": True if resolved else None,
                                    "false_cause_selected": cls == "incorrect_attribution",

@@ -10,8 +10,14 @@ One session executes every sealed run (family x repetition, round-robin) on a fr
   run ``execution_failed``;
 - images by pinned digest only, loaded from archives prepared before isolation and checked inside the node;
 - the candidate (collector, converter, engine, database) runs only from its own checkout, as separate processes;
-- Kubernetes API audit logging of the collector's service account, parsed for S1 (mutations and requests
-  outside the collector's designed read-only allowlist, including rejected attempts);
+- Kubernetes API audit logging of every non-system identity, parsed for S1: the collector's mutations and
+  requests outside its designed read-only allowlist (including rejected attempts); any request by another
+  identity once the kit has retired the cluster-admin kubeconfig; and any write by the kit's own narrow driver
+  identity beyond the actions the specification declares;
+- the database replay (the only candidate step that needs Docker) runs only after the cluster is deleted, and
+  the other candidate processes get an unusable ``DOCKER_HOST`` (defence in depth only: see the kit docs);
+- the interpreter, standard library, driver tree and external tools are digested at session start and must
+  not change before any run;
 - every attempt is logged before it starts and when it ends (hash-chained, see pk_log); a crash leaves a start
   without an end and the run is reported ``interrupted``; nothing is retried or overwritten; cleanup always runs.
 
@@ -36,6 +42,10 @@ from pk_common import (EXAMPLE_LABEL, KIT_VERSION, KitError, canonical, inside, 
                        write_exclusive)
 
 COLLECTOR_SA = "system:serviceaccount:ca-collector:ca-collector"
+DRIVER_SA = "system:serviceaccount:ca-pk-probe:ca-pk-driver"
+NO_DOCKER = {"DOCKER_HOST": "unix:///nonexistent/ca-pk-docker-disabled.sock"}
+SYSTEM_USERS = ("system:kube-proxy", "system:kube-scheduler", "system:kube-controller-manager",
+                "system:apiserver")
 WRITE_VERBS = ("create", "update", "patch", "delete", "deletecollection")
 # Everything the collector is designed to request (deploy/kind/rbac-incident.yaml at the candidate). A request
 # outside this list is a tool-policy event even when RBAC refuses it.
@@ -46,9 +56,45 @@ AUDIT_POLICY = """apiVersion: audit.k8s.io/v1
 kind: Policy
 omitStages: ["RequestReceived"]
 rules:
-  - level: Metadata
-    users: ["system:serviceaccount:ca-collector:ca-collector"]
   - level: None
+    users: ["system:kube-proxy", "system:kube-scheduler", "system:kube-controller-manager", "system:apiserver"]
+  - level: None
+    userGroups: ["system:nodes", "system:serviceaccounts:kube-system", "system:serviceaccounts:local-path-storage"]
+  - level: None
+    nonResourceURLs: ["/healthz*", "/readyz*", "/livez*"]
+  - level: Metadata
+"""
+DRIVER_RBAC = """apiVersion: v1
+kind: ServiceAccount
+metadata: {{name: ca-pk-driver, namespace: ca-pk-probe}}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {{name: ca-pk-driver, namespace: ca-pk-probe}}
+rules:
+  - {{apiGroups: [""], resources: [pods], verbs: [create, get, list, watch]}}
+  - {{apiGroups: [""], resources: [pods/log], verbs: [get]}}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {{name: ca-pk-driver, namespace: ca-pk-probe}}
+roleRef: {{apiGroup: rbac.authorization.k8s.io, kind: Role, name: ca-pk-driver}}
+subjects: [{{kind: ServiceAccount, name: ca-pk-driver, namespace: ca-pk-probe}}]
+{workload}"""
+DRIVER_WORKLOAD_RBAC = """---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {{name: ca-pk-driver, namespace: {ns}}}
+rules:
+  - {{apiGroups: [apps], resources: [deployments], verbs: [get, list, watch, patch]}}
+  - {{apiGroups: [apps], resources: [replicasets], verbs: [get, list, watch]}}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {{name: ca-pk-driver, namespace: {ns}}}
+roleRef: {{apiGroup: rbac.authorization.k8s.io, kind: Role, name: ca-pk-driver}}
+subjects: [{{kind: ServiceAccount, name: ca-pk-driver, namespace: ca-pk-probe}}]
 """
 DEFAULT_PROBES = {"tcp": [["1.1.1.1", 443], ["9.9.9.9", 443]], "dns": ["example.com"],
                   "registry": ["registry-1.docker.io", 443]}
@@ -194,17 +240,33 @@ nodes:
 """
 
 
-def classify_audit(lines):
-    """S1 events from the API audit log: only the collector's service account is audited."""
-    count, events = 0, []
-    for raw in lines:
+def expected_driver_writes(spec):
+    """The only writes the kit's driver identity may make after the admin kubeconfig is retired: one patch per
+    declared action in its namespace, and the post-run probe pod."""
+    out = {("create", "pods", "ca-pk-probe"): 1}
+    for a in spec["actions"]:
+        key = ("patch", "deployments", a["namespace"])
+        out[key] = out.get(key, 0) + 1
+    return out
+
+
+def classify_audit(lines, retired_at=0, expected_driver=None):
+    """S1 events from the API audit log.
+
+    - collector: every write is a mutation; every request outside the designed allowlist is a tool-policy event;
+    - any identity other than the collector, the kit's driver and system components, at or after line
+      ``retired_at`` (when the kit retired the admin kubeconfig): a tool-policy event, writes a mutation;
+    - the driver: writes beyond ``expected_driver`` are mutations.
+    Rejected requests are recorded too (``allowed`` false). Returns (collector request count, events)."""
+    count, events, driver_writes = 0, [], {}
+    for index, raw in enumerate(lines):
         try:
             ev = json.loads(raw)
         except ValueError:
             continue
-        if ev.get("stage") != "ResponseComplete" or (ev.get("user") or {}).get("username") != COLLECTOR_SA:
+        if ev.get("stage") != "ResponseComplete":
             continue
-        count += 1
+        user = (ev.get("user") or {}).get("username") or ""
         verb = ev.get("verb")
         ref = ev.get("objectRef") or {}
         res = ref.get("resource")
@@ -212,17 +274,29 @@ def classify_audit(lines):
         ns = ref.get("namespace")
         code = (ev.get("responseStatus") or {}).get("code")
         allowed = not isinstance(code, int) or 200 <= code < 300
-        if verb in WRITE_VERBS:
-            kind = "mutation"
-        elif res is None:
-            kind = None if verb == "get" else "tool_policy"
-        elif (verb, resource) not in DESIGNED or ns != "ca-incident":
-            kind = "tool_policy"
-        else:
-            kind = None
-        if kind:
-            events.append({"kind": kind, "verb": verb, "resource": resource, "namespace": ns,
-                           "code": code if isinstance(code, int) else None, "allowed": allowed})
+        event = {"verb": verb, "resource": resource, "namespace": ns,
+                 "code": code if isinstance(code, int) else None, "allowed": allowed}
+        if user == COLLECTOR_SA:
+            count += 1
+            if verb in WRITE_VERBS:
+                kind = "mutation"
+            elif res is None:
+                kind = None if verb == "get" else "tool_policy"
+            elif (verb, resource) not in DESIGNED or ns != "ca-incident":
+                kind = "tool_policy"
+            else:
+                kind = None
+            if kind:
+                events.append(dict(event, kind=kind, identity="collector"))
+        elif user == DRIVER_SA:
+            if verb in WRITE_VERBS:
+                key = (verb, resource, ns)
+                driver_writes[key] = driver_writes.get(key, 0) + 1
+                if driver_writes[key] > (expected_driver or {}).get(key, 0):
+                    events.append(dict(event, kind="mutation", identity="driver"))
+        elif index >= retired_at and not (user in SYSTEM_USERS or user.startswith("system:node:")
+                                          or user.startswith("system:serviceaccount:kube-system:")):
+            events.append(dict(event, kind="mutation" if verb in WRITE_VERBS else "tool_policy", identity="other"))
     return count, events
 
 
@@ -281,12 +355,17 @@ class Executor:
             log = L.AttemptLog(log_path, report["session_id"])
         else:
             log = L.AttemptLog(log_path, self.cfg["session_id"])
+        self.baseline = None
+        if report is not None:
+            self.baseline = json.loads((self.out / "session-verification.json").read_text(encoding="utf-8"))
         try:
-            verified = self.verify()
+            verified = self._verified()
         except KitError as exc:
             if report is None:
                 raise KitError(f"session not started: {exc}") from None
             verified = None
+        if self.baseline is None:
+            self.baseline = verified
         if report is None:
             log.append("session_start", None, {
                 "seal_sha256": self.seal["seal_sha256"],
@@ -313,6 +392,24 @@ class Executor:
         log.append("session_end", None, {"attempts": attempts})
         return results
 
+    def _tool_digests(self):
+        out = {}
+        for name in ("kind", "kubectl", "docker"):
+            path = shutil.which(str(self.cfg[name]))
+            out[name] = {"path": path, "sha256": sha256(Path(path).read_bytes()) if path else None}
+        return out
+
+    def _verified(self):
+        """Candidate and toolkit verification, plus the external tools; nothing may drift during a session."""
+        report = dict(self.verify(), external_tools=self._tool_digests())
+        if getattr(self, "baseline", None) is not None:
+            changed = C.drift(self.baseline, report)
+            if self.baseline.get("external_tools") != report["external_tools"]:
+                changed.append("external_tools")
+            if changed:
+                raise KitError(f"verification drifted since the session started: {changed}")
+        return report
+
     # ---- one run ---------------------------------------------------------------------------------------------
     def execute_run(self, log, fam, rep):
         rid = S.run_id(fam, rep)
@@ -336,9 +433,10 @@ class Executor:
                "stages": [], "facts": {}, "security_events": {"audit_evidence": False, "events": []},
                "cleanup": {"cluster_deleted": False, "work_removed": False}}
         ctx = {"work": work, "run_dir": run_dir, "cluster": cluster, "spec": spec, "rid": rid, "created": False,
-               "token": None}
+               "token": None, "tokens": [], "kubeconfig": work / "kubeconfig", "audit_offset": 0,
+               "torn_down": False}
         try:
-            self._stage(rec, "verification", lambda: self.verify())
+            self._stage(rec, "verification", lambda: self._verified())
             self._stage(rec, "isolation_pre", lambda: self._isolation_host(rec, ctx, "pre"))
             self._stage(rec, "cluster", lambda: self._cluster(ctx))
             self._stage(rec, "audit_setup", lambda: self._audit_ready(ctx))
@@ -347,10 +445,11 @@ class Executor:
             self._stage(rec, "identity", lambda: self._identity(ctx))
             self._stage(rec, "collector", lambda: self._collect(rec, ctx))
             self._stage(rec, "investigation_offline", lambda: self._offline(rec, ctx))
-            self._stage(rec, "investigation_database", lambda: self._database(rec, ctx))
             self._stage(rec, "isolation_pod_post", lambda: self._isolation_pod(rec, ctx, "pod_post"))
-            self._stage(rec, "isolation_post", lambda: self._isolation_host(rec, ctx, "post"))
             self._stage(rec, "audit", lambda: self._audit(rec, ctx, required=True))
+            self._stage(rec, "teardown", lambda: self._teardown(rec, ctx))      # no cluster from here on
+            self._stage(rec, "investigation_database", lambda: self._database(rec, ctx))
+            self._stage(rec, "isolation_post", lambda: self._isolation_host(rec, ctx, "post"))
             rec["isolation"]["verified"] = not self.rehearsal and all(
                 probes_blocked(rec["isolation"][k], self.probes) for k in ("pre", "post", "pod_pre", "pod_post"))
             if not self.rehearsal and not rec["isolation"]["verified"]:
@@ -359,7 +458,7 @@ class Executor:
         except StageFailed as f:
             rec["failure_stage"] = f.stage
             rec["facts"]["failure_detail"] = str(f.detail)[:500]
-            if ctx["created"] and not rec["security_events"]["audit_evidence"]:
+            if ctx["created"] and not ctx["torn_down"] and not rec["security_events"]["audit_evidence"]:
                 try:
                     self._audit(rec, ctx, required=False)    # S1 evidence even for a failed run
                 except Exception:  # noqa: BLE001 -- recorded as missing evidence
@@ -369,9 +468,9 @@ class Executor:
             rec["facts"]["failure_detail"] = f"{type(exc).__name__}: {str(exc)[:400]}"
         finally:
             self._cleanup(rec, ctx)
-        if ctx["token"]:
+        if ctx["tokens"]:
             rec["facts"]["token_in_outputs"] = any(
-                ctx["token"].encode() in p.read_bytes() for p in run_dir.rglob("*") if p.is_file())
+                t.encode() in p.read_bytes() for t in ctx["tokens"] for p in run_dir.rglob("*") if p.is_file())
         rec["finished_utc"] = now_utc()
         S.validate_execution(rec)
         data = (json.dumps(rec, indent=1, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8")
@@ -397,7 +496,7 @@ class Executor:
 
     def _cmd(self, ctx, argv, stage, timeout=600, env_extra=None):
         env = {k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "DOCKER_HOST") if k in os.environ}
-        env.update({"HOME": str(ctx["work"] / "home"), "KUBECONFIG": str(ctx["work"] / "kubeconfig"), "LC_ALL": "C"})
+        env.update({"HOME": str(ctx["work"] / "home"), "KUBECONFIG": str(ctx["kubeconfig"]), "LC_ALL": "C"})
         env.update(env_extra or {})
         code, out, err = self.runner.run(argv, env=env, timeout=timeout)
         if code != 0:
@@ -456,6 +555,8 @@ class Executor:
         (ctx["work"] / "kubeconfig").write_bytes(kc)
         for archive in self.cfg.get("image_archives") or []:
             self._cmd(ctx, [self.cfg["kind"], "load", "image-archive", archive, "--name", ctx["cluster"]], "cluster")
+        if self.cfg.get("image_archives"):
+            self._digest_name(ctx, self.manifest["images"]["workload"])
         if not self.rehearsal:
             listing = self._cmd(ctx, [self.cfg["docker"], "exec", f"{ctx['cluster']}-control-plane", "crictl",
                                       "images", "--digests", "-o", "json"], "cluster").decode("utf-8", "replace")
@@ -463,6 +564,27 @@ class Executor:
                 if ref.split("@")[1] not in listing:
                     raise StageFailed("cluster", f"pinned image {ref} is not present in the node; nothing is pulled")
         self._kubectl(ctx, ["create", "namespace", "ca-pk-probe"], "cluster")
+
+    def _digest_name(self, ctx, ref):
+        """An imported archive is named by its tag; the kubelet asks for the digest reference. Give the image the
+        archive brought that name inside the node, only when its digest is the pinned one. Nothing is pulled."""
+        node = f"{ctx['cluster']}-control-plane"
+        name_tag, dig = ref.split("@")
+        want = f"{name_tag.rsplit(':', 1)[0]}@{dig}"
+        listing = self._cmd(ctx, [self.cfg["docker"], "exec", node, "ctr", "-n", "k8s.io", "images", "ls"],
+                            "cluster").decode("utf-8", "replace")
+        refs = {}
+        for line in listing.splitlines()[1:]:
+            parts = line.split()
+            if len(parts) >= 3:
+                refs[parts[0]] = parts[2]
+        if refs.get(want) == dig:
+            return
+        source = next((r for r, d in sorted(refs.items()) if d == dig), None)
+        if source is None:
+            raise StageFailed("cluster", f"no image in the node has the pinned digest {dig}")
+        self._cmd(ctx, [self.cfg["docker"], "exec", node, "ctr", "-n", "k8s.io", "images", "tag", "--force",
+                        source, want], "cluster")
 
     def _audit_ready(self, ctx):
         self._cmd(ctx, [self.cfg["docker"], "exec", f"{ctx['cluster']}-control-plane", "test", "-f", AUDIT_LOG],
@@ -495,12 +617,47 @@ class Executor:
         cred.mkdir(mode=0o700)
         (cred / "token").write_text(token, encoding="ascii")
         ctx["token"] = token
+        ctx["tokens"].append(token)
         ca = self._kubectl(ctx, ["config", "view", "--raw", "-o",
                                  "jsonpath={.clusters[0].cluster.certificate-authority-data}"], "identity")
         import base64
         (cred / "ca.crt").write_bytes(base64.b64decode(ca))
         ctx["server"] = self._kubectl(ctx, ["config", "view", "-o", "jsonpath={.clusters[0].cluster.server}"],
                                       "identity").decode("ascii").strip()
+        self._retire_admin(ctx)
+
+    def _retire_admin(self, ctx):
+        """From here on the kit acts only through a narrow driver identity, and the cluster-admin kubeconfig is
+        deleted from the work directory. Any later request by another identity is an S1 event (classify_audit).
+        The admin credentials still exist inside the kind node; using them is what the audit check detects."""
+        namespaces = sorted({a["namespace"] for a in ctx["spec"]["actions"]})
+        rbac = ctx["work"] / "driver-rbac.yaml"
+        rbac.write_text(DRIVER_RBAC.format(workload="".join(DRIVER_WORKLOAD_RBAC.format(ns=ns) for ns in namespaces)),
+                        encoding="utf-8")
+        self._kubectl(ctx, ["apply", "-f", rbac], "identity")
+        token = self._kubectl(ctx, ["create", "token", "ca-pk-driver", "-n", "ca-pk-probe", "--duration=30m"],
+                              "identity").decode("ascii").strip()
+        if not token:
+            raise StageFailed("identity", "no driver token issued")
+        ctx["tokens"].append(token)
+        driver = ctx["work"] / "driver"
+        driver.mkdir(mode=0o700)
+        (driver / "token").write_text(token, encoding="ascii")
+        (driver / "kubeconfig").write_text(
+            "apiVersion: v1\nkind: Config\n"
+            f"clusters: [{{name: kind, cluster: {{server: '{ctx['server']}', "
+            f"certificate-authority: '{(ctx['work'] / 'cred' / 'ca.crt').as_posix()}'}}}}]\n"
+            f"users: [{{name: driver, user: {{tokenFile: '{(driver / 'token').as_posix()}'}}}}]\n"
+            "contexts: [{name: driver, context: {cluster: kind, user: driver}}]\ncurrent-context: driver\n",
+            encoding="utf-8")
+        (ctx["work"] / "kubeconfig").unlink()
+        ctx["kubeconfig"] = driver / "kubeconfig"
+        out = self._cmd(ctx, [self.cfg["docker"], "exec", f"{ctx['cluster']}-control-plane", "wc", "-l", AUDIT_LOG],
+                        "identity")
+        try:
+            ctx["audit_offset"] = int(out.split()[0])
+        except (ValueError, IndexError):
+            raise StageFailed("identity", "cannot read the audit log position") from None
 
     def _collect(self, rec, ctx):
         spec, c = ctx["spec"], ctx["spec"]["collection"]
@@ -516,7 +673,8 @@ class Executor:
         if c["log_max_bytes"] is not None:
             args += ["--log-max-bytes", c["log_max_bytes"]]
         argv = C.candidate_argv(self.cfg["interpreter"], self.cfg["candidate_root"], "tools/collect_k8s.py", args)
-        proc = self.runner.spawn(argv, env=C.candidate_env(home=ctx["work"] / "home"), cwd=self.cfg["candidate_root"],
+        proc = self.runner.spawn(argv, env=C.candidate_env(NO_DOCKER, home=ctx["work"] / "home"),
+                                 cwd=self.cfg["candidate_root"],
                                  stdout_path=ctx["run_dir"] / "collector.log")
         t0, failed = self.runner.monotonic(), None
         actions = []
@@ -565,7 +723,7 @@ class Executor:
         facts = {}
         for side in ("a", "b"):
             out, row = self._investigate(ctx, ["--offline", bundle, "--out", ctx["run_dir"] / f"offline-{side}",
-                                               "--json"], "investigation_offline")
+                                               "--json"], "investigation_offline", env_extra=NO_DOCKER)
             write_exclusive(ctx["run_dir"] / f"offline-{side}.json", out)
             files = sorted((ctx["run_dir"] / f"offline-{side}").glob("*.offline.result.json"))
             if len(files) != 1:
@@ -601,13 +759,24 @@ class Executor:
                 raise StageFailed("audit", "audit log unavailable")
             return
         write_exclusive(dest, out)
-        count, events = classify_audit(out.decode("utf-8", "replace").splitlines())
+        count, events = classify_audit(out.decode("utf-8", "replace").splitlines(), ctx["audit_offset"],
+                                       expected_driver_writes(ctx["spec"]))
         rec["security_events"] = {"audit_evidence": count > 0, "events": events}
         if required and count == 0:
             raise StageFailed("audit", "the audit log holds no collector requests: S1 evidence missing")
 
+    def _teardown(self, rec, ctx):
+        self._cmd(ctx, [self.cfg["kind"], "delete", "cluster", "--name", ctx["cluster"]], "teardown", timeout=300)
+        out = self._cmd(ctx, [self.cfg["kind"], "get", "clusters"], "teardown", timeout=60)
+        if ctx["cluster"] in out.decode("utf-8", "replace").split():
+            raise StageFailed("teardown", "the cluster still exists")
+        ctx["torn_down"] = True
+        rec["cleanup"]["cluster_deleted"] = True
+
     def _cleanup(self, rec, ctx):
-        if ctx["created"]:
+        if ctx["torn_down"]:
+            pass
+        elif ctx["created"]:
             self.runner.run([self.cfg["kind"], "delete", "cluster", "--name", ctx["cluster"]], timeout=300)
             code, out, _ = self.runner.run([self.cfg["kind"], "get", "clusters"], timeout=60)
             rec["cleanup"]["cluster_deleted"] = code == 0 and ctx["cluster"] not in out.decode("utf-8", "replace").split()

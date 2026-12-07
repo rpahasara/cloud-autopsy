@@ -268,6 +268,21 @@ class AttemptLog(unittest.TestCase):
         with self.assertRaisesRegex(KitError, "unverified"):
             L.check_anchors(report, [first, mid], "0" * 64)
 
+    def test_anchor_consistency(self):
+        s = self.session()
+        s.freeze_and_anchor()
+        report = L.verify_log(s.outputs / "attempts.log", s.seal)
+        agg = s.freeze["aggregate_sha256"]
+        two = [s.anchors[0], dict(s.anchors[1], custodian_ref="someone-else")]
+        with self.assertRaisesRegex(KitError, "more than one custodian"):
+            L.check_anchors(report, two, agg)
+        early = [dict(s.anchors[0], anchored_utc="2000-01-01T00:00:00Z"), s.anchors[1]]
+        with self.assertRaisesRegex(KitError, "predates the session"):
+            L.check_anchors(report, early, agg)
+        backwards = [dict(s.anchors[0], anchored_utc="2999-01-01T00:00:00Z"), s.anchors[1]]
+        with self.assertRaisesRegex(KitError, "time order"):
+            L.check_anchors(report, backwards, agg)
+
     def test_second_attempt_of_a_run_refused(self):
         s = self.session()
         entries = L.read_log(s.outputs / "attempts.log")

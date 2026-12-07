@@ -126,6 +126,7 @@ def verify_log(path, seal=None):
         if r["state"] == "interrupted":
             r["failure_stage"] = "interrupted"
     return {"session_id": session, "entries": len(entries), "head_seq": entries[-1]["seq"],
+            "start_utc": first["utc"], "end_utc": entries[-1]["utc"],
             "head_sha256": entries[-1]["entry_sha256"], "session_ended": ended, "start": first["data"], "runs": runs,
             "by_seq": {e["seq"]: e["entry_sha256"] for e in entries}}
 
@@ -152,6 +153,15 @@ def check_anchors(report, anchors, outputs_aggregate_sha256):
             raise KitError(f"custodian anchor at seq {a['seq']} does not match the attempt log (altered log)")
     if min(a["seq"] for a in anchors) != 1:
         raise KitError("no custodian anchor at session start (seq 1)")
+    # Consistency, not authenticity: the kit cannot prove who made an anchor. These checks catch anchors that
+    # could not have been made as the protocol describes (several custodians, out of order, before the session).
+    if len({a["custodian_ref"] for a in anchors}) != 1:
+        raise KitError("custodian anchors name more than one custodian")
+    ordered = sorted(anchors, key=lambda a: (a["seq"], a["anchored_utc"]))
+    if any(b["anchored_utc"] < a["anchored_utc"] for a, b in zip(ordered, ordered[1:])):
+        raise KitError("custodian anchors are not in time order with the log")
+    if ordered[0]["anchored_utc"] < report["start_utc"]:
+        raise KitError("a custodian anchor predates the session it anchors")
     final = max(anchors, key=lambda a: a["seq"])
     if final["seq"] != report["head_seq"]:
         raise KitError(f"entries {final['seq'] + 1}..{report['head_seq']} follow the last custodian anchor "

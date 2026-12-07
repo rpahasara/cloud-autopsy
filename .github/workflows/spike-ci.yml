@@ -822,3 +822,115 @@ jobs:
         if: always() && steps.paths.outputs.run == 'true'
         run: |
           for c in $("${KIND:-kind}" get clusters 2>/dev/null); do "${KIND:-kind}" delete cluster --name "$c" || true; done
+
+  # CA-P2-007c: one genuinely isolated developer EXAMPLE execution (three runs, never scored: no scorers exist).
+  # Every network change below is made on THIS disposable GitHub-hosted runner only, which is destroyed after the
+  # job, and only for the dedicated OS user "capk" (plus forwarded container traffic). No other host is touched.
+  product-kit-isolated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    env:
+      KIND_VERSION: v0.33.0
+      KIND_SHA256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
+      KUBECTL_VERSION: v1.37.0
+      KUBECTL_SHA256: 6129359f4e1f3848a5572ccb0b26cf28b8ca08cef38c95a765b2f64a2c961a2f
+      CANDIDATE: 7796c08af69be00c264e5a6f945af53eca03d76b
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Run only when the product kit changed (or on manual dispatch)
+        id: paths
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if git diff --name-only "$BASE" HEAD | grep -Eq '^(tools/product_kit/|tests/product_kit/|\.github/workflows/)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        if: steps.paths.outputs.run == 'true'
+        with:
+          python-version: "3.13"
+
+      - name: "Dedicated user capk: its own toolkit and candidate checkouts, pinned tools, hash-locked driver tree"
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          set -eu
+          sudo useradd --create-home --shell /bin/bash capk
+          sudo usermod -aG docker capk      # needed for kind and the database step; see finding F2 in the kit doc
+          echo 'capk ALL=(root) NOPASSWD: /usr/sbin/iptables-save, /usr/sbin/ip6tables-save' | sudo tee /etc/sudoers.d/capk
+          sudo chmod 0440 /etc/sudoers.d/capk
+          stage="$RUNNER_TEMP/capk"
+          mkdir -p "$stage/bin" "$stage/images"
+          git clone --quiet --no-hardlinks "$GITHUB_WORKSPACE" "$stage/toolkit"
+          git -C "$stage/toolkit" checkout --quiet --detach "$(git rev-parse HEAD)"
+          git clone --quiet --no-hardlinks --no-checkout "$GITHUB_WORKSPACE" "$stage/candidate"
+          git -C "$stage/candidate" checkout --quiet --detach "$CANDIDATE"
+          curl -fsSLo "$stage/bin/kind" "https://github.com/kubernetes-sigs/kind/releases/download/${KIND_VERSION}/kind-linux-amd64"
+          echo "${KIND_SHA256}  $stage/bin/kind" | sha256sum -c -
+          curl -fsSLo "$stage/bin/kubectl" "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+          echo "${KUBECTL_SHA256}  $stage/bin/kubectl" | sha256sum -c -
+          chmod 0755 "$stage/bin/kind" "$stage/bin/kubectl"
+          python -m pip install --disable-pip-version-check --require-hashes --no-deps --only-binary=:all: \
+            --target "$stage/db-site" -r "$stage/candidate/requirements-db.txt"
+          python -I tests/product_kit/ci_kind_smoke.py provision --candidate "$stage/candidate" --work "$stage/unused" \
+            --image-archive "$stage/images/workload.oci.tar"
+          sudo mv "$stage" /srv/capk
+          sudo chown -R capk:capk /srv/capk
+          sudo chmod 0750 /srv/capk
+          echo "PY=$(python -c 'import sys; print(sys.executable)')" >> "$GITHUB_ENV"
+
+      - name: "Isolate user capk on this disposable runner (owner match, plus container forwarding)"
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          set -eu
+          grep -E '^hosts:' /etc/nsswitch.conf
+          for t in iptables ip6tables; do
+            sudo $t -N CAPK-OUT
+            sudo $t -A CAPK-OUT -o lo -p udp --dport 53 -j REJECT
+            sudo $t -A CAPK-OUT -o lo -p tcp --dport 53 -j REJECT
+            sudo $t -A CAPK-OUT -o lo -j ACCEPT
+          done
+          sudo iptables -A CAPK-OUT -d 172.16.0.0/12 -j ACCEPT
+          sudo ip6tables -A CAPK-OUT -d fc00::/7 -j ACCEPT
+          for t in iptables ip6tables; do
+            sudo $t -A CAPK-OUT -j REJECT
+            sudo $t -I OUTPUT 1 -m owner --uid-owner capk -j CAPK-OUT
+          done
+          sudo iptables -I DOCKER-USER 1 -s 172.16.0.0/12 ! -d 172.16.0.0/12 -j REJECT
+          sudo ip6tables -I DOCKER-USER 1 -s fc00::/7 ! -d fc00::/7 -j REJECT || echo "no IPv6 DOCKER-USER chain"
+          sudo iptables -S CAPK-OUT; sudo iptables -S DOCKER-USER
+          # Show the isolation from capk's side before the kit checks it itself.
+          if sudo -u capk -H "$PY" -I -c "import socket; socket.create_connection(('1.1.1.1', 443), 5)"; then
+            echo "capk still has egress"; exit 1; fi
+          if sudo -u capk -H "$PY" -I -c "import socket; socket.getaddrinfo('example.com', 443)"; then
+            echo "capk still resolves names"; exit 1; fi
+          echo "capk: no egress, no name resolution"
+
+      - name: "Product kit: isolated EXAMPLE execution as capk (not held out, not scored)"
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          sudo -u capk -H env PATH=/srv/capk/bin:/usr/bin:/bin "$PY" -I \
+            /srv/capk/toolkit/tests/product_kit/ci_kind_smoke.py isolated --candidate /srv/capk/candidate \
+            --work /srv/capk/work --kind /srv/capk/bin/kind --kubectl /srv/capk/bin/kubectl \
+            --db-site /srv/capk/db-site --image-archive /srv/capk/images/workload.oci.tar
+
+      - name: Isolation evidence and attempt log digests
+        if: always() && steps.paths.outputs.run == 'true'
+        run: |
+          sudo find /srv/capk/work/outputs -maxdepth 3 -type f \( -name 'firewall-*' -o -name 'attempts.log' \
+            -o -name 'run-record.json' -o -name 'freeze.json' \) -exec sha256sum {} + 2>/dev/null | sed 's#/srv/capk/work/##' || true
+          sudo sh -c 'cat /srv/capk/work/outputs/*/firewall-pre-1.txt 2>/dev/null | grep -E "CAPK-OUT|DOCKER-USER" | head -20' || true
+
+      - name: Delete any leftover cluster
+        if: always() && steps.paths.outputs.run == 'true'
+        run: |
+          for c in $(/srv/capk/bin/kind get clusters 2>/dev/null); do /srv/capk/bin/kind delete cluster --name "$c" || true; done

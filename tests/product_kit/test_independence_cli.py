@@ -48,6 +48,21 @@ class ModeGate(unittest.TestCase):
         with self.assertRaisesRegex(KitError, "does not match the appointments record"):
             K.independence_gate(p, {r: other for r in S.ROLES}, RESTRICTIONS)
 
+    def test_executor_cannot_hold_truth_or_score(self):
+        d = tmpdir(self)
+        people = {r: f"person-{i}" for i, r in enumerate(S.ROLES)}
+        people["truth_custodian"] = people["executor"]
+        people["scorer_2"] = people["executor"]
+        roles = {r: {"person_ref": people[r], "appointed_utc": "2026-12-07T00:00:00Z",
+                     "declaration_sha256": "0" * 64} for r in S.ROLES}
+        p = d / "appointments.json"
+        p.write_text(json.dumps({"record_version": S.APPOINTMENTS_VERSION, "appointed_by": "product_owner",
+                                 "recorded_utc": "2026-12-07T00:00:00Z", "roles": roles}), encoding="utf-8")
+        with self.assertRaises(KitError) as cm:
+            K.independence_gate(p, {}, RESTRICTIONS)
+        self.assertIn("executor and truth_custodian must be different people", str(cm.exception))
+        self.assertIn("executor and scorer_2 must be different people", str(cm.exception))
+
     def test_malformed_appointments_refused(self):
         d = tmpdir(self)
         p = d / "appointments.json"

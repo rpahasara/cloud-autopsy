@@ -156,6 +156,10 @@ def release_truth(seal, outputs_dir, freeze, anchors, store):
     if (report["head_seq"], report["head_sha256"]) != (freeze["log_head_seq"], freeze["log_head_sha256"]):
         raise KitError("the attempt log differs from the one that was frozen")
     anchor_report = L.check_anchors(report, anchors, freeze["aggregate_sha256"])
+    if max(a["anchored_utc"] for a in anchors) < freeze["created_utc"]:
+        raise KitError("the final custodian anchor predates the output freeze it claims to cover")
+    if report["start_utc"] < seal["created_utc"]:
+        raise KitError("the session started before the seal was made")
     if inside(store.root, outputs_dir) or inside(outputs_dir, store.root):
         raise KitError("the truth store and the outputs must be separate directories")
     truths = {f["family_id"]: store.open(f["family_id"], f["truth_commitment"]) for f in seal["families"]}
@@ -175,6 +179,11 @@ def independence_gate(appointments_path, declaration_paths, restrictions):
 
     Never fabricates, defaults or relaxes anything. Returns the appointments digest and any author exposure
     (an exposed author's families are reported "not independent", never dropped).
+
+    The gate checks consistency, not authenticity: a declaration is a document whose digest the product owner's
+    appointments record names. Authenticity rests on how the custodian receives the appointments record (for
+    example a signed commit or tag by the product owner); the kit cannot verify a signature with the standard
+    library and does not pretend to.
     """
     problems = []
     if appointments_path is None:
@@ -208,9 +217,12 @@ def independence_gate(appointments_path, declaration_paths, restrictions):
         if d and (d["engine_developer"] or d["tuned_engine"]):
             problems.append(f"{role}: built or tuned the engine; cannot hold this role")
     person = {r: appointments["roles"][r]["person_ref"] for r in S.ROLES}
+    # Protocol section 3, plus two that follow from it: the executor never holds truth (so is not the custodian),
+    # and scorers are blind to which run is which repetition (so the executor, who ran them, is not a scorer).
     for a, b in (("scenario_author", "truth_custodian"), ("scorer_1", "scorer_2"), ("adjudicator", "scenario_author"),
                  ("adjudicator", "scorer_1"), ("adjudicator", "scorer_2"), ("scenario_author", "scorer_1"),
-                 ("scenario_author", "scorer_2")):
+                 ("scenario_author", "scorer_2"), ("executor", "truth_custodian"), ("executor", "scorer_1"),
+                 ("executor", "scorer_2"), ("executor", "adjudicator")):
         if person[a] == person[b]:
             problems.append(f"{a} and {b} must be different people")
     if problems:

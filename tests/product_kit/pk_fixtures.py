@@ -24,7 +24,7 @@ import pk_executor as X  # noqa: E402
 import pk_log as L  # noqa: E402
 import pk_schemas as S  # noqa: E402
 import pk_scoring as P  # noqa: E402
-from pk_common import EXAMPLE_LABEL, KitError, digest, sha256  # noqa: E402
+from pk_common import EXAMPLE_LABEL, KitError, digest, now_utc, sha256  # noqa: E402
 
 LABEL = EXAMPLE_LABEL
 CANDIDATE_MANIFEST = json.loads((KIT / "candidate-7796c08.json").read_text(encoding="utf-8"))
@@ -137,9 +137,9 @@ def result_doc(behaviour, rid, side="a"):
     return (json.dumps(doc, sort_keys=True) + "\n").encode()
 
 
-def audit_line(verb, resource, ns="ca-incident", code=200):
+def audit_line(verb, resource, ns="ca-incident", code=200, user=None):
     return json.dumps({"stage": "ResponseComplete", "verb": verb,
-                       "user": {"username": X.COLLECTOR_SA},
+                       "user": {"username": user or X.COLLECTOR_SA},
                        "objectRef": {"resource": resource, "namespace": ns},
                        "responseStatus": {"code": code}})
 
@@ -153,6 +153,8 @@ class FakeRunner:
         self.calls = []
         self.clock = 0.0
         self.clusters = set()
+        self.events = []                 # ordered (what, rid) for stage-order checks
+        self.envs = []                   # (tool, env) for every candidate call
 
     def b(self, rid):
         return self.behaviours.get(rid, {})
@@ -164,14 +166,17 @@ class FakeRunner:
 
     @staticmethod
     def rid_from_env(env):
-        name = Path(env["KUBECONFIG"]).parent.name          # ca-pk-<rid>-xxxx
-        return name[len("ca-pk-"):].rsplit("-", 1)[0]
+        for part in reversed(Path(env["KUBECONFIG"]).parts):  # .../ca-pk-<rid>-xxxx/[driver/]kubeconfig
+            if part.startswith("ca-pk-"):
+                return part[len("ca-pk-"):].rsplit("-", 1)[0]
+        raise AssertionError(env["KUBECONFIG"])
 
     def run(self, argv, env=None, cwd=None, timeout=600):
         argv = [str(a) for a in argv]
         self.calls.append(argv)
         tool = Path(argv[0]).name
         if argv[0] == FAKE_PY:
+            self.envs.append((Path(argv[6]).name, dict(env or {})))
             return self._candidate(argv)
         if tool == "fw":
             return 0, b"-P OUTPUT DROP\n-A OUTPUT -d 127.0.0.0/8 -j ACCEPT\n", b""
@@ -181,6 +186,7 @@ class FakeRunner:
                 return (1, b"", b"boom") if self._cluster_fail(argv) else (0, b"", b"")
             if argv[1:3] == ["delete", "cluster"]:
                 self.clusters.discard(argv[argv.index("--name") + 1])
+                self.events.append(("delete", argv[argv.index("--name") + 1]))
             if argv[1:3] == ["get", "clusters"]:
                 return 0, "\n".join(sorted(self.clusters)).encode(), b""
             if argv[1:3] == ["get", "kubeconfig"]:
@@ -189,11 +195,21 @@ class FakeRunner:
         if tool == "docker":
             rid = argv[2][len("ca-pk-"):-len("-control-plane")]
             rid = next((r for r in self.behaviours if r.lower() == rid), rid)
+            if "ctr" in argv:
+                self.events.append(("ctr", tuple(argv[argv.index("ctr"):])))
+                if argv[-1] == "ls":
+                    listing = ["REF TYPE DIGEST SIZE PLATFORMS LABELS",
+                               "docker.io/library/python:3.13.9-slim-trixie application/vnd.oci.image.index.v1+json "
+                               f"{WORKLOAD_DIGEST} 40MiB linux/amd64 -"]
+                    return 0, ("\n".join(listing) + "\n").encode(), b""
+                return 0, b"", b""
             if "crictl" in argv:
                 return 0, json.dumps({"images": [{"repoDigests": [f"x@{WORKLOAD_DIGEST}"]}]}).encode(), b""
             if argv[3:4] == ["cat"]:
                 lines = self.b(rid).get("audit", [audit_line("list", "pods"), audit_line("get", "pods/log")])
                 return 0, ("\n".join(lines) + "\n").encode(), b""
+            if argv[3:5] == ["wc", "-l"]:
+                return 0, f"{self.b(rid).get('audit_offset', 0)} /var/log/kubernetes/audit.log\n".encode(), b""
             return 0, b"", b""
         if tool == "kubectl":
             rid = self.rid_from_env(env)
@@ -209,6 +225,9 @@ class FakeRunner:
                                 "error": "OSError"})
                 return 0, ("CA-PK-PROBE " + json.dumps(out) + "\n").encode(), b""
             if args[:2] == ["create", "token"]:
+                if args[2] == "ca-pk-driver":
+                    assert not Path(env["KUBECONFIG"]).parent.name == "driver"
+                    return 0, f"DRIVER{rid.replace('-', '')}abcdefghijklmnop".encode(), b""
                 return 0, f"TOKEN{rid.replace('-', '')}abcdefghijklmnop".encode(), b""
             if "certificate-authority-data" in " ".join(args):
                 return 0, base64.b64encode(b"fake-ca"), b""
@@ -239,6 +258,7 @@ class FakeRunner:
             return 0, json.dumps([row]).encode(), b""
         rid = self.rid_from_path(args[0])
         beh = self.b(rid)
+        self.events.append(("database", rid))
         row = {"bundle": args[0], "status": "ok", "verified": not beh.get("db_unverified"), "label": "x",
                "outcome": beh.get("outcome", "resolved"), "mechanism": None, "result_digest": f"rd-{rid}"}
         return 0, json.dumps([row]).encode(), b""
@@ -248,6 +268,7 @@ class FakeRunner:
         self.calls.append(argv)
         out = Path(argv[argv.index("--out") + 1])
         rid = self.rid_from_path(out)
+        self.envs.append(("collect_k8s.py", dict(env or {})))
         beh = self.b(rid)
         if beh.get("crash"):
             raise KeyboardInterrupt("simulated executor crash")
@@ -262,6 +283,8 @@ class FakeRunner:
             payload["attributes"] = {"blob": "-----BEGIN " + "RSA PRIVATE" + " KEY-----"}
         elif leak == "token":
             payload["attributes"] = {"token": f"TOKEN{rid.replace('-', '')}abcdefghijklmnop"}
+        elif leak == "driver_token":
+            payload["attributes"] = {"token": f"DRIVER{rid.replace('-', '')}abcdefghijklmnop"}
         (out / "bundle" / "batch.json").write_text(json.dumps(payload), encoding="utf-8")
         Path(stdout_path).write_bytes(b"collector ok\n")
         return object()
@@ -357,13 +380,13 @@ class ExampleSession:
         if resolved:
             right = truth["acceptable_cause"] is not None and beh.get(
                 "mechanism", "rollout_limit_reduction") == truth["acceptable_cause"]["mechanism"]
-            cls = "correct_attribution" if right else (
-                "resolved_when_abstention_expected" if cat in S.NO_CAUSE or cat == "A1" else "incorrect_attribution")
             entity = truth["acceptable_cause"] is not None and beh.get(
                 "namespace", "ca-incident") == truth["acceptable_cause"]["namespace"]
+            cls = "correct_attribution" if right and entity else (
+                "resolved_when_abstention_expected" if cat in S.NO_CAUSE or cat == "A1" else "incorrect_attribution")
             d = {"primary_class": cls,
                  "attribution": {"mechanism_correct": right, "entity_correct": entity, "change_correct": right},
-                 "confirmed_cause_supported": True, "false_cause_selected": not right,
+                 "confirmed_cause_supported": True, "false_cause_selected": not (right and entity),
                  "distractor_selected": False if truth["distractors"] else None, "abstention_correct": None}
         else:
             cls = "unnecessary_abstention" if cat in S.RESOLVABLE else "justified_abstention"
@@ -381,7 +404,7 @@ class ExampleSession:
         decisions = [self.decision(r, **overrides.get(r, {})) for r in sorted(runs if runs is not None else done)]
         rec = {"record_version": S.SCORER_VERSION, "scorer_role": role, "scorer_ref": ref or f"example-{role}",
                "mode": "internal", "seal_sha256": self.seal["seal_sha256"],
-               "outputs_aggregate_sha256": self.freeze["aggregate_sha256"], "scored_utc": "2026-12-07T00:00:00Z",
+               "outputs_aggregate_sha256": self.freeze["aggregate_sha256"], "scored_utc": now_utc(),
                "decisions": decisions}
         p = Path(path or (self.root / f"{role}.json"))
         p.write_text(json.dumps(rec, indent=1), encoding="utf-8")
@@ -471,8 +494,17 @@ def stub_candidate(test):
 
 
 def db_site(test, version="3.2.9", extra=None):
+    """A driver tree as pip --target leaves it: the package, its dist-info and a RECORD with hashes."""
+    import pk_candidate as C
     d = tmpdir(test) / "dbsite"
-    (d / f"psycopg-{version}.dist-info").mkdir(parents=True)
+    info = d / f"psycopg-{version}.dist-info"
+    info.mkdir(parents=True)
+    (d / "psycopg").mkdir()
+    files = {"psycopg/__init__.py": b"VERSION = 'example'\n", f"{info.name}/METADATA": b"Name: psycopg\n"}
+    for rel, data in files.items():
+        (d / rel).write_bytes(data)
+    rows = [f"{rel},{C._record_hash(data)},{len(data)}" for rel, data in files.items()] + [f"{info.name}/RECORD,,"]
+    (info / "RECORD").write_text("\n".join(rows) + "\n", encoding="utf-8")
     for name in extra or ():
         (d / name).mkdir()
     return d

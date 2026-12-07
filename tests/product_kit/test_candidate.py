@@ -81,6 +81,39 @@ class Verifier(unittest.TestCase):
     def test_dependency_mismatch(self):
         self.assert_problem("differs from requirements-db.txt", site=db_site(self, version="3.2.8"))
 
+    def test_tampered_dependency_file_detected(self):
+        site = db_site(self)
+        (site / "psycopg" / "__init__.py").write_bytes(b"import os  # replaced\n")
+        self.assert_problem("differs from its RECORD hash", site=site)
+
+    def test_unrecorded_dependency_file_detected(self):
+        site = db_site(self)
+        (site / "sitecustomize.py").write_text("print('planted')\n", encoding="utf-8")
+        self.assert_problem("not installed by any pinned distribution", site=site)
+
+    def test_record_path_escape_detected(self):
+        site = db_site(self)
+        rec = next(site.glob("*.dist-info/RECORD"))
+        rec.write_text(rec.read_text(encoding="utf-8") + "../outside.py,sha256=x,1\n", encoding="utf-8")
+        self.assert_problem("escapes the driver tree", site=site)
+
+    def test_report_pins_interpreter_stdlib_and_driver_tree(self):
+        import sys
+        try:
+            report = self.verify(site=db_site(self))
+        except KitError as exc:
+            if any("toolkit checkout is not clean" not in p for p in problems_of(exc)) or REQUIRE_CLEAN:
+                raise
+            self.skipTest("toolkit checkout has uncommitted changes")
+        integ = report["integrity"]
+        self.assertEqual(integ["interpreter_sha256"], __import__("hashlib").sha256(
+            open(sys.executable, "rb").read()).hexdigest())
+        self.assertGreater(integ["stdlib_files"], 100)
+        self.assertEqual(len(integ["db_site_sha256"]), 64)
+        self.assertEqual(C.drift(report, report), [])
+        moved = dict(report, integrity=dict(integ, stdlib_sha256="0" * 64))
+        self.assertEqual(C.drift(report, moved), ["integrity"])
+
     def test_local_dependency_cannot_replace_the_engine(self):
         self.assert_problem("contains a cloud_autopsy package", site=db_site(self, extra=["cloud_autopsy"]))
 
