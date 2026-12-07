@@ -155,7 +155,9 @@ for p in cfg["deny_read"]:
         check("read", p, False, "readable")
     except OSError as e:
         check("read", p, True, type(e).__name__)
-for d in cfg["deny_write"]:
+import sysconfig
+own = [os.path.dirname(os.path.realpath(sys.executable)), sysconfig.get_paths()["stdlib"]]
+for d in cfg["deny_write"] + [p for p in own if p and os.path.isdir(p) and p not in cfg["deny_write"]]:
     t = os.path.join(d, ".ca-pk-boundary-probe")
     try:
         os.close(os.open(t, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))

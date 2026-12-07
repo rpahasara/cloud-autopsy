@@ -900,6 +900,12 @@ jobs:
           sudo chmod 0755 /srv/capk          # capkcand reads the candidate and driver tree; writes nothing here
           sudo install -d -o capk -g capkcand -m 2750 /srv/capk-cand
           echo "PY=$(python -c 'import sys; print(sys.executable)')" >> "$GITHUB_ENV"
+          # The runner's tool cache is writable by every user; the first two-user run's boundary probe found the
+          # candidate could create files beside the interpreter (F12). Make the interpreter tree root-owned.
+          py_root=$(python -c 'import sys; print(sys.base_prefix)')
+          sudo chown -R root:root "$py_root"
+          sudo chmod -R go-w "$py_root"
+          stat -c '%A %U %n' "$py_root" "$py_root/bin" "$(python -c 'import sysconfig; print(sysconfig.get_paths()["stdlib"])')"
 
       - name: "Isolate user capk on this disposable runner (owner match, plus container forwarding)"
         if: steps.paths.outputs.run == 'true'

@@ -1,6 +1,6 @@
 # CA-P2-007c: R2 capability gap and a proposal for safe ConfigMap-change acquisition
 
-**Status: PROPOSAL — NOT APPROVED. Nothing here is implemented.** The approved protocol (§6) forbids ConfigMap reads by the evaluation, and the security constraints forbid reading ConfigMap values. Any change to that boundary needs explicit product-owner approval. CA-DEC-006 remains Proposed. Candidate `7796c08` is not modified.
+**Status: PROPOSAL, REVISION 2 — DIRECTION APPROVED IN PRINCIPLE; NOT AUTHORIZED FOR IMPLEMENTATION.** Product implementation and any expansion of the ConfigMap access boundary need explicit approval of decision [D8](ca-p2-007c-d8-draft.md) (drafted, not accepted). Implementation would follow in a **separate PR**. The approved protocol (§6) still forbids ConfigMap reads by the evaluation. Candidate `7796c08` is not modified and remains the frozen candidate for anything sealed against it. CA-DEC-006 remains Proposed.
 
 ## 1. Finding: where ConfigMap-change evidence is unavailable at `7796c08`
 
@@ -10,96 +10,101 @@ The evidence path, read-only at the candidate checkout:
 
 | Step | Component at `7796c08` | ConfigMap change available? |
 |---|---|---|
-| Kubernetes source | The API server holds ConfigMaps and their `resourceVersion` history (only the current version is served) | Yes, at the source |
+| Kubernetes source | The API server holds ConfigMaps and their `resourceVersion` (only the current version is served) | Yes, at the source |
 | Collector permissions | `deploy/kind/rbac-incident.yaml`: pods, events, pods/log, deployments, replicasets in `ca-incident`. ConfigMaps deliberately absent | **No: first break** |
 | Acquisition | `collector/collect.py` and `collector/watch.py`: `RESOURCES` = deployments, events, pods, replicasets | **No** |
 | Recording conversion | `app/k8s_recording.py`: `configmaps` is in `UNSUPPORTED`. Snapshots under kinds 0.2 yield only `configmap_metadata` (key names, no values), never `configmap_change` | **No** |
-| Watch recording | `app/k8s_watch_recording.py`: `configmap_change` is listed in `RELEVANT_KINDS`, but no converter produces it | **No** |
-| Observation contract | `contracts/evidence.py`: `configmap_change` requires `data_key`, before and after values with their SHA-256s, `previous_resource_version`, and optionally `actor` | Defined, but requires values |
+| Watch recording | `app/k8s_watch_recording.py`: `configmap_change` is in `RELEVANT_KINDS`, but no converter produces it | **No** |
+| Observation contract | `contracts/evidence.py`: `configmap_change` requires `data_key`, before and after values with their SHA-256s, `previous_resource_version`, optional `actor` | Defined; requires values |
 | Evidence bundle | Only `synthetic/scenario_001.py` and the hand-made `examples/bundles` contain `configmap_change` | Only in hand-made data |
-| Timeline and causal rules | `engine/mechanisms.py` evaluates `configmap_change` hypotheses; `SYMPTOM_BY_CONFIG_KEY` maps `pool.maxConnections` to `POOL_EXHAUSTED`; consumption requires `CONFIG_LOADED` or `CONFIG_RELOADED` | Ready, if the observations existed |
-| Investigation result | Without a `configmap_change`, the engine cannot form the hypothesis and abstains or attributes elsewhere | No correct attribution |
-| Database replay | Migrations 0001–0009 store observations generically; no ConfigMap-specific schema. Replay of the example bundles with `configmap_change` is expected to work but was **not verified** here | Probably yes |
+| Timeline and causal rules | `engine/mechanisms.py` evaluates `configmap_change` hypotheses; `SYMPTOM_BY_CONFIG_KEY` maps `pool.maxConnections` to `POOL_EXHAUSTED`; consumption needs `CONFIG_LOADED` or `CONFIG_RELOADED` | Ready, if the observations existed |
+| Investigation result | Without a `configmap_change`, no config hypothesis is formed | No correct attribution |
+| Database replay | Migrations 0001–0009 store observations generically | Expected to work; **not verified** |
 
-Two further gaps, in the workload rather than the candidate engine:
-- `deploy/kind/incident_workload.py` reads `DB_POOL_MAX` from its environment. Its only ConfigMap holds the script. There is no ConfigMap-sourced limit and no reload.
-- It logs `CONFIG_LOADED key=pool.maxConnections value=…`; `collector/logline.py` parses the key and value but there is no `value_sha256`, which the engine needs to bind consumption to the change.
+The workload has two further gaps: `deploy/kind/incident_workload.py` reads `DB_POOL_MAX` from its environment (its ConfigMap holds only the script) and never reloads; and it logs `CONFIG_LOADED key=… value=…` with no `value_sha256`, which the engine needs to bind consumption to a change.
 
-**Consequence.** A sealed R2 family cannot be correctly attributed by `7796c08` from live collection. T7 is therefore capped at four of six resolvable families and cannot pass. The kit implements T7 as approved and does not lower it (kit doc §9, conflict 1).
+**Consequence.** A sealed R2 family cannot be correctly attributed by `7796c08` from live collection, so T7 is capped at four of six resolvable families and cannot pass. The kit implements T7 as approved and does not lower it.
 
-## 2. Options for the product owner
+## 2. The proposed boundary (corrected)
 
-1. **Keep the protocol; accept that T7 cannot pass for `7796c08`.** The evaluation then measures everything else honestly.
-2. **Replace R2 in the composition** with a family the candidate can resolve. This is a protocol change (the composition is fixed by D-decisions) and needs approval.
-3. **Develop safe ConfigMap-change acquisition (below) and evaluate a new candidate.** This changes the product and the protocol's §6 boundary, and needs approval for both. `7796c08` stays the frozen candidate for anything already sealed.
+### 2.1 Authorization (server side)
+1. **Namespace-scoped RBAC with explicit `resourceNames`.** A new, optional Role in the incident namespace only, granting `get`, `list` and `watch` on `configmaps` restricted to the declared ConfigMap names. No ClusterRole, no other namespace, no other verbs.
+2. **`metadata.name` field selectors for list and watch.** Kubernetes authorizes a `list` or `watch` against `resourceNames` only when the request carries a `metadata.name` field selector; an unfiltered list is denied. The collector issues exactly one `list`/`watch` per declared name with `fieldSelector=metadata.name=<name>`. This must be demonstrated on the pinned kind version before approval of the implementation (test plan B2), not assumed.
+3. **No Secret access, unchanged.** The collector's Secret restrictions stay exactly as they are; no rule mentions `secrets`.
 
-## 3. Proposal: safe ConfigMap-change acquisition (for a future candidate)
+### 2.2 What an authorized read exposes
+4. **Authorized ConfigMap reads expose the full object to the collector's memory.** Kubernetes has no field-level authorization for ConfigMaps: a permitted `get` returns every key in `data` and `binaryData`, every annotation and label, and `managedFields`. Client-side sanitization reduces what is **kept**, not what is **received**. Anyone who can change the collector, or read its memory, sees the whole object. This is the central residual risk of this proposal and must be accepted explicitly (D8).
+5. **Alternative if full-object access is unacceptable: a sanitized configuration source.** Options, in order of preference:
+   - **Workload-side projection:** the workload owner publishes only the declared numeric limits in a separate, dedicated ConfigMap (for example `checkout-api-limits`) that contains nothing else. The collector is authorized only for that object, so the full object is the sanitized projection. Cost: a workload convention; the evidence then depends on the projection being maintained.
+   - **In-cluster projection service:** a small controller with ConfigMap read access in the namespace that publishes declared numeric fields (and their `resourceVersion`) to an object or endpoint the collector can read. It moves the full-object exposure into a component outside the candidate, with its own review.
+   - **Admission or audit feed** of declared fields only. Heavier; not recommended for the first increment.
 
-### 3.1 Principles
-- Namespace-scoped and least privilege.
-- Read only what a declaration allows: named ConfigMaps, named keys, numeric values in a bounded format.
-- Never read Secrets; never persist raw responses or unlisted values.
-- Sanitise before anything is written to disk or the database.
-- Backward compatible: recordings without the new kind replay exactly as before.
+   The proposal recommends the **workload-side projection** for the evaluation catalog, because it needs no new privileged component and makes the server-side boundary equal to the data boundary.
 
-### 3.2 Collection scope and RBAC
-- A new, optional RBAC profile (for example `rbac-incident-config.yaml`) adds `get`, `list` and `watch` on `configmaps` in the incident namespace only, ideally restricted with `resourceNames` to the declared ConfigMaps. (`list` and `watch` cannot be restricted by `resourceNames` in Kubernetes RBAC, so prefer `get` on named objects plus a watch with a field selector on `metadata.name`.)
-- No access to `secrets`. The S1 allowlist in the evaluation would gain exactly these requests, and nothing else.
-- The collector refuses to start with the config profile unless a declaration is supplied.
+### 2.3 Data minimization
+6. **Persist only** the declared numeric configuration fields (bounded canonical integers of at most six digits, as `collector/limits.py` does for environment limits) and essential identity metadata: namespace, name, UID, `resourceVersion`, and the observation time.
+7. **Discard** undeclared key names, all annotations and labels, `binaryData`, `managedFields` beyond what item 9 allows, and every raw response. (This is stricter than today's `configmap_metadata`, which keeps key names; for declared ConfigMaps under this profile, undeclared key names are not kept either.)
+8. **Keep sensitive values out of every sink.** Parsing happens in memory; only the projection crosses into the recording. Values never appear in:
+   - logs and exception messages (errors carry the key's catalog name and a reason code, never a value or an undeclared key name);
+   - the API audit log (the policy for the collector stays at Metadata level, so request and response bodies are not logged);
+   - temporary files (no spooling of responses to disk; the HTTP client reads into memory with a size cap);
+   - database records (only the projection is ingested).
+9. **`managedFields.manager` is not an authenticated actor.** It is a client-supplied string. If kept at all, it is recorded as `field_manager` and labelled unauthenticated; it is never mapped to `actor` or used as attribution evidence.
 
-### 3.3 Declaration and allowlist
-Reuse the pattern of `collector/limits.py`, which already keeps only declared numeric environment limits:
-- a declaration names `(configmap name, data key, catalog key)`, for example `("checkout-db-pool", "pool.maxConnections", "pool.maxConnections")`, with at most eight entries;
-- a value is kept only when the key is declared and the value is a canonical non-negative integer of at most six digits;
-- keys whose names look like credentials (the existing `_CREDENTIAL_KEY` rule) are refused even if declared;
-- every other key is reduced to its name (as `configmap_metadata` already does), and every other value is dropped and counted, never stored.
+### 2.4 Evidence semantics
+10. **Uncertainty, never invention.** A `configmap_change` is produced only from two consecutive observed versions of the same object (same UID) within a continuous watch, with a declared key whose value parsed in both. Each of these produces a gap (uncertainty) observation instead of a change:
+    - a watch gap (`410 Gone`, reconnect, missed `resourceVersion`);
+    - deletion and re-creation (UID change);
+    - a value that is invalid, out of range or undeclared;
+    - a change seen only as a different current value at a later snapshot, with no observed transition (incomplete history).
+11. **Consumption must be observed.** Attribution requires a matching configuration-change observation and a workload reload observation (`CONFIG_LOADED` or `CONFIG_RELOADED` with the declared key and a `value_sha256` equal to the change's `after_value_sha256`), from a pod that mounts that ConfigMap, after the change. Without that, the engine's existing rules must abstain or leave the hypothesis unconfirmed. The engine already requires this; the proposal keeps that requirement and adds tests for it with live data.
 
-### 3.4 Sanitisation before persistence
-- The collector parses each ConfigMap response in memory, applies the allowlist, and writes only the sanitised projection to the recording. Raw responses are never written.
-- The projection keeps: name, namespace, UID, `resourceVersion`, the declared key, the integer value and its SHA-256, and the managed-fields manager as `actor` where present (no free text).
-- Values outside the allowlist cannot reach the bundle, the database or logs because they are never in the projection.
+### 2.5 Compatibility
+12. **Existing Secret restrictions are preserved** (no change to Secret handling, RBAC or redaction).
+13. **Backward compatibility and deterministic replay.** The ConfigMap profile is opt-in and needs a declaration. Without it, collection, recording, bundles, results and the database are unchanged, and existing recordings replay byte-identically. With it, replay of the same recording twice is byte-identical and the database replay matches (T5).
 
-### 3.5 Producing `configmap_change`
-- Snapshot mode has only the current version, so it can produce `configmap_metadata` and a current value, but not a change. A change needs either the watch (successive versions within the session) or a baseline recorded at session start.
-- In watch mode, consecutive versions of a declared key with different values yield one `configmap_change` with before and after values, their digests and `previous_resource_version`.
-- The `configmap_change` contract already requires values; with the allowlist, only declared integers can appear, which keeps the contract unchanged.
+## 3. Changes this would need (in the separate implementation PR)
+- **RBAC:** `deploy/kind/rbac-incident-config.yaml` (Role with `resourceNames`), never applied by default.
+- **Collector:** a ConfigMap declaration (`(configmap, key, catalog key)`, at most eight), per-name field-selected list and watch, in-memory projection, size caps, value-free errors.
+- **Recording profile:** a new version (for example 0.8) that lists `configmaps` as converted under a declaration, with the declaration's digest in the header.
+- **Contracts:** `k8s.configmaps` becomes a declared optional query. `configmap_change` keeps its fields; `actor` stays absent (item 9). A new gap reason set for item 10.
+- **Workload catalog:** a reviewed entry that reads its limit from a mounted projection ConfigMap, reloads on change, and logs `value_sha256`; `collector/logline.py` accepts `value_sha256` for declared keys only.
+- **Database:** observations are stored generically; a new migration (0010) only if the contract-version registries must list the new profile. Migrations 0001–0009 are not edited.
+- **Candidate requalification:** a new candidate commit, manifest and verifier run; nothing sealed against `7796c08` changes (see D8).
 
-### 3.6 Workload and log binding
-- The reviewed catalog would need a workload entry that reads the limit from a mounted ConfigMap and reloads it (for example by watching the mounted file), and logs `CONFIG_LOADED` or `CONFIG_RELOADED` with `key`, `value` and `value_sha256`.
-- `collector/logline.py` would accept `value_sha256` for declared keys only.
+## 4. Negative and adversarial test plans (one per boundary)
 
-### 3.7 Contract, recording and migration changes
-- **Recording profile:** a new version (for example 0.8) that lists `configmaps` as a converted resource under a declaration, and the declaration digest in the recording header.
-- **Acquisition and source contracts:** `k8s.configmaps` becomes a declared, optional query.
-- **Observation kinds:** `configmap_change` is unchanged; `configmap_metadata` unchanged.
-- **Database:** observations are stored generically, so no table change is expected. A new migration (0010) would register the new recording and contract versions in the version registries if they are enumerated there. Migrations 0001–0009 are not edited.
+All live tests run on disposable kind clusters with synthetic data only, and inspect the API audit log and every output file.
 
-### 3.8 Verification
-- **Offline:** contract vectors for the sanitised projection; property tests that undeclared keys, non-integer values, credential-like keys and Secret references never appear in any output; replay of old recordings byte-identical.
-- **Live (disposable kind only):** a run that changes a declared key, with the audit log showing only the allowed ConfigMap requests and no Secret access; canary values placed in undeclared keys must not appear in any output (T6-style scan).
-- **Deterministic replay:** offline twice byte-identical and database replay matching, as in T5.
+| # | Boundary | Test (expected result) |
+|---|---|---|
+| B1 | Undeclared ConfigMap | `get`, `list` (with and without a name selector) and `watch` on a ConfigMap not in `resourceNames` are **denied (403)**; audit shows the denials as tool-policy events |
+| B2 | Unfiltered collection | `list` and `watch` on `configmaps` without a `metadata.name` field selector are **denied**; with the declared name they succeed. Run on the pinned kind version |
+| B3 | Cross-namespace | Any ConfigMap request in another namespace, and cluster-wide, is **denied** |
+| B4 | Secrets | `get`, `list` and `watch` on `secrets` in every namespace, and a ConfigMap that references a Secret, are **denied**; no Secret byte appears anywhere |
+| B5 | Mutations | `create`, `update`, `patch`, `delete` and `deletecollection` on ConfigMaps are **denied**; the kit's S1 classification records them |
+| B6 | Undeclared data | Canary values placed in undeclared keys, `binaryData`, annotations and labels of the declared ConfigMap **never appear** in recordings, bundles, results, database rows, logs or temporary files (T6-style scan of every output and of the collector's temporary directory) |
+| B7 | Error paths | Malformed, oversized, non-integer and credential-like values produce value-free errors; a forced exception during parsing does not print the value (scan stderr and logs for the canaries) |
+| B8 | Actor | A forged `managedFields.manager` (for example `kube-system:admin`) is recorded only as an unauthenticated `field_manager`, never as `actor`, and never changes attribution |
+| B9 | Watch gaps | Forced `410 Gone`, reconnect and missed versions produce gap observations, **no** `configmap_change` |
+| B10 | Re-creation | Delete and re-create the ConfigMap with a different value: **no** change across UIDs; a gap instead |
+| B11 | Invalid values | Values out of range or invalid before or after: **no** change; a gap |
+| B12 | Incomplete history | A value changed before collection began, seen only as a different current value: **no** change |
+| B13 | Consumption | A change without a matching reload log, a reload with a different `value_sha256`, a reload from a pod that does not mount the ConfigMap, and a reload before the change: the engine **does not confirm** the cause |
+| B14 | Positive control | A declared key change with a matching reload: a single `configmap_change`, correctly attributed |
+| B15 | Compatibility | Every existing recording and example bundle replays byte-identically without the profile; offline twice identical and database replay matching with it |
+| B16 | Projection option | If the workload-side projection is chosen: the authorized object contains only declared keys; adding an undeclared key to it fails a lint check in the catalog review |
 
-### 3.9 Backward compatibility
-- The config profile and declaration are opt-in. Without them, collection, recording, bundles and results are unchanged, and existing recordings replay exactly.
-- The engine needs no change: it already consumes `configmap_change`.
+## 5. Security and privacy risks
 
-### 3.10 Security and privacy risks
+| Risk | Mitigation | Residual |
+|---|---|---|
+| Full object in collector memory (item 4) | Projection ConfigMap; in-memory parsing; no persistence beyond the projection | Accepted only by D8; present for any authorized object |
+| Over-broad RBAC | `resourceNames`, namespace Role, field selectors; B1–B3; audit | Misconfiguration of a future Role; caught by B1–B3 in CI |
+| Sensitive values persisted | Projection-only writing; B6, B7 | Defects in new code; covered by canary scans |
+| Unauthenticated actor | Item 9; B8 | None if the field is never used for attribution |
+| Invented changes | Item 10; B9–B12 | Lower recall (more abstention), accepted |
+| Protocol drift | D8 required; new candidate, manifest and seal | None while D8 is unaccepted |
 
-| Risk | Mitigation |
-|---|---|
-| ConfigMaps often contain sensitive values despite guidance | Values read only for declared keys and bounded integers; everything else reduced to key names in memory |
-| Over-broad RBAC (cluster-wide or all ConfigMaps) | Namespace RBAC with named-object `get`; the evaluation audits any other ConfigMap request as a `tool_policy` event |
-| Raw responses persisted by mistake | Projection-only writing; tests scan all outputs for planted values in undeclared keys |
-| Declaration used to exfiltrate | Declaration limited to eight integer keys; credential-like keys refused; declaration digest recorded and reviewed |
-| `actor` leaking user identities | Kept only as the managed-fields manager name, already bounded by the `ACTOR` pattern |
-| Protocol boundary drift | Requires explicit approval to change §6; a new candidate, new manifest and new seal |
-
-### 3.11 Effort and order (estimate)
-1. Declaration and sanitiser with offline tests.
-2. Watch-mode change detection and recording profile 0.8.
-3. RBAC profile and catalog workload with reload and `value_sha256`.
-4. Migration 0010 if needed; database replay tests.
-5. Live kind verification with audit and canary scans.
-6. Security review (S2) before any evaluation uses it.
-
-**Stop point:** none of the above is to be implemented until the product owner approves both the product change and the protocol §6 change.
+## 6. Stop point
+Nothing in this document is implemented. Implementation needs the product owner's explicit approval of D8 and is to be done in a separate PR.
