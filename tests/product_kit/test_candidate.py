@@ -41,7 +41,8 @@ class Verifier(unittest.TestCase):
             self.skipTest("toolkit checkout has uncommitted changes (CI runs this with CA_KIT_REQUIRE_CLEAN=1)")
         self.assertEqual(report["candidate_commit"], self.manifest["candidate_commit"])
         self.assertIn("process flags -I -S -B", report["checks"])
-        self.assertIn("database driver tree", report["checks"])
+        self.assertIn("database driver tree (versions, RECORD hashes, no extra files)", report["checks"])
+        self.assertIn("interpreter and stdlib digests", report["checks"])
 
     def test_wrong_sha(self):
         self.assert_problem("not the pinned", manifest=dict(self.manifest, candidate_commit="0" * 40))
