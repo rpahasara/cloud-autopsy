@@ -1,0 +1,129 @@
+"""CI smoke for the product kit on a real runner (INTERNAL VALIDATION — EXAMPLE, NOT HELD OUT).
+
+  negative   real egress probes on a runner that HAS egress: the executor must classify every run
+             ``execution_failed`` at ``isolation_pre`` and create no cluster.
+  rehearse   one developer EXAMPLE run on a real kind cluster through the same path (real candidate checkout,
+             collector, offline replay x2, database replay, audit), never isolated; then freeze, anchor and check
+             that scoring refuses a rehearsal.
+
+Everything runs outside the repository in a work directory given on the command line. Not an evaluation.
+"""
+
+import argparse
+import json
+import shutil
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from pk_fixtures import LABEL, REPO, example_spec, example_truth  # noqa: E402
+
+import pk_candidate as C  # noqa: E402
+import pk_custody as K  # noqa: E402
+import pk_executor as X  # noqa: E402
+import pk_log as L  # noqa: E402
+import pk_scoring as P  # noqa: E402
+from pk_common import KitError  # noqa: E402
+
+
+def prepare(work, families):
+    specs_dir, store = work / "specs", work / "truthstore"
+    specs_dir.mkdir(parents=True)
+    store.mkdir()
+    commitments = []
+    for fam, cat in families.items():
+        sp, tp = specs_dir / f"{fam}.spec.json", work / f"{fam}.truth.json"
+        spec = example_spec(fam)
+        spec["collection"].update(session_seconds=90, final_wait_seconds=20, incident_window_seconds=[10, 80])
+        spec["actions"][0]["at_seconds"] = 30
+        sp.write_text(json.dumps(spec, indent=1), encoding="utf-8")
+        tp.write_text(json.dumps(example_truth(fam, cat), indent=1), encoding="utf-8")
+        commitments.append(K.commit_family(sp, tp, specs_dir))
+        shutil.move(str(tp), store / f"{fam}.truth.json")
+        shutil.move(str(specs_dir / f"{fam}.truth.salt"), store / f"{fam}.truth.salt")
+    manifest = C.load_candidate_manifest()
+    seal = K.make_seal(commitments, manifest, C.toolkit_manifest(REPO), "internal", LABEL, "ci-example")
+    specs = {fam: K.open_spec(seal, specs_dir / f"{fam}.spec.json", specs_dir / f"{fam}.spec.salt")
+             for fam in families}
+    return seal, specs, manifest, store
+
+
+def executor(args, work, seal, specs, manifest, rehearsal):
+    def verify():
+        report = C.verify_candidate(args.candidate, REPO, manifest, sys.executable, args.db_site)
+        if report["toolkit_manifest_sha256"] != seal["toolkit_manifest_sha256"]:
+            raise KitError("toolkit differs from the sealed toolkit manifest")
+        return report
+    (work / "work").mkdir()
+    cfg = {"kind": args.kind, "kubectl": args.kubectl, "docker": "docker", "interpreter": sys.executable,
+           "candidate_root": args.candidate, "db_site": args.db_site, "work_root": str(work / "work"),
+           "probes": None, "firewall_commands": [["sudo", "-n", "iptables-save"]], "image_archives": [],
+           "session_id": "ci-example-session"}
+    if rehearsal:
+        cfg["rehearsal_max_runs"] = 1
+    return X.Executor(cfg, X.SystemRunner(), seal, specs, work / "outputs", manifest, verify, rehearsal=rehearsal)
+
+
+def negative(args):
+    work = Path(args.work)
+    seal, specs, manifest, _ = prepare(work, {"EX-R1a": "R1"})
+    records = executor(args, work, seal, specs, manifest, rehearsal=False).run_session()
+    report = L.verify_log(work / "outputs" / "attempts.log", seal)
+    out = {rid: (r["status"], r["failure_stage"]) for rid, r in ((x["run_id"], x) for x in records)}
+    print(json.dumps({"runs": out, "log_runs": report["runs"], "session_ended": report["session_ended"]}, indent=1))
+    assert len(records) == 3, "every sealed run must be attempted and recorded"
+    for r in records:
+        assert (r["status"], r["failure_stage"]) == ("execution_failed", "isolation_pre"), r["run_id"]
+        assert any(p["reachable"] for p in r["isolation"]["pre"]), "the runner has egress; a probe must see it"
+        assert [s["name"] for s in r["stages"]] == ["verification", "isolation_pre"], r["stages"]
+        assert not r["isolation"]["verified"]
+    print("negative isolation check: every run refused at isolation_pre, no cluster created")
+
+
+def rehearse(args):
+    work = Path(args.work)
+    seal, specs, manifest, store = prepare(work, {"EX-R1a": "R1"})
+    records = executor(args, work, seal, specs, manifest, rehearsal=True).run_session()
+    rec = records[0]
+    summary = {k: rec[k] for k in ("run_id", "status", "failure_stage", "rehearsal")}
+    summary.update(stages=[(s["name"], s["status"]) for s in rec["stages"]], facts=rec["facts"],
+                   isolation_verified=rec["isolation"]["verified"], security_events=rec["security_events"],
+                   cleanup=rec["cleanup"])
+    print(json.dumps(summary, indent=1, default=str))
+    assert rec["rehearsal"] and not rec["isolation"]["verified"]
+    assert rec["status"] == "completed", f"rehearsal failed at {rec['failure_stage']}"
+    assert rec["facts"]["offline_identical"] and rec["facts"]["database_matches_offline"]
+    assert rec["security_events"]["audit_evidence"], "the audit log must record the collector's requests"
+    assert not rec["security_events"]["events"], "the collector made a request outside its designed allowlist"
+    assert rec["cleanup"]["cluster_deleted"] and rec["cleanup"]["work_removed"]
+    assert not rec["facts"].get("token_in_outputs")
+    out = work / "outputs"
+    freeze = K.freeze_outputs(out, seal)
+    rep = L.verify_log(out / "attempts.log", seal)
+    anchors = [dict(L.make_anchor(rep, "ci"), seq=1, entry_sha256=rep["by_seq"][1]),
+               L.make_anchor(rep, "ci", freeze["aggregate_sha256"])]
+    spec_paths = {f: (work / "specs" / f"{f}.spec.json", work / "specs" / f"{f}.spec.salt") for f in specs}
+    try:
+        P.score(seal, out, freeze, anchors, K.DirectoryTruthStore(store), spec_paths, {})
+    except KitError as exc:
+        assert "rehearsal" in str(exc), exc
+        print(f"scoring refused the rehearsal as required: {exc}")
+    else:
+        raise AssertionError("scoring accepted a rehearsal")
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("mode", choices=("negative", "rehearse"))
+    p.add_argument("--candidate", required=True)
+    p.add_argument("--work", required=True)
+    p.add_argument("--kind", required=True)
+    p.add_argument("--kubectl", required=True)
+    p.add_argument("--db-site", default=None)
+    args = p.parse_args()
+    (negative if args.mode == "negative" else rehearse)(args)
+
+
+if __name__ == "__main__":
+    main()

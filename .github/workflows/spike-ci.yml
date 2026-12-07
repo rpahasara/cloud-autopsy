@@ -29,6 +29,17 @@ jobs:
         with:
           python-version: "3.13"
 
+      # First, while the toolkit checkout is still clean: the kit's verifier refuses a dirty toolkit tree.
+      - name: Product kit tests (CA-P2-007c; fake runner, synthetic candidate, real candidate in its own checkout)
+        env:
+          CA_KIT_REQUIRE_CANDIDATE: "1"
+          CA_KIT_REQUIRE_CLEAN: "1"
+        run: |
+          set -eu
+          git fetch --no-tags --depth=1 origin 7796c08af69be00c264e5a6f945af53eca03d76b
+          git worktree add --detach "$RUNNER_TEMP/ca-candidate" 7796c08af69be00c264e5a6f945af53eca03d76b
+          CA_KIT_CANDIDATE="$RUNNER_TEMP/ca-candidate" python -I -m unittest discover -s tests/product_kit -t tests/product_kit -v
+
       - name: Unit tests
         run: python -I -m unittest discover -s prototype/tests -t prototype -v
 
@@ -726,7 +737,7 @@ jobs:
   # happens only on eval/ca-p2-007a-run-* branches (.github/workflows/incident-eval.yml). Not a required check.
   incident-eval-smoke:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     env:
       KIND_VERSION: v0.33.0
@@ -747,7 +758,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           if [ "$EVENT" = "workflow_dispatch" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          if git diff --name-only "$BASE" HEAD | grep -Eq '^(tools/eval/|tests/eval/|deploy/kind/|\.github/workflows/)'; then
+          if git diff --name-only "$BASE" HEAD | grep -Eq '^(tools/eval/|tests/eval/|tools/product_kit/|tests/product_kit/|deploy/kind/|\.github/workflows/)'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -771,6 +782,26 @@ jobs:
           chmod 0755 "$bin/kind" "$bin/kubectl"
           echo "KIND=$bin/kind" >> "$GITHUB_ENV"
           echo "KUBECTL=$bin/kubectl" >> "$GITHUB_ENV"
+
+      # Product kit (CA-P2-007c) steps run before anything writes into the work tree: the verifier refuses a
+      # dirty toolkit checkout. The candidate is its own checkout of 7796c08; the driver tree is outside both.
+      - name: "Product kit: candidate checkout, hash-locked driver tree, candidate verifier"
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          set -eu
+          git worktree add --detach "$RUNNER_TEMP/ca-candidate" 7796c08af69be00c264e5a6f945af53eca03d76b
+          python -m pip install --disable-pip-version-check --require-hashes --no-deps --only-binary=:all:             --target "$RUNNER_TEMP/ca-db-site" -r "$RUNNER_TEMP/ca-candidate/requirements-db.txt"
+          python -I tools/product_kit/kit.py verify-candidate --candidate "$RUNNER_TEMP/ca-candidate"             --db-site "$RUNNER_TEMP/ca-db-site"
+
+      - name: "Product kit: real egress probes must refuse every run (this runner has egress)"
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          python -I tests/product_kit/ci_kind_smoke.py negative --candidate "$RUNNER_TEMP/ca-candidate"             --work "$RUNNER_TEMP/pk-negative" --kind "$KIND" --kubectl "$KUBECTL"
+
+      - name: "Product kit: rehearsal of one EXAMPLE run on kind (not isolated, never scored)"
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          python -I tests/product_kit/ci_kind_smoke.py rehearse --candidate "$RUNNER_TEMP/ca-candidate"             --work "$RUNNER_TEMP/pk-rehearsal" --kind "$KIND" --kubectl "$KUBECTL" --db-site "$RUNNER_TEMP/ca-db-site"
 
       - name: Install the hash-locked database driver tree
         if: steps.paths.outputs.run == 'true'
