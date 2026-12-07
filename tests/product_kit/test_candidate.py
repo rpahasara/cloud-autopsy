@@ -191,5 +191,69 @@ class Environment(unittest.TestCase):
             C.candidate_argv("python", tmpdir(self), "../outside.py", [])
 
 
+class TrustedDriverTree(unittest.TestCase):
+    """Trusted-artifact verification: wheels admitted by the hash-locked requirements, installed bytes equal to
+    the wheel members. Independent of the installed RECORD, which an attacker can rewrite with the file."""
+
+    def build(self):
+        import zipfile
+        from pk_common import sha256
+        d = tmpdir(self)
+        wheels, site = d / "wheels", d / "site"
+        wheels.mkdir()
+        members = {"psycopg/__init__.py": b"VERSION = 'example'\n",
+                   "psycopg-3.2.9.dist-info/METADATA": b"Name: psycopg\n",
+                   "psycopg-3.2.9.dist-info/WHEEL": b"Wheel-Version: 1.0\n",
+                   "psycopg-3.2.9.dist-info/RECORD": b""}
+        whl = wheels / "psycopg-3.2.9-py3-none-any.whl"
+        with zipfile.ZipFile(whl, "w") as z:
+            for rel, data in members.items():
+                z.writestr(rel, data)
+        for rel, data in members.items():
+            (site / rel).parent.mkdir(parents=True, exist_ok=True)
+            (site / rel).write_bytes(data)
+        (site / "psycopg-3.2.9.dist-info/INSTALLER").write_bytes(b"pip\n")
+        rows = [f"{rel},{C._record_hash(data)},{len(data)}" for rel, data in
+                [*members.items(), ("psycopg-3.2.9.dist-info/INSTALLER", b"pip\n")] if not rel.endswith("RECORD")]
+        rows.append("psycopg-3.2.9.dist-info/RECORD,,")
+        (site / "psycopg-3.2.9.dist-info/RECORD").write_text("\n".join(rows) + "\n", encoding="utf-8")
+        req = "# hash-locked\npsycopg==3.2.9 \\\n    --hash=sha256:" + sha256(whl.read_bytes()) + "\n"
+        return site, wheels, req
+
+    def test_clean_tree_is_trusted(self):
+        site, wheels, req = self.build()
+        problems, dig = C.check_db_site_wheels(site, wheels, req)
+        self.assertEqual(problems, [])
+        self.assertEqual(len(dig), 64)
+
+    def test_tamper_with_a_matching_record_is_caught(self):
+        site, wheels, req = self.build()
+        data = b"VERSION = 'tampered'\n"
+        (site / "psycopg/__init__.py").write_bytes(data)
+        rec = site / "psycopg-3.2.9.dist-info/RECORD"
+        lines = rec.read_text(encoding="utf-8").splitlines()
+        lines = [f"psycopg/__init__.py,{C._record_hash(data)},{len(data)}" if x.startswith("psycopg/") else x
+                 for x in lines]
+        rec.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        self.assertEqual(C.check_db_site_files(site)[0], [])                     # RECORD alone is fooled
+        self.assertIn("psycopg/__init__.py: differs from its admitted wheel",
+                      C.check_db_site_wheels(site, wheels, req)[0])
+
+    def test_unadmitted_wheel_bytecode_and_missing_wheel_refused(self):
+        site, wheels, req = self.build()
+        problems = C.check_db_site_wheels(site, wheels, req.replace("sha256:", "sha256:0")[:-2] + "\n")[0]
+        self.assertTrue(any("not admitted" in p for p in problems), problems)
+        (site / "psycopg" / "__pycache__").mkdir()
+        (site / "psycopg" / "__pycache__" / "x.cpython-313.pyc").write_bytes(b"\x00")
+        problems = C.check_db_site_wheels(site, wheels, req)[0]
+        self.assertTrue(any("__pycache__" in p and "not from an admitted wheel" in p for p in problems), problems)
+        problems = C.check_db_site_wheels(site, wheels, req + "six==1.17.0 --hash=sha256:" + "1" * 64 + "\n")[0]
+        self.assertTrue(any("no admitted wheel for ['six==1.17.0']" in p for p in problems), problems)
+
+    def test_requirements_must_be_hash_locked(self):
+        with self.assertRaisesRegex(KitError, "hash-locked"):
+            C.requirement_hashes("psycopg==3.2.9\n")
+
+
 if __name__ == "__main__":
     unittest.main()

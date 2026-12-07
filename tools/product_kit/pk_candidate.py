@@ -20,6 +20,7 @@ import os
 import re
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 import pk_schemas as S
@@ -29,7 +30,8 @@ KIT_DIR = Path(__file__).resolve().parent
 CANDIDATE_MANIFEST = KIT_DIR / "candidate-7796c08.json"
 CANDIDATE_FILES = ("deploy/kind/cluster.yaml", "deploy/kind/incident.yaml", "deploy/kind/incident_workload.py",
                    "deploy/kind/rbac-incident.yaml", "deploy/kind/rbac-incident-nolog.yaml", "requirements-db.txt",
-                   "tools/collect_k8s.py", "tools/create_investigation.py", "tools/investigation_demo.py")
+                   "tools/collect_k8s.py", "tools/create_investigation.py", "tools/investigation_demo.py",
+                   "db/test/compose.yaml")
 MIGRATIONS = "src/cloud_autopsy/db/migrations"
 COLLECTOR_ARGS = ["--ordering-rules", "0.3", "--pod-logs", "--no-events",
                   "--declare-limit", "checkout-api:DB_POOL_MAX:pool.maxConnections"]
@@ -168,12 +170,13 @@ def describe_candidate(candidate_root, interpreter):
     files = {rel: sha256((root / rel).read_bytes()) for rel in CANDIDATE_FILES}
     node = _image_refs((root / "deploy/kind/cluster.yaml").read_text(encoding="utf-8"))
     workload = _image_refs((root / "deploy/kind/incident.yaml").read_text(encoding="utf-8"))
-    if len(node) != 1 or len(workload) != 1:
-        raise KitError("candidate deploy/kind files must pin exactly one node and one workload image")
+    postgres = _image_refs((root / "db/test/compose.yaml").read_text(encoding="utf-8"))
+    if len(node) != 1 or len(workload) != 1 or len(postgres) != 1:
+        raise KitError("the candidate must pin exactly one node, one workload and one PostgreSQL image")
     return S.validate_candidate_manifest({
         "manifest_version": S.CANDIDATE_VERSION, "candidate_commit": head, "candidate_tree": tree,
         "python": probe["python"], "versions": probe["versions"], "mechanisms": probe["mechanisms"],
-        "migrations": migrations, "files": files, "images": {"kind_node": node[0], "workload": workload[0]},
+        "migrations": migrations, "files": files, "images": {"kind_node": node[0], "workload": workload[0], "postgres": postgres[0]},
         "collector_args": COLLECTOR_ARGS})
 
 
@@ -255,6 +258,82 @@ def check_db_site_files(db_site):
     return problems, digest(files)
 
 
+def _norm(name):
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def requirement_hashes(text):
+    """{(normalized name, version): {sha256, ...}} from a hash-locked requirements file."""
+    out = {}
+    for entry in re.sub(r"\\\n", " ", text).splitlines():
+        entry = entry.split("#", 1)[0].strip()
+        if not entry:
+            continue
+        m = re.match(r"([A-Za-z0-9._-]+)==([A-Za-z0-9._+!-]+)\s", entry + " ")
+        hashes = set(re.findall(r"--hash=sha256:([0-9a-f]{64})", entry))
+        if not m or not hashes:
+            raise KitError(f"requirements entry is not pinned and hash-locked: {entry[:60]}")
+        out[(_norm(m.group(1)), m.group(2))] = hashes
+    return out
+
+
+PIP_GENERATED = ("INSTALLER", "REQUESTED", "RECORD", "direct_url.json")
+
+
+def check_db_site_wheels(db_site, wheel_dir, requirements_text):
+    """Trusted-artifact verification of the driver tree, independent of its installed RECORD files.
+
+    The chain: the reviewed candidate manifest (in the toolkit's Git) pins ``requirements-db.txt``; that file's
+    SHA-256 hashes admit exactly one set of wheels; every installed file must be byte-identical to the member
+    of an admitted wheel it came from, and nothing else may be installed except the metadata pip writes.
+    Bytecode is refused (install with ``--no-compile``): it would run instead of the verified source.
+    Returns (problems, digest of the admitted wheels)."""
+    problems, expected, admitted = [], {}, {}
+    want = requirement_hashes(requirements_text)
+    for wheel in sorted(Path(wheel_dir).glob("*.whl")):
+        h = sha256(wheel.read_bytes())
+        parts = wheel.name[:-4].split("-")
+        key = (_norm(parts[0]), parts[1]) if len(parts) >= 5 else None
+        if key not in want or h not in want[key]:
+            problems.append(f"{wheel.name}: not admitted by the hash-locked requirements")
+            continue
+        admitted[wheel.name] = h
+        with zipfile.ZipFile(wheel) as z:
+            for info in z.infolist():
+                if info.is_dir():
+                    continue
+                rel, segs = info.filename, info.filename.split("/")
+                if segs[0].endswith(".data"):
+                    if len(segs) > 2 and segs[1] in ("purelib", "platlib"):
+                        rel = "/".join(segs[2:])
+                    else:
+                        problems.append(f"{wheel.name}: unsupported data file {info.filename}")
+                        continue
+                if rel in expected and expected[rel] != sha256(z.read(info)):
+                    problems.append(f"{rel}: two admitted wheels disagree")
+                expected[rel] = sha256(z.read(info))
+    missing = sorted(f"{n}=={v}" for n, v in set(want) - {(_norm(w.split("-")[0]), w.split("-")[1]) for w in admitted})
+    if missing:
+        problems.append(f"no admitted wheel for {missing}")
+    root = Path(db_site)
+    installed = {p.relative_to(root).as_posix(): p for p in root.rglob("*") if p.is_file() or p.is_symlink()}
+    for rel, p in sorted(installed.items()):
+        if p.is_symlink():
+            problems.append(f"{rel}: symbolic link in the driver tree")
+        elif rel in expected:
+            if rel.endswith(".dist-info/RECORD"):
+                continue
+            if sha256(p.read_bytes()) != expected[rel]:
+                problems.append(f"{rel}: differs from its admitted wheel")
+        elif not (len(rel.split("/")) == 2 and rel.split("/")[0].endswith(".dist-info")
+                  and rel.split("/")[1] in PIP_GENERATED):
+            problems.append(f"{rel}: not from an admitted wheel")
+    for rel in sorted(set(expected) - set(installed)):
+        if not rel.endswith(".dist-info/RECORD"):
+            problems.append(f"{rel}: missing from the driver tree")
+    return problems, digest(admitted)
+
+
 def tree_digest(roots, exclude=("site-packages", "dist-packages", "__pycache__")):
     """Digest of every regular file under each root (the interpreter's standard library)."""
     files = {}
@@ -297,8 +376,14 @@ def check_db_site(db_site, candidate_root):
     return problems
 
 
-def verify_candidate(candidate_root, toolkit_root, manifest, interpreter, db_site=None):
-    """Every check of protocol section 9 (D7). Returns a report; raises KitError listing every problem."""
+def verify_candidate(candidate_root, toolkit_root, manifest, interpreter, db_site=None, db_wheels=None):
+    """Every check of protocol section 9 (D7). Returns a report; raises KitError listing every problem.
+
+    Two kinds of integrity are reported separately:
+    - ``trusted``: artifacts verified against values a reviewer fixed before the session (today only the driver
+      tree, through ``db_wheels``; see check_db_site_wheels);
+    - ``integrity`` (session drift): digests of what is present now (interpreter, standard library, driver tree),
+      which only show that nothing changed during the session, not that it was right to begin with."""
     candidate_root, toolkit_root = Path(candidate_root).resolve(), Path(toolkit_root).resolve()
     S.validate_candidate_manifest(manifest)
     problems = []
@@ -327,9 +412,19 @@ def verify_candidate(candidate_root, toolkit_root, manifest, interpreter, db_sit
         problems.append("kind node image digest differs from the manifest")
     if incident.is_file() and _image_refs(incident.read_text(encoding="utf-8")) != [manifest["images"]["workload"]]:
         problems.append("workload image digest differs from the manifest")
+    compose = candidate_root / "db/test/compose.yaml"
+    if compose.is_file() and _image_refs(compose.read_text(encoding="utf-8")) != [manifest["images"]["postgres"]]:
+        problems.append("PostgreSQL image digest differs from the manifest")
     extra = [db_site] if db_site else []
+    trusted = {"db_wheels_sha256": None, "db_site_trusted": False}
     if db_site:
         problems += check_db_site(db_site, candidate_root)
+        if db_wheels:
+            req = candidate_root / "requirements-db.txt"
+            wheel_problems, trusted["db_wheels_sha256"] = check_db_site_wheels(
+                db_site, db_wheels, req.read_text(encoding="utf-8") if req.is_file() else "")
+            problems += wheel_problems
+            trusted["db_site_trusted"] = not wheel_problems
     probe, integrity = None, {}
     if not problems:
         try:
@@ -356,18 +451,20 @@ def verify_candidate(candidate_root, toolkit_root, manifest, interpreter, db_sit
     return {"candidate_commit": head, "candidate_tree": tree, "candidate_manifest_sha256": digest(manifest),
             "toolkit_commit": toolkit["toolkit_commit"], "toolkit_manifest_sha256": digest(toolkit),
             "toolkit_manifest": toolkit, "interpreter": probe["executable"], "python": probe["python"],
-            "integrity": integrity,
+            "integrity": integrity, "trusted": trusted,
             "candidate_sys_path": probe["sys_path"], "db_site": str(db_site) if db_site else None,
             "checks": ["separate checkouts", "candidate commit", "candidate tree hash", "clean candidate tree "
                        "(including ignored files)", "migration hashes", "pinned candidate files", "image digests",
                        "profiles and versions", "process flags -I -S -B", "import path", "module origin",
                        "environment allowlist", "interpreter and stdlib digests", "toolkit commit and clean tree",
                        "toolkit process isolation"]
-                      + (["database driver tree (versions, RECORD hashes, no extra files)"] if db_site else [])}
+                      + (["database driver tree (versions, RECORD hashes, no extra files)"] if db_site else [])
+                      + (["database driver tree against hash-locked wheels (trusted)"] if db_site and db_wheels
+                         else [])}
 
 
 # Fields that must not change between the session-start verification and any later one.
-STABLE_KEYS = ("candidate_commit", "candidate_tree", "candidate_manifest_sha256", "toolkit_commit",
+STABLE_KEYS = ("candidate_commit", "candidate_tree", "candidate_manifest_sha256", "toolkit_commit", "trusted",
                "toolkit_manifest_sha256", "interpreter", "integrity", "db_site")
 
 

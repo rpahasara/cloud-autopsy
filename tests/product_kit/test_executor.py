@@ -5,6 +5,7 @@ INTERNAL VALIDATION — EXAMPLE, NOT HELD OUT.
 
 import json
 import unittest
+from pathlib import Path
 
 from pk_fixtures import WORKLOAD_DIGEST, ExampleSession, KitError, L, S, X, audit_line
 
@@ -155,17 +156,22 @@ class SecurityEvents(unittest.TestCase):
         names = [st["name"] for st in rec["stages"]]
         self.assertLess(names.index("teardown"), names.index("investigation_database"))
         self.assertLess(names.index("audit"), names.index("teardown"))
-        first = [e for e in s.runner.events if e[1] in ("EX-R1a-r1", "ca-pk-ex-r1a-r1")]
-        self.assertEqual(first, [("delete", "ca-pk-ex-r1a-r1"), ("database", "EX-R1a-r1")])
+        first = [e for e in s.runner.events if e[1] in ("EX-R1a-r1", "ca-pk-ex-r1a-r1", "ca-pk-db-ex-r1a-r1")]
+        self.assertEqual(first, [("boundary", "EX-R1a-r1"), ("delete", "ca-pk-ex-r1a-r1"),
+                                 ("db_start", "ca-pk-db-ex-r1a-r1"), ("db_rotate", "EX-R1a-r1"),
+                                 ("database", "EX-R1a-r1"), ("db_rm", "ca-pk-db-ex-r1a-r1")])
         after = [c for c in s.runner.calls if c[0] == "kubectl" and "logs" in c]
         self.assertTrue(after)
 
-    def test_candidate_processes_without_docker_except_database(self):
+    def test_no_candidate_process_gets_docker(self):
         s = ExampleSession(self, {"EX-R1a": "R1"})
         s.execute()
+        tools = {tool for tool, _ in s.runner.envs}
+        self.assertEqual(tools, {"boundary_probe", "collect_k8s.py", "create_investigation.py", "db_provision",
+                                 "db_probe", "db_investigate"})
         for tool, env in s.runner.envs:
-            database = tool == "create_investigation.py" and env.get("CA_PG_DEMO_PORT") == "0"
-            self.assertEqual(env.get("DOCKER_HOST") == X.NO_DOCKER["DOCKER_HOST"], not database, (tool, env))
+            self.assertEqual(env.get("DOCKER_HOST"), X.NO_DOCKER["DOCKER_HOST"], tool)
+            self.assertFalse({"KUBECONFIG", "PGPASSWORD"} & set(env), tool)
 
     def test_driver_token_leak_is_detected(self):
         s = ExampleSession(self, {"EX-R1a": "R1"}, behaviours={"EX-R1a-r1": {"leak": "driver_token"}})
@@ -194,9 +200,62 @@ class SecurityEvents(unittest.TestCase):
     def test_candidate_runs_only_isolated_and_credential_free(self):
         s = ExampleSession(self, {"EX-R1a": "R1"})
         s.execute()
-        cand = [c for c in s.runner.calls if c[0] == "PYTHON-CANDIDATE"]
-        self.assertTrue(cand)
-        self.assertTrue(all(c[1:4] == ["-I", "-S", "-B"] for c in cand))
+        cand = [c for c in s.runner.calls if "PYTHON-CANDIDATE" in c]
+        self.assertEqual(len(cand), 3 * 7)      # per run: boundary, collector, offline x2, provision, probe, database
+        for c in cand:
+            self.assertEqual(c[:5], ["sudo", "-n", "-u", "capk-cand", "--"])     # never as the executor
+            i = c.index("PYTHON-CANDIDATE")
+            self.assertEqual(c[i + 1:i + 4], ["-I", "-S", "-B"])
+            self.assertFalse(any("PGPASSWORD" in a or "KUBECONFIG" in a for a in c[:i]))
+
+
+class CandidateIdentity(unittest.TestCase):
+    """F2: the candidate runs as its own unprivileged user; every boundary is tested, never assumed."""
+
+    def test_execution_without_candidate_user_refused(self):
+        s = ExampleSession(self, {"EX-R1a": "R1"})
+        del s.cfg["candidate_user"]
+        with self.assertRaisesRegex(KitError, "candidate_user"):
+            s.execute()
+
+    def test_open_boundary_fails_the_run_before_the_collector(self):
+        s = ExampleSession(self, {"EX-R1a": "R1"}, behaviours={"EX-R1a-r1": {"boundary_open": True}})
+        rec = {r["run_id"]: r for r in s.execute()}["EX-R1a-r1"]
+        self.assertEqual((rec["status"], rec["failure_stage"]), ("execution_failed", "candidate_boundary"))
+        self.assertIn("docker.sock", rec["facts"]["failure_detail"])
+        self.assertFalse([c for c in s.runner.calls if "--watch-seconds" in c and "EX-R1a-r1" in " ".join(c)])
+        self.assertTrue(rec["cleanup"]["cluster_deleted"] and rec["cleanup"]["work_removed"])
+
+    def test_superuser_left_by_provisioning_fails_the_run(self):
+        s = ExampleSession(self, {"EX-R1a": "R1"}, behaviours={"EX-R1a-r1": {"db_superuser_left": True}})
+        rec = {r["run_id"]: r for r in s.execute()}["EX-R1a-r1"]
+        self.assertEqual(rec["failure_stage"], "database_setup")
+        self.assertIn("privileged roles", rec["facts"]["failure_detail"])
+        self.assertIn(("db_rm", "ca-pk-db-ex-r1a-r1"), s.runner.events)
+        self.assertNotIn(("database", "EX-R1a-r1"), s.runner.events)
+
+    def test_privileged_statement_allowed_fails_the_run(self):
+        s = ExampleSession(self, {"EX-R1a": "R1"}, behaviours={"EX-R1a-r1": {"db_role_open": True}})
+        rec = {r["run_id"]: r for r in s.execute()}["EX-R1a-r1"]
+        self.assertEqual(rec["failure_stage"], "database_setup")
+        self.assertIn("database boundary open", rec["facts"]["failure_detail"])
+
+    def test_boundary_evidence_is_recorded(self):
+        s = ExampleSession(self, {"EX-R1a": "R1"})
+        rec = s.execute()[0]
+        self.assertEqual(rec["status"], "completed")
+        self.assertTrue(all(c["denied"] for c in rec["facts"]["candidate_boundary"]["checks"]))
+        self.assertTrue(all(c["denied"] for c in rec["facts"]["database_boundary"]["checks"]))
+        self.assertIn(s.outputs.as_posix(), [Path(c["target"]).as_posix()
+                                             for c in rec["facts"]["candidate_boundary"]["checks"]])
+
+    def test_candidate_outputs_become_evidence_and_scratch_is_removed(self):
+        s = ExampleSession(self, {"EX-R1a": "R1"})
+        s.execute()
+        run = s.outputs / "runs" / "EX-R1a-r1"
+        for rel in ("collected/bundle/batch.json", "offline-a", "offline-b", "database.json"):
+            self.assertTrue((run / rel).exists(), rel)
+        self.assertEqual(list((s.cand_work / "runs").iterdir()), [])
 
 
 class ImageArchives(unittest.TestCase):

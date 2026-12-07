@@ -796,7 +796,7 @@ jobs:
       - name: "Product kit: real egress probes must refuse every run (this runner has egress)"
         if: steps.paths.outputs.run == 'true'
         run: |
-          python -I tests/product_kit/ci_kind_smoke.py negative --candidate "$RUNNER_TEMP/ca-candidate"             --work "$RUNNER_TEMP/pk-negative" --kind "$KIND" --kubectl "$KUBECTL"
+          python -I tests/product_kit/ci_kind_smoke.py negative --candidate "$RUNNER_TEMP/ca-candidate"             --work "$RUNNER_TEMP/pk-negative" --kind "$KIND" --kubectl "$KUBECTL" --candidate-user nobody
 
       - name: "Product kit: rehearsal of one EXAMPLE run on kind (not isolated, never scored)"
         if: steps.paths.outputs.run == 'true'
@@ -860,14 +860,22 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: "Dedicated user capk: its own toolkit and candidate checkouts, pinned tools, hash-locked driver tree"
+      # Two identities (F2): capk is the executor (infrastructure driver: Docker for kind and PostgreSQL, the
+      # firewall capture); capkcand runs every candidate step and has no Docker, no privileged group and no sudo.
+      # Only capk may start processes as capkcand.
+      - name: "Executor capk and candidate capkcand: checkouts, pinned tools, wheels and the trusted driver tree"
         if: steps.paths.outputs.run == 'true'
         run: |
           set -eu
+          sudo useradd --create-home --shell /bin/bash capkcand
           sudo useradd --create-home --shell /bin/bash capk
-          sudo usermod -aG docker capk      # needed for kind and the database step; see finding F2 in the kit doc
-          echo 'capk ALL=(root) NOPASSWD: /usr/sbin/iptables-save, /usr/sbin/ip6tables-save' | sudo tee /etc/sudoers.d/capk
+          sudo usermod -aG docker,capkcand capk
+          printf '%s\n' 'capk ALL=(root) NOPASSWD: /usr/sbin/iptables-save, /usr/sbin/ip6tables-save' \
+            'capk ALL=(capkcand) NOPASSWD: ALL' | sudo tee /etc/sudoers.d/capk
           sudo chmod 0440 /etc/sudoers.d/capk
+          sudo visudo -cf /etc/sudoers.d/capk
+          sudo chmod 0700 /home/capk         # the executor's home: never readable by the candidate
+          id capk; id capkcand
           stage="$RUNNER_TEMP/capk"
           mkdir -p "$stage/bin" "$stage/images"
           git clone --quiet --no-hardlinks "$GITHUB_WORKSPACE" "$stage/toolkit"
@@ -879,13 +887,18 @@ jobs:
           curl -fsSLo "$stage/bin/kubectl" "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
           echo "${KUBECTL_SHA256}  $stage/bin/kubectl" | sha256sum -c -
           chmod 0755 "$stage/bin/kind" "$stage/bin/kubectl"
-          python -m pip install --disable-pip-version-check --require-hashes --no-deps --only-binary=:all: \
-            --target "$stage/db-site" -r "$stage/candidate/requirements-db.txt"
+          # Wheels admitted by the candidate's hash-locked requirements; the tree is installed from them alone,
+          # without bytecode, and the kit later compares every installed file with its wheel (trusted check).
+          python -m pip download --disable-pip-version-check --require-hashes --no-deps --only-binary=:all: \
+            -d "$stage/wheels" -r "$stage/candidate/requirements-db.txt"
+          python -m pip install --disable-pip-version-check --no-index --find-links "$stage/wheels" --require-hashes \
+            --no-deps --only-binary=:all: --no-compile --target "$stage/db-site" -r "$stage/candidate/requirements-db.txt"
           python -I tests/product_kit/ci_kind_smoke.py provision --candidate "$stage/candidate" --work "$stage/unused" \
             --image-archive "$stage/images/workload.oci.tar"
           sudo mv "$stage" /srv/capk
           sudo chown -R capk:capk /srv/capk
-          sudo chmod 0750 /srv/capk
+          sudo chmod 0755 /srv/capk          # capkcand reads the candidate and driver tree; writes nothing here
+          sudo install -d -o capk -g capkcand -m 2750 /srv/capk-cand
           echo "PY=$(python -c 'import sys; print(sys.executable)')" >> "$GITHUB_ENV"
 
       - name: "Isolate user capk on this disposable runner (owner match, plus container forwarding)"
@@ -904,6 +917,7 @@ jobs:
           for t in iptables ip6tables; do
             sudo $t -A CAPK-OUT -j REJECT
             sudo $t -I OUTPUT 1 -m owner --uid-owner capk -j CAPK-OUT
+            sudo $t -I OUTPUT 1 -m owner --uid-owner capkcand -j CAPK-OUT
           done
           sudo iptables -I DOCKER-USER 1 -s 172.16.0.0/12 ! -d 172.16.0.0/12 -j REJECT
           sudo ip6tables -I DOCKER-USER 1 -s fc00::/7 ! -d fc00::/7 -j REJECT || echo "no IPv6 DOCKER-USER chain"
@@ -925,19 +939,23 @@ jobs:
           docker network rm capk-dns-check >/dev/null
           echo "user-defined Docker network: no name resolution"
           # Show the isolation from capk's side before the kit checks it itself.
-          if sudo -u capk -H "$PY" -I -c "import socket; socket.create_connection(('1.1.1.1', 443), 5)"; then
-            echo "capk still has egress"; exit 1; fi
-          if sudo -u capk -H "$PY" -I -c "import socket; socket.getaddrinfo('example.com', 443)"; then
-            echo "capk still resolves names"; exit 1; fi
-          echo "capk: no egress, no name resolution"
+          for u in capk capkcand; do
+            if sudo -u $u -H "$PY" -I -c "import socket; socket.create_connection(('1.1.1.1', 443), 5)"; then
+              echo "$u still has egress"; exit 1; fi
+            if sudo -u $u -H "$PY" -I -c "import socket; socket.getaddrinfo('example.com', 443)"; then
+              echo "$u still resolves names"; exit 1; fi
+            echo "$u: no egress, no name resolution"
+          done
 
-      - name: "Product kit: isolated EXAMPLE execution as capk (not held out, not scored)"
+      - name: "Product kit: isolated EXAMPLE execution, candidate steps as capkcand (not held out, not scored)"
         if: steps.paths.outputs.run == 'true'
         run: |
           sudo -u capk -H env PATH=/srv/capk/bin:/usr/bin:/bin "$PY" -I \
             /srv/capk/toolkit/tests/product_kit/ci_kind_smoke.py isolated --candidate /srv/capk/candidate \
             --work /srv/capk/work --kind /srv/capk/bin/kind --kubectl /srv/capk/bin/kubectl \
-            --db-site /srv/capk/db-site --image-archive /srv/capk/images/workload.oci.tar
+            --db-site /srv/capk/db-site --db-wheels /srv/capk/wheels \
+            --image-archive /srv/capk/images/workload.oci.tar --candidate-user capkcand \
+            --candidate-work /srv/capk-cand --protected /srv/capk/work --protected /home/capk
 
       - name: Isolation evidence and attempt log digests
         if: always() && steps.paths.outputs.run == 'true'

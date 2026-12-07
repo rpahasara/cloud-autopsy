@@ -8,6 +8,7 @@ of the candidate's accuracy.
 import base64
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -21,6 +22,7 @@ if str(KIT) not in sys.path:
 
 import pk_custody as K  # noqa: E402
 import pk_executor as X  # noqa: E402
+import pk_identity as ID  # noqa: E402
 import pk_log as L  # noqa: E402
 import pk_schemas as S  # noqa: E402
 import pk_scoring as P  # noqa: E402
@@ -155,14 +157,16 @@ class FakeRunner:
         self.clusters = set()
         self.events = []                 # ordered (what, rid) for stage-order checks
         self.envs = []                   # (tool, env) for every candidate call
+        self.sudo = []                   # (user, program) for every call made through sudo
+        self.db_names = {}               # container name -> database the provisioning reported
 
     def b(self, rid):
         return self.behaviours.get(rid, {})
 
-    @staticmethod
-    def rid_from_path(p):
+    def rid_from_path(self, p):
         parts = Path(str(p)).parts
-        return parts[parts.index("runs") + 1]
+        part = parts[len(parts) - 1 - list(reversed(parts)).index("runs") + 1]
+        return part if part in self.behaviours else part.rsplit("-", 1)[0]     # candidate dirs: <rid>-<random>
 
     @staticmethod
     def rid_from_env(env):
@@ -171,13 +175,30 @@ class FakeRunner:
                 return part[len("ca-pk-"):].rsplit("-", 1)[0]
         raise AssertionError(env["KUBECONFIG"])
 
+    @staticmethod
+    def unsudo(argv):
+        """sudo -n -u USER -- /usr/bin/env -i K=V ... ARGV  ->  (USER, {K: V}, ARGV)."""
+        assert argv[:3] == ["sudo", "-n", "-u"] and argv[4:7] == ["--", "/usr/bin/env", "-i"], argv[:8]
+        rest, env = argv[7:], {}
+        while rest and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", rest[0], re.S):
+            k, v = rest.pop(0).split("=", 1)
+            env[k] = v
+        return argv[3], env, rest
+
     def run(self, argv, env=None, cwd=None, timeout=600):
         argv = [str(a) for a in argv]
         self.calls.append(argv)
+        if argv[0] == "sudo":
+            user, env, argv = self.unsudo(argv)
+            self.sudo.append((user, argv[0]))
+            if argv[0] in ("/usr/bin/pkill", "/bin/chmod", "/bin/rm"):
+                return 0, b"", b""
         tool = Path(argv[0]).name
         if argv[0] == FAKE_PY:
-            self.envs.append((Path(argv[6]).name, dict(env or {})))
+            self.envs.append((self._script_name(argv), dict(env or {})))
             return self._candidate(argv)
+        if tool == "docker" and (argv[1] in ("run", "port", "rm") or "psql" in argv or "pg_isready" in argv):
+            return self._database(argv, env)
         if tool == "fw":
             return 0, b"-P OUTPUT DROP\n-A OUTPUT -d 127.0.0.0/8 -j ACCEPT\n", b""
         if tool == "kind":
@@ -240,10 +261,78 @@ class FakeRunner:
         name = argv[argv.index("--name") + 1]
         return any(self.b(r).get("cluster_fail") for r in self.behaviours if f"ca-pk-{r.lower()}" == name)
 
+    @staticmethod
+    def _script_name(argv):
+        return {ID.BOUNDARY_PROBE: "boundary_probe", ID.DB_PROBE: "db_probe"}.get(argv[5]) or (
+            f"db_{argv[6]}" if argv[5] == ID.DB_LAUNCH else Path(argv[6]).name)
+
+    def _database(self, argv, env):
+        if argv[1] == "run":
+            name = argv[argv.index("--name") + 1]
+            self.events.append(("db_start", name))
+            return 0, b"cid\n", b""
+        if argv[1] == "port":
+            return 0, b"127.0.0.1:55432\n", b""
+        if argv[1] == "rm":
+            self.events.append(("db_rm", argv[-1]))
+            return 0, b"", b""
+        if "pg_isready" in argv:
+            return 0, b"", b""
+        name = argv[argv.index("PGPASSWORD") + 1]
+        rid = next(r for r in self.behaviours if f"ca-pk-db-{r.lower()}" == name)
+        assert env.get("PGPASSWORD") and "PGPASSWORD=" not in " ".join(argv), "the password stays off the command line"
+        stmts = [argv[i + 1] for i, a in enumerate(argv) if a == "-c"]
+        if stmts == ID.CATALOG_SQL:
+            database = self.db_names[rid]
+            priv = "ca_bootstrap,ca_backdoor" if self.b(rid).get("db_superuser_left") else "ca_bootstrap"
+            lines = [priv, ",".join(sorted(("ca_bootstrap", *ID.RUNTIME_ROLES))),
+                     ",".join(sorted((*ID.SYSTEM_DATABASES, database))), "0", "0"]
+            return 0, ("\n".join(lines) + "\n").encode(), b""
+        if stmts == ID.RUN_DB_SQL:
+            return 0, b"0\n0\n", b""
+        self.events.append(("db_rotate", rid))
+        return 0, b"0\n", b""
+
     def _candidate(self, argv):
+        assert argv[1:4] == ["-I", "-S", "-B"], "the candidate must run isolated"
+        script = self._script_name(argv)
+        if script == "boundary_probe":
+            cfg = json.loads(argv[6])
+            rid = self.rid_from_path(cfg["scratch"])
+            checks = [{"kind": "socket", "target": s, "denied": True, "detail": "PermissionError"}
+                      for s in cfg["sockets"]]
+            checks += [{"kind": "read", "target": p, "denied": True, "detail": "PermissionError"}
+                       for p in cfg["deny_read"]]
+            if self.b(rid).get("boundary_open"):
+                checks.append({"kind": "socket", "target": "/var/run/docker.sock", "denied": False,
+                               "detail": "connected"})
+            self.events.append(("boundary", rid))
+            return 0, json.dumps({"checks": checks, "controls": [{"control": "write scratch", "ok": True}]}).encode(), b""
+        if script == "db_probe":
+            cfg = json.loads(argv[6])
+            rid = self.rid_from_path(cfg["secret_dir"])
+            checks = [{"kind": "database", "target": "ca_ingest CREATE ROLE",
+                       "denied": not self.b(rid).get("db_role_open"), "detail": "DatabaseError"}]
+            return 0, json.dumps({"checks": checks, "controls": [{"control": "ca_engine", "ok": True}]}).encode(), b""
+        if script == "db_provision":
+            cfg = json.loads(argv[7])
+            rid = self.rid_from_path(cfg["secret_dir"])
+            assert (Path(cfg["secret_dir"]) / "bootstrap_password").is_file()
+            self.db_names[rid] = "ca_demo_" + rid.lower().replace("-", "")
+            return 0, (json.dumps({"database": self.db_names[rid]}) + "\n").encode(), b""
+        if script == "db_investigate":
+            cfg = json.loads(argv[7])
+            assert not (Path(cfg["secret_dir"]) / "bootstrap_password").exists(), "superuser secret withdrawn"
+            assert sorted(cfg["roles"]) == sorted(ID.RUNTIME_ROLES)
+            args = argv[8:]
+            rid = self.rid_from_path(args[0])
+            beh = self.b(rid)
+            self.events.append(("database", rid))
+            row = {"bundle": args[0], "status": "ok", "verified": not beh.get("db_unverified"), "label": "x",
+                   "outcome": beh.get("outcome", "resolved"), "mechanism": None, "result_digest": f"rd-{rid}"}
+            return 0, json.dumps([row]).encode(), b""
         tool = Path(argv[6]).name
         args = argv[8:]
-        assert argv[1:4] == ["-I", "-S", "-B"], "the candidate must run isolated"
         if tool != "create_investigation.py":
             raise AssertionError(tool)
         if args[0] == "--offline":
@@ -266,6 +355,9 @@ class FakeRunner:
     def spawn(self, argv, env=None, cwd=None, stdout_path=None):
         argv = [str(a) for a in argv]
         self.calls.append(argv)
+        if argv[0] == "sudo":
+            user, env, argv = self.unsudo(argv)
+            self.sudo.append((user, argv[0]))
         out = Path(argv[argv.index("--out") + 1])
         rid = self.rid_from_path(out)
         self.envs.append(("collect_k8s.py", dict(env or {})))
@@ -317,7 +409,9 @@ class ExampleSession:
         self.root = root
         self.specs_dir, self.store, self.outputs = root / "specs", root / "truthstore", root / "outputs"
         self.work, self.candidate, self.commits = root / "work", root / "candidate", root / "commitments"
-        for d in (self.specs_dir, self.store, self.work, self.commits, self.candidate / "deploy" / "kind"):
+        self.cand_work = root / "candwork"
+        for d in (self.specs_dir, self.store, self.work, self.commits, self.candidate / "deploy" / "kind",
+                  self.cand_work):
             d.mkdir(parents=True)
         (self.candidate / "deploy/kind/incident.yaml").write_text(INCIDENT_YAML, encoding="utf-8")
         self.families = families                          # family_id -> category
@@ -344,7 +438,8 @@ class ExampleSession:
         self.cfg = {"kind": "kind", "kubectl": "kubectl", "docker": "docker", "interpreter": FAKE_PY,
                     "candidate_root": str(self.candidate), "db_site": None, "work_root": str(self.work),
                     "probes": None, "firewall_commands": [["fw", "-S"]], "image_archives": [],
-                    "session_id": "example-session-1"}
+                    "session_id": "example-session-1", "candidate_user": "capk-cand",
+                    "candidate_work_root": str(self.cand_work)}
 
     def opened_specs(self):
         return {fam: K.open_spec(self.seal, self.specs_dir / f"{fam}.spec.json", self.specs_dir / f"{fam}.spec.salt")
@@ -473,6 +568,7 @@ STUB = {
     "tools/collect_k8s.py": "print('collector')\n",
     "tools/create_investigation.py": "print('investigate')\n",
     "tools/investigation_demo.py": "print('demo')\n",
+    "db/test/compose.yaml": "services:\n  postgres:\n    image: " + CANDIDATE_MANIFEST["images"]["postgres"] + "\n",
     ".gitignore": "local/\n",
 }
 

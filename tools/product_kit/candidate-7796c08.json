@@ -10,6 +10,7 @@
   "checkout-api:DB_POOL_MAX:pool.maxConnections"
  ],
  "files": {
+  "db/test/compose.yaml": "d408aa46b7e3fbb5906b642fca490ffaf881446a368a114f986ba0c7697bcfa6",
   "deploy/kind/cluster.yaml": "ceafa9d2b5a1559398d75ec3c33af400d94a4d32bd1c6bd0462da39aacf35e87",
   "deploy/kind/incident.yaml": "441b255de4c1b0633dc17b1f385bebb1fc6cbcf267073235bfc3a15ea959cc51",
   "deploy/kind/incident_workload.py": "1f621a270c13fac831a9cb604805c6b58fda0280c1d9a13d954a2bcdc7797bdc",
@@ -22,6 +23,7 @@
  },
  "images": {
   "kind_node": "kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5",
+  "postgres": "postgres:18.6-trixie@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42",
   "workload": "docker.io/library/python:3.13.9-slim-trixie@sha256:326df678c20c78d465db501563f3492d17c42a4afe33a1f2bf5406a1d56b0e86"
  },
  "manifest_version": "ca-pk-candidate/0.1",

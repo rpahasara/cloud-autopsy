@@ -72,7 +72,8 @@ def specs_for(seal, specs_dir):
 
 def verifier(args, manifest):
     def verify():
-        return C.verify_candidate(args.candidate, TOOLKIT_ROOT, manifest, args.interpreter, args.db_site)
+        return C.verify_candidate(args.candidate, TOOLKIT_ROOT, manifest, args.interpreter, args.db_site,
+                                  args.db_wheels)
     return verify
 
 
@@ -84,7 +85,8 @@ def cmd_describe_candidate(args):
 
 def cmd_verify_candidate(args):
     manifest = C.load_candidate_manifest(args.manifest)
-    report = C.verify_candidate(args.candidate, TOOLKIT_ROOT, manifest, args.interpreter, args.db_site)
+    report = C.verify_candidate(args.candidate, TOOLKIT_ROOT, manifest, args.interpreter, args.db_site,
+                                args.db_wheels)
     emit({k: v for k, v in report.items() if k != "toolkit_manifest"})
 
 
@@ -211,6 +213,8 @@ def parser():
         if verify:
             sp.add_argument("--manifest", default=str(C.CANDIDATE_MANIFEST))
             sp.add_argument("--db-site", default=None, help="hash-locked database driver tree (database mode)")
+            sp.add_argument("--db-wheels", default=None,
+                            help="the wheels the driver tree was installed from (trusted verification)")
 
     def mode_opts(sp):
         sp.add_argument("--mode", required=True, choices=S.MODES, help="always explicit")

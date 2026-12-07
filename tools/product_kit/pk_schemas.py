@@ -279,7 +279,7 @@ def validate_candidate_manifest(doc):
         for name, value in doc[key].items():
             nonempty_str(name, f"{where}.{key} name", pattern)
             hex64(value, f"{where}.{key}.{name}")
-    fields(doc["images"], ("kind_node", "workload"), f"{where}.images")
+    fields(doc["images"], ("kind_node", "workload", "postgres"), f"{where}.images")
     for k, v in doc["images"].items():
         nonempty_str(v, f"{where}.images.{k}", IMAGE_REF)
     if type(doc["collector_args"]) is not list or not all(isinstance(a, str) for a in doc["collector_args"]):
@@ -362,7 +362,8 @@ def validate_seal(doc):
 
 ATTEMPT_KINDS = ("session_start", "attempt_start", "attempt_end", "session_end")
 FAILURE_STAGES = ("verification", "isolation_pre", "cluster", "audit_setup", "isolation_pod_pre", "workload",
-                  "identity", "action", "collector", "investigation_offline", "investigation_database",
+                  "identity", "candidate_boundary", "action", "collector", "investigation_offline",
+                  "database_setup", "investigation_database",
                   "isolation_pod_post", "isolation_post", "audit", "teardown", "canary_scan", "interrupted",
                   "internal")
 

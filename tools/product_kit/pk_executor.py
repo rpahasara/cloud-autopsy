@@ -14,8 +14,12 @@ One session executes every sealed run (family x repetition, round-robin) on a fr
   requests outside its designed read-only allowlist (including rejected attempts); any request by another
   identity once the kit has retired the cluster-admin kubeconfig; and any write by the kit's own narrow driver
   identity beyond the actions the specification declares;
-- the database replay (the only candidate step that needs Docker) runs only after the cluster is deleted, and
-  the other candidate processes get an unusable ``DOCKER_HOST`` (defence in depth only: see the kit docs);
+- every candidate step runs as a separate unprivileged OS user (``candidate_user``, required for an
+  execution): no Docker or runtime socket, no privileged group, no sudo, no access to executor, custodian or
+  scorer material, no write access to the toolkit, candidate, driver tree or evidence. A boundary probe run as
+  that user must find every boundary closed in every run (pk_identity);
+- the database replay runs only after the cluster is deleted, against a PostgreSQL the executor starts; the
+  candidate investigation holds only the runtime role passwords (pk_identity);
 - the interpreter, standard library, driver tree and external tools are digested at session start and must
   not change before any run;
 - every attempt is logged before it starts and when it ends (hash-chained, see pk_log); a crash leaves a start
@@ -27,6 +31,8 @@ so, and the scoring adapter refuses them.
 
 import json
 import os
+import re
+import secrets
 import shutil
 import socket
 import subprocess
@@ -36,6 +42,7 @@ from pathlib import Path
 
 import pk_candidate as C
 import pk_custody as K
+import pk_identity as ID
 import pk_log as L
 import pk_schemas as S
 from pk_common import (EXAMPLE_LABEL, KIT_VERSION, KitError, canonical, inside, mkdir_exclusive, now_utc, sha256,
@@ -335,6 +342,9 @@ class Executor:
             raise KitError("rehearsal_max_runs is for rehearsals only; an execution attempts every sealed run")
         if not rehearsal and not cfg.get("firewall_commands"):
             raise KitError("an execution needs firewall_commands: isolation must be evidenced, not assumed")
+        if not rehearsal and not cfg.get("candidate_user"):
+            raise KitError("an execution needs candidate_user: the candidate never runs as the executor (F2)")
+        self.cand_root = Path(cfg.get("candidate_work_root") or cfg["work_root"])
         if set(specs) != {f["family_id"] for f in seal["families"]}:
             raise KitError("every sealed family needs its opened specification, and nothing else")
         for d in ("candidate_root", "work_root"):
@@ -419,6 +429,17 @@ class Executor:
         work = Path(tempfile.mkdtemp(prefix=f"ca-pk-{rid}-", dir=self.cfg["work_root"]))
         os.chmod(work, 0o700)
         (work / "home").mkdir()
+        (self.cand_root / "runs").mkdir(exist_ok=True)
+        cbase = Path(tempfile.mkdtemp(prefix=f"{rid}-", dir=self.cand_root / "runs"))
+        # Group = the candidate's group, inherited through the setgid bit of candidate_work_root (prepared by the
+        # infrastructure). The candidate may read, never create, in cbase, input and cred; it writes only in scratch.
+        os.chmod(cbase, 0o2750)
+        for sub, mode in (("input", 0o2750), ("cred", 0o2750), ("scratch", 0o2770)):
+            (cbase / sub).mkdir()
+            os.chmod(cbase / sub, mode)
+        for sub in ("home", "tmp"):
+            (cbase / "scratch" / sub).mkdir()
+            os.chmod(cbase / "scratch" / sub, 0o2770)
         cluster = f"ca-pk-{rid.lower()}"[:40]
         rec = {"record_version": S.EXECUTION_VERSION, "kit_version": KIT_VERSION,
                "evaluation_label": self.seal["evaluation_label"], "rehearsal": self.rehearsal,
@@ -434,7 +455,8 @@ class Executor:
                "cleanup": {"cluster_deleted": False, "work_removed": False}}
         ctx = {"work": work, "run_dir": run_dir, "cluster": cluster, "spec": spec, "rid": rid, "created": False,
                "token": None, "tokens": [], "kubeconfig": work / "kubeconfig", "audit_offset": 0,
-               "torn_down": False}
+               "torn_down": False, "cbase": cbase, "input": cbase / "input", "cred": cbase / "cred",
+               "scratch": cbase / "scratch", "db": None}
         try:
             self._stage(rec, "verification", lambda: self._verified())
             self._stage(rec, "isolation_pre", lambda: self._isolation_host(rec, ctx, "pre"))
@@ -443,11 +465,14 @@ class Executor:
             self._stage(rec, "isolation_pod_pre", lambda: self._isolation_pod(rec, ctx, "pod_pre"))
             self._stage(rec, "workload", lambda: self._workload(ctx))
             self._stage(rec, "identity", lambda: self._identity(ctx))
+            if self.cfg.get("candidate_user"):
+                self._stage(rec, "candidate_boundary", lambda: self._boundary(rec, ctx))
             self._stage(rec, "collector", lambda: self._collect(rec, ctx))
             self._stage(rec, "investigation_offline", lambda: self._offline(rec, ctx))
             self._stage(rec, "isolation_pod_post", lambda: self._isolation_pod(rec, ctx, "pod_post"))
             self._stage(rec, "audit", lambda: self._audit(rec, ctx, required=True))
             self._stage(rec, "teardown", lambda: self._teardown(rec, ctx))      # no cluster from here on
+            self._stage(rec, "database_setup", lambda: self._database_setup(rec, ctx))
             self._stage(rec, "investigation_database", lambda: self._database(rec, ctx))
             self._stage(rec, "isolation_post", lambda: self._isolation_host(rec, ctx, "post"))
             rec["isolation"]["verified"] = not self.rehearsal and all(
@@ -613,15 +638,16 @@ class Executor:
                               "identity").decode("ascii").strip()
         if not token:
             raise StageFailed("identity", "no token issued")
-        cred = ctx["work"] / "cred"
-        cred.mkdir(mode=0o700)
+        cred = ctx["cred"]
         (cred / "token").write_text(token, encoding="ascii")
+        os.chmod(cred / "token", 0o640)
         ctx["token"] = token
         ctx["tokens"].append(token)
         ca = self._kubectl(ctx, ["config", "view", "--raw", "-o",
                                  "jsonpath={.clusters[0].cluster.certificate-authority-data}"], "identity")
         import base64
         (cred / "ca.crt").write_bytes(base64.b64decode(ca))
+        os.chmod(cred / "ca.crt", 0o640)
         ctx["server"] = self._kubectl(ctx, ["config", "view", "-o", "jsonpath={.clusters[0].cluster.server}"],
                                       "identity").decode("ascii").strip()
         self._retire_admin(ctx)
@@ -646,7 +672,7 @@ class Executor:
         (driver / "kubeconfig").write_text(
             "apiVersion: v1\nkind: Config\n"
             f"clusters: [{{name: kind, cluster: {{server: '{ctx['server']}', "
-            f"certificate-authority: '{(ctx['work'] / 'cred' / 'ca.crt').as_posix()}'}}}}]\n"
+            f"certificate-authority: '{(ctx['cred'] / 'ca.crt').as_posix()}'}}}}]\n"
             f"users: [{{name: driver, user: {{tokenFile: '{(driver / 'token').as_posix()}'}}}}]\n"
             "contexts: [{name: driver, context: {cluster: kind, user: driver}}]\ncurrent-context: driver\n",
             encoding="utf-8")
@@ -661,11 +687,11 @@ class Executor:
 
     def _collect(self, rec, ctx):
         spec, c = ctx["spec"], ctx["spec"]["collection"]
-        cred = ctx["work"] / "cred"
+        cred = ctx["cred"]
         args = ["--server", ctx["server"], "--ca-file", cred / "ca.crt", "--token-file", cred / "token",
                 "--namespace", "ca-incident", "--cluster-id", "ca-kind-synthetic",
                 "--recording-id", "ca-pk-" + sha256(f"{self.seal['seal_sha256']}:{ctx['rid']}".encode())[:16],
-                "--out", ctx["run_dir"] / "collected",
+                "--out", ctx["scratch"] / "collected",
                 "--watch-seconds", c["session_seconds"], "--probe-interval", c["probe_interval_seconds"],
                 "--final-wait", c["final_wait_seconds"], "--log-rotation", c["log_rotation_seconds"],
                 "--incident-window", f"{c['incident_window_seconds'][0]}:{c['incident_window_seconds'][1]}",
@@ -673,8 +699,8 @@ class Executor:
         if c["log_max_bytes"] is not None:
             args += ["--log-max-bytes", c["log_max_bytes"]]
         argv = C.candidate_argv(self.cfg["interpreter"], self.cfg["candidate_root"], "tools/collect_k8s.py", args)
-        proc = self.runner.spawn(argv, env=C.candidate_env(NO_DOCKER, home=ctx["work"] / "home"),
-                                 cwd=self.cfg["candidate_root"],
+        argv, env = self._as_candidate(ctx, argv)
+        proc = self.runner.spawn(argv, env=env, cwd=self.cfg["candidate_root"],
                                  stdout_path=ctx["run_dir"] / "collector.log")
         t0, failed = self.runner.monotonic(), None
         actions = []
@@ -694,20 +720,92 @@ class Executor:
                 actions.append({"at_seconds": a["at_seconds"], "status": "failed"})
                 failed = failed or f
         code = self.runner.wait(proc, timeout=c["session_seconds"] + c["final_wait_seconds"] + 300)
+        self._stop_candidate()
         rec["facts"]["actions"] = actions
         rec["facts"]["collector_exit"] = code
         if failed:
             raise failed
         if code != 0:
             raise StageFailed("collector", f"collector exit {code}")
+        self._take(ctx["scratch"] / "collected", ctx["run_dir"] / "collected", "collector")
         if not (ctx["run_dir"] / "collected" / "bundle").is_dir():
             raise StageFailed("collector", "no bundle")
+        # The candidate's later steps read the executor's copy, which the candidate cannot change.
+        shutil.copytree(ctx["run_dir"] / "collected" / "bundle", ctx["input"] / "bundle")
+        _protect(ctx["input"] / "bundle")
 
-    def _investigate(self, ctx, args, stage, extra_paths=(), env_extra=None):
-        argv = C.candidate_argv(self.cfg["interpreter"], self.cfg["candidate_root"], "tools/create_investigation.py",
-                                args, extra_paths)
-        code, out, err = self.runner.run(argv, env=C.candidate_env(env_extra, home=ctx["work"] / "home"),
-                                         cwd=self.cfg["candidate_root"], timeout=900)
+    # ---- the candidate identity -------------------------------------------------------------------------------
+    def _as_candidate(self, ctx, argv):
+        """argv and runner environment for a candidate process: the allowlisted environment, Docker withheld,
+        HOME and TMPDIR in the run's scratch directory, and the candidate OS user when configured."""
+        env = C.candidate_env(dict(NO_DOCKER, TMPDIR=str(ctx["scratch"] / "tmp")), home=ctx["scratch"] / "home")
+        user = self.cfg.get("candidate_user")
+        if not user:
+            return argv, env
+        return ID.as_user(user, argv, env), {k: os.environ[k] for k in ("PATH", "SYSTEMROOT") if k in os.environ}
+
+    def _cand_run(self, ctx, argv, stage, timeout=900):
+        argv, env = self._as_candidate(ctx, argv)
+        code, out, err = self.runner.run(argv, env=env, cwd=self.cfg["candidate_root"], timeout=timeout)
+        self._stop_candidate()
+        return code, out, err
+
+    def _stop_candidate(self):
+        """No candidate process outlives its step (a lingering process could change later inputs or hold a
+        database session)."""
+        user = self.cfg.get("candidate_user")
+        if user:
+            self.runner.run(ID.as_user(user, ["/usr/bin/pkill", "-KILL", "-u", user], {"PATH": "/usr/bin:/bin"}),
+                            timeout=60)
+
+    def _take(self, src, dest, stage):
+        """Copy a candidate output into the evidence (which the candidate cannot reach)."""
+        user = self.cfg.get("candidate_user")
+        if user:
+            code, _, err = self.runner.run(ID.as_user(user, ["/bin/chmod", "-R", "g+rX", src], {}), timeout=120)
+            if code != 0:
+                raise StageFailed(stage, f"cannot release candidate output: {err.decode('utf-8', 'replace')[-200:]}")
+        if not Path(src).is_dir():
+            raise StageFailed(stage, "the candidate produced no output directory")
+        shutil.copytree(src, dest)
+
+    def _boundary(self, rec, ctx):
+        """Negative tests, run as the candidate: every boundary must be closed, and the controls must pass."""
+        toolkit = Path(self.cfg.get("toolkit_root") or Path(__file__).resolve().parents[2])
+        cand = Path(self.cfg["candidate_root"])
+        interp = Path(self.cfg["interpreter"])
+        sockets = list(ID.RUNTIME_SOCKETS)
+        host = os.environ.get("DOCKER_HOST", "")
+        if host.startswith("unix://"):
+            sockets.append(host[len("unix://"):])
+        deny_read = [ctx["work"], ctx["kubeconfig"], ctx["kubeconfig"].parent / "token", self.out,
+                     *self.cfg.get("protected_paths", []), f"/proc/{os.getpid()}/environ"]
+        deny_write = [toolkit, toolkit / "tools" / "product_kit", cand, cand / "src" / "cloud_autopsy", cand / "tools",
+                      ctx["input"], ctx["cbase"], ctx["cred"], interp.resolve().parent,
+                      *([self.cfg["db_site"]] if self.cfg.get("db_site") else [])]
+        deny_modify = [Path(__file__).resolve(), cand / "tools" / "collect_k8s.py", interp.resolve(),
+                       self.out / "attempts.log"]
+        cfg = {"executor_uid": os.getuid() if hasattr(os, "getuid") else -1,
+               "privileged_groups": list(ID.PRIVILEGED_GROUPS), "sockets": sorted(set(sockets)),
+               "deny_read": [str(p) for p in deny_read if os.path.exists(p)],
+               "deny_write": [str(p) for p in deny_write if os.path.isdir(p)],
+               "deny_modify": [str(p) for p in deny_modify if os.path.isfile(p)],
+               "allow_read": [str(cand / "tools" / "collect_k8s.py"), str(ctx["cred"] / "token")],
+               "scratch": str(ctx["scratch"])}
+        code, out, err = self._cand_run(ctx, ID.script_argv(self.cfg["interpreter"], ID.BOUNDARY_PROBE, ID.dumps(cfg)),
+                                        "candidate_boundary", timeout=180)
+        if code != 0:
+            raise StageFailed("candidate_boundary", f"probe exit {code}: {err.decode('utf-8', 'replace')[-200:]}")
+        try:
+            result = json.loads(out)
+        except ValueError:
+            raise StageFailed("candidate_boundary", "probe output is not JSON") from None
+        rec["facts"]["candidate_boundary"] = result
+        bad = ID.boundary_failures(result)
+        if bad:
+            raise StageFailed("candidate_boundary", f"boundary open: {bad[:5]}")
+
+    def _rows(self, code, out, err, stage):
         if code != 0:
             raise StageFailed(stage, f"exit {code}: {err.decode('utf-8', 'replace')[-300:]}")
         try:
@@ -718,12 +816,18 @@ class Executor:
             raise StageFailed(stage, f"unexpected rows {str(rows)[:200]}")
         return out, rows[0]
 
+    def _investigate(self, ctx, args, stage):
+        argv = C.candidate_argv(self.cfg["interpreter"], self.cfg["candidate_root"], "tools/create_investigation.py",
+                                args)
+        return self._rows(*self._cand_run(ctx, argv, stage), stage)
+
     def _offline(self, rec, ctx):
-        bundle = ctx["run_dir"] / "collected" / "bundle"
+        bundle = ctx["input"] / "bundle"
         facts = {}
         for side in ("a", "b"):
-            out, row = self._investigate(ctx, ["--offline", bundle, "--out", ctx["run_dir"] / f"offline-{side}",
-                                               "--json"], "investigation_offline", env_extra=NO_DOCKER)
+            out, row = self._investigate(ctx, ["--offline", bundle, "--out", ctx["scratch"] / f"offline-{side}",
+                                               "--json"], "investigation_offline")
+            self._take(ctx["scratch"] / f"offline-{side}", ctx["run_dir"] / f"offline-{side}", "investigation_offline")
             write_exclusive(ctx["run_dir"] / f"offline-{side}.json", out)
             files = sorted((ctx["run_dir"] / f"offline-{side}").glob("*.offline.result.json"))
             if len(files) != 1:
@@ -738,10 +842,99 @@ class Executor:
                                      "sha256": facts["b"]["sha256"]}
         rec["facts"]["offline_identical"] = facts["a"]["sha256"] == facts["b"]["sha256"]
 
-    def _database(self, rec, ctx):
+    def _psql(self, ctx, password, database, statements):
+        db = ctx["db"]
+        out = self._cmd(ctx, ID.psql_argv(self.cfg["docker"], db["name"], database, statements), "database_setup",
+                        timeout=120, env_extra={"PGPASSWORD": password})
+        return [x.strip() for x in out.decode("utf-8", "replace").splitlines() if x.strip()]
+
+    def _database_setup(self, rec, ctx):
+        """The executor starts the pinned PostgreSQL; the candidate's bootstrap provisions it; the executor
+        then withdraws every privileged credential and checks what the provisioning left behind."""
+        name = f"ca-pk-db-{ctx['rid'].lower()}"[:60]
+        secret_dir = ctx["work"] / "db-secret"
+        secret_dir.mkdir(mode=0o700)
+        bootstrap = secrets.token_hex(24)
+        (secret_dir / "bootstrap_password").write_text(bootstrap, encoding="ascii")
+        os.chmod(secret_dir / "bootstrap_password", 0o644)      # read by the container's postgres user only
+        ctx["tokens"].append(bootstrap)
+        ctx["db"] = {"name": name, "started": False}
+        self._cmd(ctx, ID.postgres_run_argv(self.cfg["docker"], name, self.manifest["images"]["postgres"],
+                                            secret_dir / "bootstrap_password"), "database_setup", timeout=300)
+        ctx["db"]["started"] = True
+        for _ in range(90):
+            code, _, _ = self.runner.run([self.cfg["docker"], "exec", name, "pg_isready", "-h", "127.0.0.1", "-U",
+                                          ID.BOOTSTRAP_USER, "-d", ID.BOOTSTRAP_DB], timeout=30)
+            if code == 0:
+                break
+            self.runner.sleep(2)
+        else:
+            raise StageFailed("database_setup", "PostgreSQL did not become ready")
+        port = self._cmd(ctx, [self.cfg["docker"], "port", name, "5432/tcp"], "database_setup").decode().strip()
+        m = re.fullmatch(r"127\.0\.0\.1:([0-9]{1,5})", port.splitlines()[0] if port else "")
+        if not m:
+            raise StageFailed("database_setup", "PostgreSQL is not published on a 127.0.0.1 port")
+        ctx["db"]["port"] = m.group(1)
+        csecret = ctx["scratch"] / "db"
+        csecret.mkdir()
+        os.chmod(csecret, 0o2770)
+        (csecret / "bootstrap_password").write_text(bootstrap, encoding="ascii")
+        os.chmod(csecret / "bootstrap_password", 0o640)
+        ctx["db"]["secret_dir"] = csecret
         extra = [self.cfg["db_site"]] if self.cfg.get("db_site") else []
-        out, row = self._investigate(ctx, [ctx["run_dir"] / "collected" / "bundle", "--json"],
-                                     "investigation_database", extra, {"CA_PG_DEMO_PORT": "0"})
+        cfg = {"candidate_root": str(self.cfg["candidate_root"]), "extra_paths": [str(p) for p in extra],
+               "secret_dir": str(csecret), "host": "127.0.0.1", "port": ctx["db"]["port"]}
+        code, out, err = self._cand_run(ctx, ID.script_argv(self.cfg["interpreter"], ID.DB_LAUNCH, "provision",
+                                                            ID.dumps(cfg)), "database_setup")
+        (csecret / "bootstrap_password").unlink()
+        if code != 0:
+            raise StageFailed("database_setup", f"provisioning exit {code}: {err.decode('utf-8', 'replace')[-300:]}")
+        try:
+            database = json.loads(out.decode("utf-8", "replace").strip().splitlines()[-1])["database"]
+        except (ValueError, KeyError, IndexError, TypeError):
+            raise StageFailed("database_setup", "provisioning reported no database") from None
+        if not re.fullmatch(r"[a-z][a-z0-9_]{0,62}", str(database)):
+            raise StageFailed("database_setup", "provisioning reported an invalid database name")
+        ctx["db"]["database"] = database
+        # Withdraw: a fresh superuser password the candidate never sees, migrator and unused roles disabled,
+        # their sessions ended (every candidate process was already stopped by _cand_run).
+        rotated = secrets.token_hex(24)
+        ctx["tokens"].append(rotated)
+        self._psql(ctx, bootstrap, ID.BOOTSTRAP_DB, ID.rotation_sql(rotated))
+        for _ in range(5):                       # ended sessions can take a moment to leave pg_stat_activity
+            problems = ID.catalog_problems(self._psql(ctx, rotated, ID.BOOTSTRAP_DB, ID.CATALOG_SQL),
+                                           self._psql(ctx, rotated, database, ID.RUN_DB_SQL), database)
+            if not problems or any(not p.startswith("superuser sessions") for p in problems):
+                break
+            self.runner.sleep(1)
+        if problems:
+            raise StageFailed("database_setup", f"provisioning left privileges behind: {problems[:4]}")
+        stale = ctx["input"] / "stale-bootstrap"
+        stale.write_text(bootstrap, encoding="ascii")
+        os.chmod(stale, 0o640)
+        probe = dict(cfg, database=database, bootstrap_db=ID.BOOTSTRAP_DB, stale_bootstrap_file=str(stale))
+        code, out, err = self._cand_run(ctx, ID.script_argv(self.cfg["interpreter"], ID.DB_PROBE, ID.dumps(probe)),
+                                        "database_setup", timeout=180)
+        if code != 0:
+            raise StageFailed("database_setup", f"database probe exit {code}: {err.decode('utf-8', 'replace')[-200:]}")
+        try:
+            result = json.loads(out)
+        except ValueError:
+            raise StageFailed("database_setup", "database probe output is not JSON") from None
+        rec["facts"]["database_boundary"] = result
+        bad = ID.boundary_failures(result)
+        if bad:
+            raise StageFailed("database_setup", f"database boundary open: {bad[:5]}")
+
+    def _database(self, rec, ctx):
+        db = ctx["db"]
+        extra = [self.cfg["db_site"]] if self.cfg.get("db_site") else []
+        cfg = {"candidate_root": str(self.cfg["candidate_root"]), "extra_paths": [str(p) for p in extra],
+               "secret_dir": str(db["secret_dir"]), "host": "127.0.0.1", "port": db["port"],
+               "database": db["database"], "roles": list(ID.RUNTIME_ROLES)}
+        argv = ID.script_argv(self.cfg["interpreter"], ID.DB_LAUNCH, "investigate", ID.dumps(cfg),
+                              ctx["input"] / "bundle", "--json")
+        out, row = self._rows(*self._cand_run(ctx, argv, "investigation_database"), "investigation_database")
         write_exclusive(ctx["run_dir"] / "database.json", out)
         rec["facts"]["database"] = {"verified": row.get("verified") is True, "outcome": row.get("outcome"),
                                     "result_digest": row.get("result_digest")}
@@ -782,8 +975,21 @@ class Executor:
             rec["cleanup"]["cluster_deleted"] = code == 0 and ctx["cluster"] not in out.decode("utf-8", "replace").split()
         else:
             rec["cleanup"]["cluster_deleted"] = True
+        if ctx.get("db") and ctx["db"]["started"]:
+            self.runner.run([self.cfg["docker"], "rm", "-f", "-v", ctx["db"]["name"]], timeout=120)
+        self._stop_candidate()
+        user = self.cfg.get("candidate_user")
+        if user:
+            self.runner.run(ID.as_user(user, ["/bin/rm", "-rf", "--", ctx["scratch"]], {}), timeout=300)
         shutil.rmtree(ctx["work"], ignore_errors=True)
-        rec["cleanup"]["work_removed"] = not Path(ctx["work"]).exists()
+        shutil.rmtree(ctx["cbase"], ignore_errors=True)
+        rec["cleanup"]["work_removed"] = not Path(ctx["work"]).exists() and not Path(ctx["cbase"]).exists()
+
+
+def _protect(root):
+    """Executor-owned, readable by the candidate's group, writable by nobody else."""
+    for p in [Path(root), *Path(root).rglob("*")]:
+        os.chmod(p, 0o750 if p.is_dir() else 0o640)
 
 
 def scan_bytes(data, needles):

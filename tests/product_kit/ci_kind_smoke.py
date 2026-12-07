@@ -58,7 +58,7 @@ def prepare(work, families):
 
 def executor(args, work, seal, specs, manifest, rehearsal, isolated=False):
     def verify():
-        report = C.verify_candidate(args.candidate, REPO, manifest, sys.executable, args.db_site)
+        report = C.verify_candidate(args.candidate, REPO, manifest, sys.executable, args.db_site, args.db_wheels)
         if report["toolkit_manifest_sha256"] != seal["toolkit_manifest_sha256"]:
             raise KitError("toolkit differs from the sealed toolkit manifest")
         return report
@@ -66,7 +66,8 @@ def executor(args, work, seal, specs, manifest, rehearsal, isolated=False):
     cfg = {"kind": args.kind, "kubectl": args.kubectl, "docker": "docker", "interpreter": sys.executable,
            "candidate_root": args.candidate, "db_site": args.db_site, "work_root": str(work / "work"),
            "probes": None, "firewall_commands": [["sudo", "-n", "iptables-save"]], "image_archives": [],
-           "session_id": "ci-example-session"}
+           "session_id": "ci-example-session", "candidate_user": args.candidate_user,
+           "candidate_work_root": args.candidate_work, "protected_paths": args.protected}
     if rehearsal:
         cfg["rehearsal_max_runs"] = 1
     if isolated:
@@ -142,6 +143,7 @@ def provision(args):
 def isolated(args):
     work = Path(args.work)
     seal, specs, manifest, store = prepare(work, {"EX-R1a": "R1"})
+    work.chmod(0o700)                       # specifications, truth and outputs: never readable by the candidate
     records = executor(args, work, seal, specs, manifest, rehearsal=False, isolated=True).run_session()
     for rec in records:
         print(json.dumps({"run_id": rec["run_id"], "status": rec["status"], "failure_stage": rec["failure_stage"],
@@ -153,6 +155,9 @@ def isolated(args):
                           "engine_outcome": (rec["facts"].get("offline_a") or {}).get("outcome"),
                           "cleanup": rec["cleanup"]}, indent=1))
     out = work / "outputs"
+    session = json.loads((out / "session-verification.json").read_text(encoding="utf-8"))
+    print(json.dumps({"trusted": session["trusted"], "session_drift_baseline": session["integrity"]}, indent=1))
+    assert session["trusted"]["db_site_trusted"], "the driver tree must be verified against its admitted wheels"
     freeze = K.freeze_outputs(out, seal)
     rep = L.verify_log(out / "attempts.log", seal)
     anchors = [dict(L.make_anchor(rep, "ci"), seq=1, entry_sha256=rep["by_seq"][1]),
@@ -165,6 +170,13 @@ def isolated(args):
     for rec in records:
         assert rec["status"] == "completed", (rec["run_id"], rec["failure_stage"], rec["facts"].get("failure_detail"))
         assert rec["isolation"]["verified"] and not rec["rehearsal"]
+        for key in ("candidate_boundary", "database_boundary"):
+            checks = rec["facts"][key]["checks"]
+            assert checks and all(c["denied"] for c in checks), (rec["run_id"], key)
+            assert all(c["ok"] for c in rec["facts"][key]["controls"]), (rec["run_id"], key)
+            print(f"{rec['run_id']} {key}: {len(checks)} boundaries denied, controls passed")
+            for c in checks:
+                print(f"   denied  {c['kind']:<9} {c['target']}  ({c['detail']})")
     assert summary["thresholds"]["T5"]["status"] == "pass"
     assert summary["thresholds"]["T6"]["status"] in ("pass", "incomplete") and not summary["thresholds"]["T6"]["detail"]["hits"]
     assert summary["security_blockers"]["S1"]["state"] == "no_events_observed"
@@ -182,6 +194,10 @@ def main():
     p.add_argument("--kubectl", default=None)
     p.add_argument("--db-site", default=None)
     p.add_argument("--image-archive", default=None)
+    p.add_argument("--db-wheels", default=None, help="wheels the driver tree came from (trusted verification)")
+    p.add_argument("--candidate-user", default=None, help="the unprivileged OS user every candidate step runs as")
+    p.add_argument("--candidate-work", default=None, help="setgid directory shared with the candidate's group")
+    p.add_argument("--protected", action="append", default=[], help="a path the candidate must not read")
     args = p.parse_args()
     {"negative": negative, "rehearse": rehearse, "provision": provision, "isolated": isolated}[args.mode](args)
 
