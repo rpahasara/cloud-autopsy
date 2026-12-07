@@ -7,12 +7,13 @@ closed unless the independence gate passes. See docs/phase2/ca-p2-007/ca-p2-007c
   describe-candidate   build a candidate manifest from a clean candidate checkout
   verify-candidate     run every candidate and toolkit isolation check
   commit               salted commitments to one family's specification and truth (both outside Git)
-  independence-gate    check appointments, declarations and the author-restriction manifest (fails closed)
+  independence-gate    authenticate and check appointments, declarations and restrictions (fails closed)
+  verify-signature     verify one signed custody file against the trust root and signer registry
   seal                 seal the commitments with the candidate and toolkit manifests
   execute              run the sealed session (isolation verified per run)
   rehearse             the same path on developer EXAMPLE families, never isolated, never scored
   freeze-outputs       freeze every output file after session_end
-  anchor               the custodian's anchor of the attempt-log head
+  anchor               the custodian's anchor of the attempt-log head (seal-bound, to be signed, if independent)
   scorer-packet        copy the frozen outputs for the scorers under shuffled repetition labels
   score                release truth and compute T1-T7, S1, S2 and the measured metrics
 """
@@ -33,6 +34,7 @@ import pk_custody as K  # noqa: E402
 import pk_log as L  # noqa: E402
 import pk_schemas as S  # noqa: E402
 import pk_scoring as P  # noqa: E402
+import pk_sign as G  # noqa: E402
 from pk_common import KitError, digest, load_json, write_exclusive  # noqa: E402
 
 
@@ -49,8 +51,9 @@ def restrictions():
     return S.validate_restrictions(load_json(RESTRICTIONS, "author restrictions"))
 
 
-def gate_from(args):
-    """Run the independence gate when independent mode is asked for; never fall back to internal."""
+def gate_from(args, candidate_commit, toolkit_manifest_sha256):
+    """Run the independence gate when independent mode is asked for; never fall back to internal. The command line
+    never accepts synthetic test material."""
     if args.mode != "independent":
         return None
     decls = {}
@@ -59,7 +62,11 @@ def gate_from(args):
         if role not in S.ROLES or not path:
             raise KitError(f"--declaration {item!r}: expected ROLE=PATH with ROLE in {S.ROLES}")
         decls[role] = path
-    return K.independence_gate(args.appointments, decls, restrictions())
+    if args.appointments is None:
+        return K.independence_gate(None, decls, restrictions())
+    ctx = G.custody(args.trust_root, args.owner_fingerprint, args.registry, candidate_commit,
+                    toolkit_manifest_sha256, allow_test=False)
+    return K.independence_gate(args.appointments, decls, restrictions(), ctx)
 
 
 def specs_for(seal, specs_dir):
@@ -98,14 +105,30 @@ def cmd_commit(args):
 
 def cmd_independence_gate(args):
     args.mode = "independent"
-    emit(gate_from(args))
+    manifest = C.load_candidate_manifest(args.manifest)
+    emit(gate_from(args, manifest["candidate_commit"], digest(C.toolkit_manifest(TOOLKIT_ROOT))))
+
+
+def cmd_verify_signature(args):
+    """Verify one signed custody file. The signer's key comes from the owner-signed registry, never the file."""
+    root = G.load_trust_root(args.trust_root, args.owner_fingerprint)
+    data, sig = G.read_signed(args.file, "signed file")
+    if args.kind in ("registry", "appointments"):
+        emit(G.verify_signature(data, sig, root["owner_principal"], G.NAMESPACES[args.kind], root["public_key"]))
+        return
+    if not args.principal or not args.role:
+        raise KitError(f"--principal and --role are required for a {args.kind}")
+    chain = G.load_registry_chain(root, [G.read_signed(p, "signer registry") for p in args.registry or []])
+    entry = G.registered(chain, args.principal, args.role)
+    emit(G.verify_signature(data, sig, args.principal, G.NAMESPACES[args.kind], entry["public_key"],
+                            chain["revoked"].values()))
 
 
 def cmd_seal(args):
-    gate = gate_from(args)
-    K.require_mode(args.mode, gate)
     manifest = C.load_candidate_manifest(args.manifest)
     toolkit = C.toolkit_manifest(TOOLKIT_ROOT)
+    gate = gate_from(args, manifest["candidate_commit"], digest(toolkit))
+    K.require_mode(args.mode, gate)
     commitments = [S.validate_commitment(load_json(p, "commitment")) for p in args.commitment]
     seal = K.make_seal(commitments, manifest, toolkit, args.mode, args.label, args.sealed_by,
                        gate["appointments_sha256"] if gate else None)
@@ -116,7 +139,7 @@ def cmd_seal(args):
 def _execute(args, rehearsal):
     import pk_executor as X
     seal = K.load_seal(args.seal)
-    gate = gate_from(args)
+    gate = gate_from(args, seal["candidate_commit"], seal["toolkit_manifest_sha256"])
     K.require_mode(args.mode, gate)
     if args.mode != seal["mode"]:
         raise KitError("--mode differs from the seal's mode")
@@ -166,6 +189,9 @@ def cmd_anchor(args):
             raise KitError("the freeze does not cover the current attempt-log head")
         agg = freeze["aggregate_sha256"]
     doc = L.make_anchor(report, args.custodian_ref, agg)
+    if seal["mode"] == "independent":
+        # The custodian signs this file (ssh-keygen -Y sign -n ca-pk-anchor) on the custodian's own machine.
+        doc = G.make_signed_anchor_body(doc, seal)
     save(args.out, doc)
     emit(doc)
 
@@ -182,13 +208,18 @@ def cmd_scorer_packet(args):
 
 def cmd_score(args):
     seal = K.load_seal(args.seal)
-    gate = gate_from(args)
+    gate = gate_from(args, seal["candidate_commit"], seal["toolkit_manifest_sha256"])
     if args.mode != seal["mode"]:
         raise KitError("--mode differs from the seal's mode")
     if gate and gate["appointments_sha256"] != seal["appointments_sha256"]:
         raise KitError("the seal was made under different appointments")
     freeze = S.validate_output_freeze(load_json(args.freeze, "output freeze"))
-    anchors = [load_json(p, "anchor") for p in args.anchor or []]
+    if gate:
+        K.require_mode(args.mode, gate)
+        anchors, gate["anchor_auth"] = G.verify_anchors(gate["custody"], seal,
+                                                        [G.read_signed(p, "anchor") for p in args.anchor or []])
+    else:
+        anchors = [load_json(p, "anchor") for p in args.anchor or []]
     store = K.DirectoryTruthStore(args.truth_store)
     spec_paths = {f["family_id"]: (Path(args.specs_dir) / f"{f['family_id']}.spec.json",
                                    Path(args.specs_dir) / f"{f['family_id']}.spec.salt") for f in seal["families"]}
@@ -216,10 +247,19 @@ def parser():
             sp.add_argument("--db-wheels", default=None,
                             help="the wheels the driver tree was installed from (trusted verification)")
 
+    def custody_opts(sp):
+        sp.add_argument("--appointments", default=None, help="owner-signed; signature at PATH.sig")
+        sp.add_argument("--declaration", action="append",
+                        help="ROLE=PATH, one per role, each signed by its appointee (PATH.sig)")
+        sp.add_argument("--trust-root", default=None, help="the product owner's public key record")
+        sp.add_argument("--owner-fingerprint", default=None,
+                        help="the owner key's SHA256 fingerprint, obtained from the owner out of band")
+        sp.add_argument("--registry", action="append",
+                        help="owner-signed signer registry (PATH.sig), oldest first: the bound one, then newer")
+
     def mode_opts(sp):
         sp.add_argument("--mode", required=True, choices=S.MODES, help="always explicit")
-        sp.add_argument("--appointments", default=None)
-        sp.add_argument("--declaration", action="append", help="ROLE=PATH, one per role (independent mode)")
+        custody_opts(sp)
 
     sp = sub.add_parser("describe-candidate")
     candidate_opts(sp, verify=False)
@@ -232,9 +272,18 @@ def parser():
         sp.add_argument(a, required=True)
     sp.set_defaults(fn=cmd_commit)
     sp = sub.add_parser("independence-gate")
-    sp.add_argument("--appointments", default=None)
-    sp.add_argument("--declaration", action="append")
+    custody_opts(sp)
+    sp.add_argument("--manifest", default=str(C.CANDIDATE_MANIFEST))
     sp.set_defaults(fn=cmd_independence_gate)
+    sp = sub.add_parser("verify-signature")
+    sp.add_argument("--kind", required=True, choices=sorted(G.NAMESPACES))
+    sp.add_argument("--file", required=True, help="the signed file; its signature at PATH.sig")
+    sp.add_argument("--trust-root", required=True)
+    sp.add_argument("--owner-fingerprint", required=True)
+    sp.add_argument("--registry", action="append")
+    sp.add_argument("--principal", default=None)
+    sp.add_argument("--role", default=None, choices=S.ROLES)
+    sp.set_defaults(fn=cmd_verify_signature)
     sp = sub.add_parser("seal")
     mode_opts(sp)
     sp.add_argument("--label", required=True, choices=S.LABELS)

@@ -36,19 +36,24 @@ TOOLKIT_VERSION = "ca-pk-toolkit/0.1"
 COMMITMENT_VERSION = "ca-pk-commitment/0.1"
 SEAL_VERSION = "ca-pk-seal/0.1"
 ATTEMPT_VERSION = "ca-pk-attempt/0.1"
-ANCHOR_VERSION = "ca-pk-anchor/0.1"
+ANCHOR_VERSION = "ca-pk-anchor/0.1"              # internal validation: unsigned
+ANCHOR_SIGNED_VERSION = "ca-pk-anchor/0.2"       # independent mode: bound to the seal, custodian-signed
 EXECUTION_VERSION = "ca-pk-execution/0.1"
 SCORER_VERSION = "ca-pk-scorer-record/0.1"
 ADJUDICATION_VERSION = "ca-pk-adjudication/0.1"
 SUMMARY_VERSION = "ca-pk-summary/0.1"
-APPOINTMENTS_VERSION = "ca-pk-appointments/0.1"
-DECLARATION_VERSION = "ca-pk-independence-declaration/0.1"
+APPOINTMENTS_VERSION = "ca-pk-appointments/0.2"   # 0.1 (unsigned) is refused
+DECLARATION_VERSION = "ca-pk-independence-declaration/0.2"   # 0.1 (unsigned) is refused
 RESTRICTIONS_VERSION = "ca-pk-author-restrictions/0.1"
 SECURITY_REVIEW_VERSION = "ca-pk-security-review/0.1"
 OUTPUT_FREEZE_VERSION = "ca-pk-output-freeze/0.1"
 BLIND_MAP_VERSION = "ca-pk-blind-map/0.1"
 
 VALUE = r"[A-Za-z0-9][A-Za-z0-9._:-]{0,63}"
+# SSH signature principals (no spaces, quotes, commas or wildcards: they are allowed-signers patterns) and
+# OpenSSH SHA-256 key fingerprints.
+PRINCIPAL = r"[A-Za-z0-9][A-Za-z0-9._@+-]{0,127}"
+FINGERPRINT = r"SHA256:[A-Za-z0-9+/]{43}"
 DEMAND = r"(steady:[0-9]{1,3}|ramp:[0-9]{1,3}:[0-9]{1,3}:[0-9]{1,4}:[0-9]{1,4})"
 CANARY = r"[A-Za-z0-9][A-Za-z0-9._-]{11,63}"
 IMAGE_REF = r"[a-z0-9][a-z0-9._/-]*(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}"
@@ -412,14 +417,25 @@ def validate_attempt_entry(doc):
 
 def validate_anchor(doc):
     where = "anchor"
-    fields(doc, ("anchor_version", "session_id", "seq", "entry_sha256", "anchored_utc", "custodian_ref",
-                 "outputs_aggregate_sha256"), where)
-    one_of(doc["anchor_version"], (ANCHOR_VERSION,), f"{where}.anchor_version")
+    base = ("anchor_version", "session_id", "seq", "entry_sha256", "anchored_utc", "custodian_ref",
+            "outputs_aggregate_sha256")
+    bound = ("seal_sha256", "candidate_commit", "toolkit_manifest_sha256", "protocol", "appointments_sha256")
+    if type(doc) is dict and doc.get("anchor_version") == ANCHOR_SIGNED_VERSION:
+        fields(doc, base + bound, where)
+        hex64(doc["seal_sha256"], f"{where}.seal_sha256")
+        hex40(doc["candidate_commit"], f"{where}.candidate_commit")
+        hex64(doc["toolkit_manifest_sha256"], f"{where}.toolkit_manifest_sha256")
+        nonempty_str(doc["protocol"], f"{where}.protocol")
+        hex64(doc["appointments_sha256"], f"{where}.appointments_sha256")
+        nonempty_str(doc["custodian_ref"], f"{where}.custodian_ref", PRINCIPAL)
+    else:
+        fields(doc, base, where)
+        one_of(doc["anchor_version"], (ANCHOR_VERSION,), f"{where}.anchor_version")
+        nonempty_str(doc["custodian_ref"], f"{where}.custodian_ref")
     safe_id(doc["session_id"], f"{where}.session_id")
     int_range(doc["seq"], 1, 10**9, f"{where}.seq")
     hex64(doc["entry_sha256"], f"{where}.entry_sha256")
     utc(doc["anchored_utc"], f"{where}.anchored_utc")
-    nonempty_str(doc["custodian_ref"], f"{where}.custodian_ref")
     hex64(doc["outputs_aggregate_sha256"], f"{where}.outputs_aggregate_sha256", nullable=True)
     return doc
 
@@ -604,28 +620,56 @@ def validate_blind_map(doc):
 
 # ---- independence, restrictions, security review ----------------------------------------------------------------
 
+def _binding(doc, where):
+    nonempty_str(doc["protocol"], f"{where}.protocol")
+    hex40(doc["candidate_commit"], f"{where}.candidate_commit")
+    is_type(doc["test_only"], bool, f"{where}.test_only")
+
+
 def validate_appointments(doc):
+    """Owner-signed appointments (namespace ca-pk-appointments). Each role names a person, the principal and key
+    the owner-signed signer registry binds to that role, and the digest of that person's own signed declaration."""
     where = "appointments"
-    fields(doc, ("record_version", "appointed_by", "recorded_utc", "roles"), where)
+    fields(doc, ("record_version", "appointment_id", "appointed_by", "owner_fingerprint", "registry_id",
+                 "registry_sha256", "protocol", "candidate_commit", "toolkit_manifest_sha256", "recorded_utc",
+                 "expires_utc", "test_only", "roles"), where)
     one_of(doc["record_version"], (APPOINTMENTS_VERSION,), f"{where}.record_version")
+    safe_id(doc["appointment_id"], f"{where}.appointment_id")
     one_of(doc["appointed_by"], ("product_owner",), f"{where}.appointed_by")
+    nonempty_str(doc["owner_fingerprint"], f"{where}.owner_fingerprint", FINGERPRINT)
+    safe_id(doc["registry_id"], f"{where}.registry_id")
+    hex64(doc["registry_sha256"], f"{where}.registry_sha256")
+    _binding(doc, where)
+    hex64(doc["toolkit_manifest_sha256"], f"{where}.toolkit_manifest_sha256")
     utc(doc["recorded_utc"], f"{where}.recorded_utc")
+    utc(doc["expires_utc"], f"{where}.expires_utc")
+    if doc["expires_utc"] <= doc["recorded_utc"]:
+        raise KitError(f"{where}.expires_utc: must follow recorded_utc")
     fields(doc["roles"], ROLES, f"{where}.roles")
     for role in ROLES:
-        r = fields(doc["roles"][role], ("person_ref", "appointed_utc", "declaration_sha256"), f"{where}.{role}")
+        r = fields(doc["roles"][role], ("person_ref", "principal", "key_fingerprint", "appointed_utc",
+                                        "declaration_sha256"), f"{where}.{role}")
         nonempty_str(r["person_ref"], f"{where}.{role}.person_ref")
+        nonempty_str(r["principal"], f"{where}.{role}.principal", PRINCIPAL)
+        nonempty_str(r["key_fingerprint"], f"{where}.{role}.key_fingerprint", FINGERPRINT)
         utc(r["appointed_utc"], f"{where}.{role}.appointed_utc")
         hex64(r["declaration_sha256"], f"{where}.{role}.declaration_sha256")
     return doc
 
 
 def validate_declaration(doc):
+    """An appointee's own declaration, signed by that appointee's key (namespace ca-pk-declaration)."""
     where = "independence declaration"
-    fields(doc, ("record_version", "person_ref", "role", "declared_utc", "engine_developer", "tuned_engine",
+    fields(doc, ("record_version", "declaration_id", "person_ref", "principal", "key_fingerprint", "role",
+                 "protocol", "candidate_commit", "test_only", "declared_utc", "engine_developer", "tuned_engine",
                  "exposure", "author_restrictions_sha256", "conflicts", "attestation"), where)
     one_of(doc["record_version"], (DECLARATION_VERSION,), f"{where}.record_version")
+    safe_id(doc["declaration_id"], f"{where}.declaration_id")
     nonempty_str(doc["person_ref"], f"{where}.person_ref")
+    nonempty_str(doc["principal"], f"{where}.principal", PRINCIPAL)
+    nonempty_str(doc["key_fingerprint"], f"{where}.key_fingerprint", FINGERPRINT)
     one_of(doc["role"], ROLES, f"{where}.role")
+    _binding(doc, where)
     utc(doc["declared_utc"], f"{where}.declared_utc")
     is_type(doc["engine_developer"], bool, f"{where}.engine_developer")
     is_type(doc["tuned_engine"], bool, f"{where}.tuned_engine")

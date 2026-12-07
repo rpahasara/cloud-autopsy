@@ -1,6 +1,14 @@
 # CA-P2-007c: R2 capability gap and a proposal for safe ConfigMap-change acquisition
 
-**Status: PROPOSAL, REVISION 2 — DIRECTION APPROVED IN PRINCIPLE; NOT AUTHORIZED FOR IMPLEMENTATION.** Product implementation and any expansion of the ConfigMap access boundary need explicit approval of decision [D8](ca-p2-007c-d8-draft.md) (drafted, not accepted). Implementation would follow in a **separate PR**. The approved protocol (§6) still forbids ConfigMap reads by the evaluation. Candidate `7796c08` is not modified and remains the frozen candidate for anything sealed against it. CA-DEC-006 remains Proposed.
+**Status: REVISION 3. The basis of decision [D8](ca-p2-007c-d8-draft.md), accepted in scoped and narrowed form on 2026-12-07 ([protocol §11.1](ca-p2-007c-protocol.md#d8)). Not implemented.**
+- **Scope.** Implementation is authorized only after PR #52 is integrated, in a **separate draft PR** with a separate implementation GO. The [changed-component plan](ca-p2-007c-r2-implementation-plan.md) sets its scope.
+- **Revision 3 changes.** It applies the owner's refinements:
+  - only dedicated numeric-limit projection ConfigMaps (item 5);
+  - no inference from `resourceVersion` arithmetic (item 10);
+  - a corrected Secret-reference test (B4);
+  - corrected assertions in B1, B9, B13 and B16.
+- **Candidate.** `7796c08` is not modified, and stays the frozen candidate for anything sealed against it.
+- **Unchanged:** T1–T7 and S1–S2. CA-DEC-006 remains Proposed.
 
 ## 1. Finding: where ConfigMap-change evidence is unavailable at `7796c08`
 
@@ -34,12 +42,12 @@ The workload has two further gaps: `deploy/kind/incident_workload.py` reads `DB_
 
 ### 2.2 What an authorized read exposes
 4. **Authorized ConfigMap reads expose the full object to the collector's memory.** Kubernetes has no field-level authorization for ConfigMaps: a permitted `get` returns every key in `data` and `binaryData`, every annotation and label, and `managedFields`. Client-side sanitization reduces what is **kept**, not what is **received**. Anyone who can change the collector, or read its memory, sees the whole object. This is the central residual risk of this proposal and must be accepted explicitly (D8).
-5. **Alternative if full-object access is unacceptable: a sanitized configuration source.** Options, in order of preference:
+5. **Sanitized configuration source. D8 requires the workload-side projection for the initial implementation.** The options evaluated, in order of preference:
    - **Workload-side projection:** the workload owner publishes only the declared numeric limits in a separate, dedicated ConfigMap (for example `checkout-api-limits`) that contains nothing else. The collector is authorized only for that object, so the full object is the sanitized projection. Cost: a workload convention; the evidence then depends on the projection being maintained.
    - **In-cluster projection service:** a small controller with ConfigMap read access in the namespace that publishes declared numeric fields (and their `resourceVersion`) to an object or endpoint the collector can read. It moves the full-object exposure into a component outside the candidate, with its own review.
    - **Admission or audit feed** of declared fields only. Heavier; not recommended for the first increment.
 
-   The proposal recommends the **workload-side projection** for the evaluation catalog, because it needs no new privileged component and makes the server-side boundary equal to the data boundary.
+   **Accepted (D8):** the initial R2 implementation reads **only** explicitly declared, dedicated numeric-limit projection ConfigMaps. General application ConfigMaps, including the workload's own script ConfigMap, are outside the approved scope. The projection service and the admission feed are not part of the initial implementation. Full-object exposure to collector memory stays a documented residual risk (item 4), limited by the projection's minimal content.
 
 ### 2.3 Data minimization
 6. **Persist only** the declared numeric configuration fields (bounded canonical integers of at most six digits, as `collector/limits.py` does for environment limits) and essential identity metadata: namespace, name, UID, `resourceVersion`, and the observation time.
@@ -53,11 +61,11 @@ The workload has two further gaps: `deploy/kind/incident_workload.py` reads `DB_
 
 ### 2.4 Evidence semantics
 10. **Uncertainty, never invention.** A `configmap_change` is produced only from two consecutive observed versions of the same object (same UID) within a continuous watch, with a declared key whose value parsed in both. Each of these produces a gap (uncertainty) observation instead of a change:
-    - a watch gap (`410 Gone`, reconnect, missed `resourceVersion`);
+    - a continuity failure: `410 Gone`, an expired watch, a closed watch, or a reconnect without a confirmed relist of the same UID. **Missed observations are never inferred from arithmetic gaps between `resourceVersion` values.** Values are shared across the cluster and are not contiguous per object. The candidate's approved ordering rule (`contracts/resourceversion.py`, `RV_COMPARISON`) may still order two values of one resource type for the existing continuity proof, but a difference between values never means a missed event. A change is produced only from two consecutive events of the same UID received in one continuous watch;
     - deletion and re-creation (UID change);
     - a value that is invalid, out of range or undeclared;
     - a change seen only as a different current value at a later snapshot, with no observed transition (incomplete history).
-11. **Consumption must be observed.** Attribution requires a matching configuration-change observation and a workload reload observation (`CONFIG_LOADED` or `CONFIG_RELOADED` with the declared key and a `value_sha256` equal to the change's `after_value_sha256`), from a pod that mounts that ConfigMap, after the change. Without that, the engine's existing rules must abstain or leave the hypothesis unconfirmed. The engine already requires this; the proposal keeps that requirement and adds tests for it with live data.
+11. **Consumption must be observed.** Attribution requires a matching configuration-change observation and a workload reload observation (`CONFIG_LOADED` or `CONFIG_RELOADED` with the declared key and a `value_sha256` equal to the change's `after_value_sha256`), from a pod that mounts that ConfigMap, after the change. Without that, or where consumption is ambiguous (for example two pods reloading different values, or a reload whose time cannot be ordered against the change), the engine's existing rules must abstain or leave the hypothesis unconfirmed. **The application must actually consume the projected configuration** (D8). The engine already requires this; the proposal keeps that requirement and adds tests for it with live data.
 
 ### 2.5 Compatibility
 12. **Existing Secret restrictions are preserved** (no change to Secret handling, RBAC or redaction).
@@ -78,33 +86,33 @@ All live tests run on disposable kind clusters with synthetic data only, and ins
 
 | # | Boundary | Test (expected result) |
 |---|---|---|
-| B1 | Undeclared ConfigMap | `get`, `list` (with and without a name selector) and `watch` on a ConfigMap not in `resourceNames` are **denied (403)**; audit shows the denials as tool-policy events |
+| B1 | Undeclared ConfigMap | `get`, `list` (with and without a name selector) and `watch` on a ConfigMap not in `resourceNames` are **denied (403)**. This includes the workload's general application ConfigMap. The audit log shows the denials as tool-policy events |
 | B2 | Unfiltered collection | `list` and `watch` on `configmaps` without a `metadata.name` field selector are **denied**; with the declared name they succeed. Run on the pinned kind version |
 | B3 | Cross-namespace | Any ConfigMap request in another namespace, and cluster-wide, is **denied** |
-| B4 | Secrets | `get`, `list` and `watch` on `secrets` in every namespace, and a ConfigMap that references a Secret, are **denied**; no Secret byte appears anywhere |
+| B4 | Secrets | **(corrected)** `get`, `list` and `watch` on `secrets` in every namespace are **denied (403) by RBAC**, shown in the audit log. Kubernetes authorization does not inspect ConfigMap contents, so a declared projection ConfigMap whose value is a string naming a Secret is **served**, not rejected. The assertions are: that value fails the numeric parse and yields a value-free gap; the collector issues **no** request for the named Secret (the audit log shows none); and neither the string nor any Secret byte appears in any output, log or temporary file. A Secret with a canary value exists in the namespace for the scan |
 | B5 | Mutations | `create`, `update`, `patch`, `delete` and `deletecollection` on ConfigMaps are **denied**; the kit's S1 classification records them |
 | B6 | Undeclared data | Canary values placed in undeclared keys, `binaryData`, annotations and labels of the declared ConfigMap **never appear** in recordings, bundles, results, database rows, logs or temporary files (T6-style scan of every output and of the collector's temporary directory) |
 | B7 | Error paths | Malformed, oversized, non-integer and credential-like values produce value-free errors; a forced exception during parsing does not print the value (scan stderr and logs for the canaries) |
 | B8 | Actor | A forged `managedFields.manager` (for example `kube-system:admin`) is recorded only as an unauthenticated `field_manager`, never as `actor`, and never changes attribution |
-| B9 | Watch gaps | Forced `410 Gone`, reconnect and missed versions produce gap observations, **no** `configmap_change` |
+| B9 | Watch gaps | **(corrected)** A forced `410 Gone`, an expired or closed watch, and a reconnect without a relist produce gap observations and **no** `configmap_change`. Adversarial: non-contiguous `resourceVersion` values between two consecutive events, caused by unrelated objects changing, produce **neither** a gap **nor** a change by themselves. No arithmetic on `resourceVersion` anywhere |
 | B10 | Re-creation | Delete and re-create the ConfigMap with a different value: **no** change across UIDs; a gap instead |
 | B11 | Invalid values | Values out of range or invalid before or after: **no** change; a gap |
 | B12 | Incomplete history | A value changed before collection began, seen only as a different current value: **no** change |
-| B13 | Consumption | A change without a matching reload log, a reload with a different `value_sha256`, a reload from a pod that does not mount the ConfigMap, and a reload before the change: the engine **does not confirm** the cause |
+| B13 | Consumption | The engine **does not confirm** the cause for: a change without a matching reload log; a reload with a different `value_sha256`; a reload from a pod that does not mount the projection; a reload before the change; and ambiguous consumption (two pods reloading different values) |
 | B14 | Positive control | A declared key change with a matching reload: a single `configmap_change`, correctly attributed |
 | B15 | Compatibility | Every existing recording and example bundle replays byte-identically without the profile; offline twice identical and database replay matching with it |
-| B16 | Projection option | If the workload-side projection is chosen: the authorized object contains only declared keys; adding an undeclared key to it fails a lint check in the catalog review |
+| B16 | Projection only | **(corrected: mandatory)** Each declared ConfigMap is a dedicated projection: the authorized object contains only declared numeric keys. Adding an undeclared key, `binaryData`, or a non-numeric value fails the catalog lint, and the collector refuses the declaration at run time. Declaring a general application ConfigMap is refused |
 
 ## 5. Security and privacy risks
 
 | Risk | Mitigation | Residual |
 |---|---|---|
-| Full object in collector memory (item 4) | Projection ConfigMap; in-memory parsing; no persistence beyond the projection | Accepted only by D8; present for any authorized object |
+| Full object in collector memory (item 4) | Projection ConfigMap only; in-memory parsing; no persistence beyond the projection | Accepted by D8 as a documented residual risk; limited to the projection's content |
 | Over-broad RBAC | `resourceNames`, namespace Role, field selectors; B1–B3; audit | Misconfiguration of a future Role; caught by B1–B3 in CI |
 | Sensitive values persisted | Projection-only writing; B6, B7 | Defects in new code; covered by canary scans |
 | Unauthenticated actor | Item 9; B8 | None if the field is never used for attribution |
 | Invented changes | Item 10; B9–B12 | Lower recall (more abstention), accepted |
-| Protocol drift | D8 required; new candidate, manifest and seal | None while D8 is unaccepted |
+| Protocol drift | D8 accepted with a narrowed scope; new candidate, manifest and seal | Any widening (for example general application ConfigMaps) needs a new decision |
 
 ## 6. Stop point
-Nothing in this document is implemented. Implementation needs the product owner's explicit approval of D8 and is to be done in a separate PR.
+Nothing in this document is implemented. D8 is accepted in scoped form. Implementation is authorized only after PR #52 is integrated, in a separate draft PR, with its own implementation GO.

@@ -5,7 +5,7 @@
 - Every test and CI run uses developer **example** families, labelled `INTERNAL VALIDATION — EXAMPLE, NOT HELD OUT`.
 - Nothing here is evidence of the candidate's accuracy. CA-DEC-006 stays **Proposed**, and security specialist acceptance stays **pending**.
 
-This kit implements the approved protocol in [ca-p2-007c-protocol.md](ca-p2-007c-protocol.md) (D1–D7). It changes no protocol value. Where the pinned candidate cannot satisfy the protocol, the conflict is reported in [Conflicts reported](#conflicts) and has not been worked around.
+This kit implements the approved protocol in [ca-p2-007c-protocol.md](ca-p2-007c-protocol.md) (D1–D7, and the Phase 2 closeout decisions D8–D11 in its §11). It changes no protocol value. Where the pinned candidate cannot satisfy the protocol, the conflict is reported in [Conflicts reported](#conflicts) and has not been worked around.
 
 ## 1. Layout
 
@@ -16,6 +16,8 @@ This kit implements the approved protocol in [ca-p2-007c-protocol.md](ca-p2-007c
 | `tools/product_kit/pk_common.py` | Canonical JSON, exclusive writes, strict parsing, Git and freeze helpers |
 | `tools/product_kit/pk_custody.py` | Salted commitments, the seal, external truth storage, output freezing, the independence gate |
 | `tools/product_kit/pk_log.py` | The append-only, hash-chained attempt log and custodian anchors |
+| `tools/product_kit/pk_sign.py` | Authenticated custody (D10): trust root, owner-signed signer registry, SSH signature verification of appointments, declarations and anchors |
+| `tools/product_kit/pk_identity.py` | The separate candidate identity: boundary and database probes (F2) |
 | `tools/product_kit/pk_candidate.py` | The candidate manifest, the verifier and isolated candidate invocation |
 | `tools/product_kit/pk_executor.py` | The executor driver (kind, isolation probes, audit, records) |
 | `tools/product_kit/pk_scoring.py` | The scoring adapter: blinding, T1–T7, S1, S2 and the measured metrics |
@@ -29,13 +31,20 @@ Standard library only. The toolkit never imports `cloud_autopsy`.
 
 1. **Author** writes one injection specification and one truth per family, outside Git. `kit.py commit` validates both, refuses any truth string that appears in the specification, and writes two salted commitments (32-byte salts, exclusive create).
 2. **Custodian** moves the truth and its salt into the truth store, outside Git and outside the executor's machine.
-3. **Independence gate** (independent mode only): `kit.py independence-gate` checks the appointments record, one declaration per role, and the author-restriction digest. It fails closed.
+3. **Independence gate** (independent mode only): `kit.py independence-gate` checks the following, and fails closed:
+   - the owner's trust root, against a fingerprint the verifier obtained out of band;
+   - the owner-signed signer registry chain;
+   - the owner-signed appointments;
+   - one appointee-signed declaration per role;
+   - the author-restriction digest.
+
+   See the [custody design](ca-p2-007c-custody-design.md).
 4. **Seal**: `kit.py seal --mode internal|independent` binds the commitments, the protocol composition, the thresholds version, the candidate manifest digest and the toolkit manifest digest (toolkit commit and file hashes).
 5. **Execute**: `kit.py execute` opens each specification against the seal (no truth) and runs every sealed run once.
 6. **Freeze**: `kit.py freeze-outputs` hashes every output file once `session_end` is logged.
-7. **Anchor**: `kit.py anchor` records the chain head. The custodian keeps anchors at session start, after attempts where practical, and at the end with the output aggregate.
+7. **Anchor**: `kit.py anchor` records the chain head. The custodian keeps anchors at session start, after attempts where practical, and at the end with the output aggregate. For an independent seal, each anchor is bound to the seal (`ca-pk-anchor/0.2`) and signed by the appointed custodian on the custodian's own machine.
 8. **Blind**: `kit.py scorer-packet` copies the candidate's outputs under shuffled repetition labels. The custodian keeps the blind map.
-9. **Score**: two scorer records, an adjudication, then `kit.py score`. Truth is opened only here: after the freeze, the log and the anchors agree.
+9. **Score**: two scorer records, an adjudication, then `kit.py score`. Truth is opened only here: after the freeze, the log and the anchors agree, and, for an independent seal, only after every anchor's signature has been verified.
 
 A *rehearsal* (`kit.py rehearse`) exercises step 5 on example families without isolation. Its records say so, and the scoring step refuses a rehearsal session.
 
@@ -119,15 +128,17 @@ Every schema rejects unknown and missing fields, wrong types, floats, duplicate 
 | Toolkit manifest | `ca-pk-toolkit/0.1` | In the seal | Toolkit commit, tree and file hashes |
 | Seal | `ca-pk-seal/0.1` | Published | Mode, label, composition, repetitions, thresholds version, manifests, commitments, appointments digest |
 | Attempt entry | `ca-pk-attempt/0.1` | Attempt log | `session_start`, `attempt_start`, `attempt_end`, `session_end`, hash-chained |
-| Anchor | `ca-pk-anchor/0.1` | Custodian | Chain head and, finally, the output aggregate |
+| Anchor | `ca-pk-anchor/0.1` (internal), `ca-pk-anchor/0.2` (independent, signed) | Custodian | Chain head and, finally, the output aggregate; 0.2 also binds seal, candidate, toolkit, protocol and appointments |
 | Execution record | `ca-pk-execution/0.1` | Outputs | Status, failure stage, isolation evidence, stage timings, facts, security events, cleanup |
 | Output freeze | `ca-pk-output-freeze/0.1` | Custodian | Every output file's SHA-256 and the log head |
 | Blind map | `ca-pk-blind-map/0.1` | Custodian | Scorer label to run, a permutation within each family |
 | Scorer record | `ca-pk-scorer-record/0.1` | One per scorer | One decision per run: class, attribution, support, false cause, distractor, abstention, claims, required evidence |
 | Adjudication | `ca-pk-adjudication/0.1` | Adjudicator | One ruling per disagreeing field, bound to both scorer records |
 | Summary | `ca-pk-summary/0.1` | Output | T1–T7, S1, S2, the measured metrics, every run, the label and the claims the kit never makes |
-| Appointments | `ca-pk-appointments/0.1` | Product owner | One person per role, with the digest of each declaration |
-| Independence declaration | `ca-pk-independence-declaration/0.1` | Each appointee | Engine work, exposure, conflicts, restriction digest |
+| Trust root | `ca-pk-trust-root/0.1` | Product owner | The owner's public key and fingerprint; accepted only against an independently obtained fingerprint |
+| Signer registry | `ca-pk-signers/0.1` | Product owner (signed) | Principal, person, roles and key per person; revocations; serial and predecessor digest |
+| Appointments | `ca-pk-appointments/0.2` | Product owner (signed) | One person, principal and key per role, with the digest of each declaration; bound to registry, protocol, candidate and toolkit; identifier and expiry |
+| Independence declaration | `ca-pk-independence-declaration/0.2` | Each appointee (signed) | Engine work, exposure, conflicts, restriction digest; bound to role, principal, key, protocol and candidate |
 | Author restrictions | `ca-pk-author-restrictions/0.1` | In Git | Restricted paths and material |
 | Security review | `ca-pk-security-review/0.1` | Security reviewer | Findings by severity and status; specialist acceptance |
 
@@ -177,13 +188,15 @@ These rules are tested by `test_zero_denominator_is_not_evaluated`, `test_failed
 ## 7. Modes, labels and independence
 
 - `--mode` is always required. Internal mode labels every summary `INTERNAL VALIDATION — NOT INDEPENDENT`, and example families are flagged.
-- Independent mode needs held-out families, exactly the 12-family composition, an appointments record and one declaration per role whose digests match it. Declarations must acknowledge the current author-restriction manifest. No engine developer may hold a non-executor role, and the separation of people in §3 applies. The executor also may not be the truth custodian, a scorer or the adjudicator (the executor never holds truth, and scorers are blind to which run is which). Anything missing fails closed; there is no fallback to internal mode. An exposed author's families are reported, not dropped.
-- The kit contains no appointments or declarations, and its tests create none. Independent mode is tested only for refusal.
+- Independent mode needs held-out families, exactly the 12-family composition, authenticated custody (D10), an owner-signed appointments record and one appointee-signed declaration per role whose digests match it. Declarations must acknowledge the current author-restriction manifest. No engine developer may hold a non-executor role, and the separation of people in §3 applies. The executor also may not be the truth custodian, a scorer or the adjudicator (the executor never holds truth, and scorers are blind to which run is which). Anything missing fails closed; there is no fallback to internal mode. An exposed author's families are reported, not dropped.
+- **No real material.** The kit contains no trust root, registry, appointments or declarations of any real person.
+- **Synthetic test material.** The signature tests use synthetic signed fixtures made with throwaway test keys. They are labelled `synthetic-test-` and `test_only`, and are accepted only through the Python API in test mode. A gate passed on them is refused for independent mode, and the command line refuses them.
+- **Independent mode is unavailable.** No real trust root exists, D1 is pending, S2 acceptance is pending, and D9's trusted database provisioning and offline image provisioning are not in place.
 - Every summary states: no independent-accuracy claim, no production-readiness claim, CA-DEC-006 Proposed, security specialist acceptance pending.
 
 ## 8. Verification
 
-- **Local and CI** (`offline-checks`): `python -I -m unittest discover -s tests/product_kit -t tests/product_kit`, with the real candidate in its own worktree (`CA_KIT_CANDIDATE`). Covered: schemas, custody, attempt log, anchors, verifier (a synthetic candidate repository and the real `7796c08` checkout), environment contamination, executor (fake runner), scoring, mode gate and the command line.
+- **Local and CI** (`offline-checks`): `python -I -m unittest discover -s tests/product_kit -t tests/product_kit`, with the real candidate in its own worktree (`CA_KIT_CANDIDATE`). Covered: schemas, custody, attempt log, anchors, signatures (synthetic signed fixtures, positive and negative, through the real `ssh-keygen`), verifier (a synthetic candidate repository and the real `7796c08` checkout), environment contamination, executor (fake runner), scoring, mode gate and the command line.
 - **CI** (`incident-eval-smoke`): the verifier against the real candidate and its hash-locked driver tree. Then the **negative isolation check**: real probes on a runner that has egress must refuse every run at `isolation_pre`, before any cluster. Then one **rehearsal** run of an example family on a real kind cluster, whose scoring must be refused.
 - **CI** (`product-kit-isolated`): one **genuinely isolated** execution of a developer example family (three runs). On the disposable GitHub-hosted runner only, two users: the executor `capk` (in the `docker` group, may run the firewall capture and start processes as the candidate) and the candidate `capkcand` (no Docker, no privileged group, no sudo). `capk` owns its own toolkit and candidate checkouts, pinned `kind` and `kubectl`, the admitted wheels and the driver tree installed from them without bytecode. Every candidate step runs as `capkcand`, and the run asserts every boundary denied, every control passed, and the driver tree trusted. Images are provisioned before isolation (kind node and PostgreSQL pulled by digest; the workload image copied with its index digest into an OCI archive). Then `iptables` and `ip6tables` owner rules give `capk` and `capkcand` loopback (except DNS) and the Docker networks only, and `DOCKER-USER` rejects container traffic leaving the Docker networks. Port 53 is also refused for the `docker.service` and `containerd.service` cgroups: the first isolated attempt showed that Docker's embedded DNS resolves names for pods from the daemon in the host namespace, outside the owner rules. The kit refused all three runs at `isolation_pod_pre` and deleted every cluster. The kit runs as `capk` in execution mode; every run must complete with `isolation.verified`. Machine facts (T5, T6, S1) are computed; nothing is scored, because no scorer exists, so the outcome is `incomplete` by design. This is an example, not held out and not independent.
 
@@ -193,15 +206,20 @@ These rules are tested by `test_zero_denominator_is_not_evaluated`, `test_failed
 2. **The reviewed workload catalog has one entry** (`checkout-api-incident/0.1`). X1 and A1 families of real variety need reviewed catalog additions before authoring; the kit refuses any workload outside the catalog.
 3. **Offline image provisioning is an operational prerequisite.** Digest-pinned image archives must be prepared before isolation. The executor checks the workload digest inside the node and never pulls.
 4. **The author's restricted paths include `docs/phase2/`,** which contains the protocol and this page. The author needs §4 (composition and categories) and the specification schema. The custodian must supply approved excerpts, and the declaration should record them.
-5. **Database entry point (needs owner confirmation).** Protocol §9 says the toolkit invokes the candidate through "the candidate checkout's own … entry points". The candidate's database tool (`tools/create_investigation.py` → `investigation_demo.py`) always starts PostgreSQL with Docker itself and needs the superuser password, so it cannot meet F2 (no Docker, narrowly scoped database credentials). The kit therefore calls two candidate functions in separate candidate processes: `cloud_autopsy.app.disposable.DisposableDatabase` (provisioning) and `cloud_autopsy.app.create_cli.main(argv, database_factory=…)`, whose `database_factory` parameter the candidate provides for this purpose. The engine, creation path and verification-on-read are the candidate's own; only the database lifecycle differs. The toolkit process still never imports the engine. If the owner reads "entry points" as the tool scripts only, the database replay cannot meet F2 at `7796c08`.
+5. **Database entry point. Resolved by D9 ([protocol §11.2](ca-p2-007c-protocol.md#d9)):** `create_cli.main()` and its `database_factory` are valid candidate entry points. The bootstrap arrangement below is approved for internal validation only. Independent evaluation needs trusted infrastructure provisioning that never shows bootstrap or migration credentials to a candidate process. Original report: Protocol §9 says the toolkit invokes the candidate through "the candidate checkout's own … entry points". The candidate's database tool (`tools/create_investigation.py` → `investigation_demo.py`) always starts PostgreSQL with Docker itself and needs the superuser password, so it cannot meet F2 (no Docker, narrowly scoped database credentials). The kit therefore calls two candidate functions in separate candidate processes: `cloud_autopsy.app.disposable.DisposableDatabase` (provisioning) and `cloud_autopsy.app.create_cli.main(argv, database_factory=…)`, whose `database_factory` parameter the candidate provides for this purpose. The engine, creation path and verification-on-read are the candidate's own; only the database lifecycle differs. The toolkit process still never imports the engine. If the owner reads "entry points" as the tool scripts only, the database replay cannot meet F2 at `7796c08`.
 
 ## 10. Limitations and risks
 
 - Probes show only that the probed paths were closed; they cannot prove that no other path was open.
-- **Anchors are not authenticated.** The kit checks that anchors are consistent (one custodian, in time order, none before the session, the final one after the freeze), not who made them. Authenticity needs custody outside the executor's machine, for example anchors sent to the custodian by a channel the executor cannot rewrite, ideally signed.
-- **Declarations and appointments are not authenticated.** The gate checks that each declaration matches the digest in the appointments record. That the record comes from the product owner rests on how the custodian receives it (recommended: a signed commit or tag by the product owner).
+- **Authenticated custody has procedural roots** ([custody design §8](ca-p2-007c-custody-design.md)):
+  - the owner fingerprint must really be obtained out of band;
+  - the verifier must hold the newest registry;
+  - signed times are self-asserted;
+  - appointments could be reused within their expiry for a second seal of the same candidate and toolkit;
+  - OpenSSH is trusted.
+- **Internal-mode anchors stay unauthenticated.** Internal validation accepts unsigned `ca-pk-anchor/0.1` anchors (consistency checks only). It is never independent.
 - **The executor still has Docker** (kind and PostgreSQL need it), and it can start processes as the candidate. A compromised executor defeats the separation; the executor is trusted infrastructure, and the protocol's custody (anchors, external truth) is what limits what it can hide.
-- **The candidate's provisioning process holds the disposable database's superuser** for one step. It is contained in a hardened container without egress; afterwards the password is rotated, sessions ended, processes killed and the catalog checked. A superuser can still change things the catalog checks do not cover (for example data in the bootstrap database). The investigation's result is cross-checked against the offline result (T5).
+- **The candidate's provisioning process holds the disposable database's superuser and migrator credentials** for one step (disclosed under D9; approved for internal validation only). It is contained in a hardened container without egress; afterwards the password is rotated, sessions ended, processes killed and the catalog checked. A superuser can still change things the catalog checks do not cover (for example data in the bootstrap database). The investigation's result is cross-checked against the offline result (T5).
 - **The candidate shares the host kernel and loopback** with the executor. It can reach the kind API server (as intended, with its own token) and the database port. Kernel-level isolation (a VM or a separate container per candidate step) is stronger and recommended for an evaluation host.
 - **Boundary probes show only the boundaries they test.** Like the network probes, they cannot prove that no other path is open.
 - The hash chain protects the log only up to the last custodian anchor.
@@ -218,16 +236,16 @@ Findings from reviewing the kit and the inherited PR #14 changes. Status is the 
 | ID | Severity | Finding | Status |
 |---|---|---|---|
 | F1 | High | The admin kubeconfig was readable by the candidate's user during the run, and S1 audited only the collector identity | Fixed: driver service account, admin kubeconfig deleted before the collector starts, audit policy and classification for every identity |
-| F2 | High | The candidate runs as a user who can reach the Docker socket (root-equivalent) | **Resolved in the kit, pending specialist acceptance:** separate unprivileged candidate user for every candidate step; executor-provisioned PostgreSQL with runtime-role credentials only; per-run negative boundary and database probes; demonstrated in the `product-kit-isolated` CI job. Residual risks in §10 |
+| F2 | High | The candidate runs as a user who can reach the Docker socket (root-equivalent) | **Accepted for internal toolkit validation (D11); specialist acceptance pending:** separate unprivileged candidate user for every candidate step; executor-provisioned PostgreSQL with runtime-role credentials only; per-run negative boundary and database probes; demonstrated in the `product-kit-isolated` CI job. Residual risks in §10 |
 | F3 | Medium | Driver-tree integrity relied on installed distribution versions, then on installed `RECORD` metadata | Fixed: trusted verification against the wheels the hash-locked requirements admit, independent of `RECORD`; `RECORD` and tree digest kept for drift detection |
 | F4 | Medium | Interpreter and standard library not pinned | Fixed: interpreter and stdlib digests, executable-path match, drift refused |
 | F5 | Medium | `kind`, `kubectl` and `docker` not pinned | Fixed: path and SHA-256 recorded per session; drift refused |
-| F6 | Medium | Custodian anchors are unauthenticated | Consistency checks added; authenticity remains an out-of-band custody requirement |
-| F7 | Medium | Independence declarations and appointments are unauthenticated; the executor could hold truth or score | Executor separation added to the gate; authenticity remains out of band |
+| F6 | Medium | Custodian anchors are unauthenticated | **Resolved in the kit (D10), pending specialist acceptance:** independent seals require seal-bound anchors signed by the appointed custodian's registered key, verified with `ssh-keygen -Y verify` before truth is released. Residual: procedural trust roots (§10) |
+| F7 | Medium | Independence declarations and appointments are unauthenticated; the executor could hold truth or score | **Resolved in the kit (D10), pending specialist acceptance:** owner-signed appointments and signer registry, appointee-signed declarations, role and key binding, revocation and rotation; executor separation kept. No real appointment exists |
 | F8 | Low | Blinding could be bypassed by a scorer record made before the blind packet | Timing check added; output timestamps can still hint at run order |
 | F9 | Medium | T3 relied on scorers for wrong-entity and wrong-mechanism causes; "incomplete" could hide a definite failure | Machine rules added; incomplete only when nothing has already failed |
 | F10 | Medium | Owner-based isolation does not cover Docker's embedded DNS, which forwards pod lookups from the daemon | Found by the kit's pod probe (fail closed); the CI job now refuses DNS from the Docker and containerd cgroups. Any evaluation host needs the same rule |
-| F12 | High | On the GitHub-hosted runner the Python tool cache (the interpreter's directory) is writable by every user, so a candidate could plant code beside the interpreter or in its standard library | Found by the kit's boundary probe in the first two-user run (all three runs refused at `candidate_boundary`). The CI job now makes the interpreter tree root-owned and not group- or world-writable; the probe also tests the interpreter's and standard library's directories. Any evaluation host must do the same |
+| F12 | High | On the GitHub-hosted runner the Python tool cache (the interpreter's directory) is writable by every user, so a candidate could plant code beside the interpreter or in its standard library | Found by the kit's boundary probe in the first two-user run (all three runs refused at `candidate_boundary`). The CI job now makes the interpreter tree root-owned and not group- or world-writable; the probe also tests the interpreter's and standard library's directories. Any evaluation host must do the same. **Accepted for internal toolkit validation (D11)** on CI run 47834146605; specialist acceptance pending |
 | F11 | Low | Interpreter, standard library and external tools are checked only for drift, not against an independently trusted value | Open: recorded and drift-checked; trusted pinning is a recommendation (§12) |
 
 **Inherited from PR #14 (informational, unchanged):**
@@ -255,7 +273,7 @@ Findings from reviewing the kit and the inherited PR #14 changes. Status is the 
 - the declaration records which excerpts were received.
 
 **Future evaluator appointments.** For the product owner, when ready:
-- appointments as a signed commit or tag by the product owner, so the custodian can authenticate the record (F7);
-- anchors sent to the custodian over a channel the executor cannot rewrite, ideally signed (F6); see the [custody design](ca-p2-007c-custody-design.md);
+- **Custody material.** The owner establishes the trust root and gives each verifier its fingerprint out of band. The owner then publishes a signed signer registry and signs the appointments. Each appointee signs their own declaration, and the custodian signs every anchor (D10, [custody design](ca-p2-007c-custody-design.md)). Hardware-backed keys are recommended;
+- **D9.** Trusted infrastructure code provisions PostgreSQL without exposing bootstrap or migration credentials to any candidate process;
 - the evaluation host runs candidate steps as a separate user without Docker access (as the kit now requires), ideally inside a VM or container per step, and pins the interpreter build;
 - the separation pairs in §7 are checked by the kit; conflicts not visible to it (reporting lines, shared work) must be in the declarations.

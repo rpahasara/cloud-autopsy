@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pk_log as L
 import pk_schemas as S
+import pk_sign as G
 from pk_common import (HELD_OUT_LABEL, KIT_VERSION, PROTOCOL, KitError, digest, freeze_dir, hex64, inside,
                        load_json, now_utc, require_outside_git, sha256, strict_json, verify_freeze, write_exclusive)
 
@@ -144,9 +145,15 @@ def freeze_outputs(outputs_dir, seal):
         "aggregate_sha256": record["aggregate_sha256"], "created_utc": now_utc()})
 
 
-def release_truth(seal, outputs_dir, freeze, anchors, store):
-    """Open every sealed family's truth, only if the frozen outputs, the log and the custodian anchors agree."""
+def release_truth(seal, outputs_dir, freeze, anchors, store, anchor_auth=None):
+    """Open every sealed family's truth, only if the frozen outputs, the log and the custodian anchors agree.
+
+    For an independent seal the anchors must also be authenticated (``pk_sign.verify_anchors``): ``anchor_auth``
+    must name exactly these anchors and this seal."""
     S.validate_output_freeze(freeze)
+    if seal["mode"] == "independent":
+        if not anchor_auth or not anchor_auth.get("anchors_authenticated")                 or anchor_auth.get("seal_sha256") != seal["seal_sha256"]                 or anchor_auth.get("anchor_digests") != sorted(digest(a) for a in anchors):
+            raise KitError("independent mode: the custodian anchors are not authenticated for this seal")
     if freeze["seal_sha256"] != seal["seal_sha256"]:
         raise KitError("output freeze is for a different seal")
     problems = verify_freeze(freeze, outputs_dir)
@@ -174,43 +181,51 @@ def release_truth(seal, outputs_dir, freeze, anchors, store):
 NOT_ENGINE = ("scenario_author", "truth_custodian", "scorer_1", "scorer_2", "adjudicator")
 
 
-def independence_gate(appointments_path, declaration_paths, restrictions):
-    """Fail closed unless every appointment, declaration and custody prerequisite is present and consistent.
+def independence_gate(appointments_path, declaration_paths, restrictions, ctx=None):
+    """Fail closed unless every appointment, declaration and custody prerequisite is present, authentic and
+    consistent.
 
-    Never fabricates, defaults or relaxes anything. Returns the appointments digest and any author exposure
-    (an exposed author's families are reported "not independent", never dropped).
-
-    The gate checks consistency, not authenticity: a declaration is a document whose digest the product owner's
-    appointments record names. Authenticity rests on how the custodian receives the appointments record (for
-    example a signed commit or tag by the product owner); the kit cannot verify a signature with the standard
-    library and does not pretend to.
+    ``ctx`` is a verified custody context (``pk_sign.custody``): the owner's trust root, matched against a
+    fingerprint the verifier obtained out of band, and the owner-signed signer registry chain. The appointments
+    must carry the owner's signature and each declaration its appointee's signature, all bound to this protocol,
+    candidate and toolkit. Never fabricates, defaults or relaxes anything. Returns the appointments digest, any
+    author exposure (an exposed author's families are reported "not independent", never dropped) and the custody
+    summary later steps need to authenticate the custodian's anchors.
     """
     problems = []
     if appointments_path is None:
         raise KitError("independent mode refused: no appointments record (D1: appointments pending)")
+    if ctx is None:
+        raise KitError("independent mode refused: no authenticated custody (trust root, independently obtained "
+                       "owner fingerprint and owner-signed signer registry)")
     require_outside_git(appointments_path, "the appointments record")
-    appointments_bytes = Path(appointments_path).read_bytes()
-    appointments = S.validate_appointments(strict_json(appointments_bytes, "appointments"))
+    appointments_bytes, appointments_sig = G.read_signed(appointments_path, "the appointments record")
+    appointments, appointments_signed = G.verify_appointments(ctx, appointments_bytes, appointments_sig)
     S.validate_restrictions(restrictions)
     restrictions_sha = digest(restrictions)
-    declarations = {}
+    declarations, signatures = {}, [appointments_signed]
     for role in S.ROLES:
         path = (declaration_paths or {}).get(role)
         if path is None:
             problems.append(f"{role}: no independence declaration supplied")
             continue
         require_outside_git(path, f"the {role} declaration")
-        data = Path(path).read_bytes()
+        data, sig = G.read_signed(path, f"the {role} declaration")
         if sha256(data) != appointments["roles"][role]["declaration_sha256"]:
             problems.append(f"{role}: declaration does not match the appointments record")
             continue
-        d = S.validate_declaration(strict_json(data, f"{role} declaration"))
-        if d["role"] != role or d["person_ref"] != appointments["roles"][role]["person_ref"]:
-            problems.append(f"{role}: declaration names a different role or person")
+        try:
+            d, signed = G.verify_declaration(ctx, appointments, role, data, sig)
+        except KitError as exc:
+            problems.append(f"{role}: {exc}")
+            continue
+        signatures.append(signed)
         if d["author_restrictions_sha256"] != restrictions_sha:
             problems.append(f"{role}: declaration does not acknowledge the current author-restriction manifest")
         if d["declared_utc"] < appointments["roles"][role]["appointed_utc"]:
             problems.append(f"{role}: declared before being appointed")
+        if d["declared_utc"] > appointments["recorded_utc"]:
+            problems.append(f"{role}: declared after the appointments record that names the declaration")
         declarations[role] = d
     for role in NOT_ENGINE:
         d = declarations.get(role)
@@ -229,8 +244,11 @@ def independence_gate(appointments_path, declaration_paths, restrictions):
         raise KitError("independent mode refused: " + "; ".join(problems))
     author = declarations["scenario_author"]
     exposure = sorted(k for k, v in author["exposure"].items() if v)
-    return {"appointments_sha256": sha256(appointments_bytes), "author_exposure": exposure,
-            "persons": person, "label": HELD_OUT_LABEL}
+    test = ctx["trust_root"]["test_only"]
+    return {"appointments_sha256": sha256(appointments_bytes), "appointment_id": appointments["appointment_id"],
+            "author_exposure": exposure, "persons": person, "test_only": test,
+            "label": G.TEST_LABEL if test else HELD_OUT_LABEL, "custody": G.summary(ctx, appointments),
+            "signatures": signatures}
 
 
 def require_mode(mode, gate):
@@ -239,6 +257,9 @@ def require_mode(mode, gate):
         raise KitError("mode must be given explicitly: internal or independent")
     if mode == "independent" and not gate:
         raise KitError("independent mode refused: the independence gate has not passed")
+    if mode == "independent" and gate.get("test_only") is not False:
+        raise KitError("independent mode refused: the gate passed on synthetic test material, which never "
+                       "authorizes an evaluation")
     return mode
 
 

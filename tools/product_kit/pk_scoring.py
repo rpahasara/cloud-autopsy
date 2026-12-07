@@ -537,7 +537,8 @@ def score(seal, outputs_dir, freeze, anchors, store, spec_paths, scorer_paths, a
             raise KitError("blind map is for a different seal or different outputs")
     elif seal["mode"] == "independent":
         raise KitError("independent mode: scorers must be blind to repetitions; a blind map is required")
-    truths, report, anchor_report = K.release_truth(seal, outputs_dir, freeze, anchors, store)
+    truths, report, anchor_report = K.release_truth(seal, outputs_dir, freeze, anchors, store,
+                                                    anchor_auth=(gate or {}).get("anchor_auth"))
     if report["start"]["rehearsal"]:
         raise KitError("a rehearsal session is never scored")
     if report["start"]["mode"] != seal["mode"] or report["start"]["evaluation_label"] != seal["evaluation_label"]:
