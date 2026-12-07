@@ -3,6 +3,11 @@
 **Status:** an approved protocol, documentation only, recorded 2026-12-07.
 - **Not started:** no kit has been built, no scenario authored or sealed, and no evaluation run.
 - **Approved:** the product owner approved decisions D1–D6 below for planning and documentation, and the same day approved refinement D7: threshold T7, stronger T1 and T3, the security release blockers, and the execution architecture.
+- **Phase 2 closeout:** the product owner approved the scoped decisions D8–D11 (§11). They cover:
+  - D8: the narrowed R2 ConfigMap boundary;
+  - D9: the database entry point;
+  - D10: authenticated custody;
+  - D11: internal acceptance of the F2 and F12 remediation.
 - **Not yet independent:** the independent roles are **not appointed** (D1). Until they are, nothing produced under this protocol may be called an independent evaluation.
 
 **Builds on:**
@@ -42,6 +47,11 @@ Where this document is more specific, it governs CA-P2-007c only. The documents 
 | D5 | Candidate commit **`7796c08af69be00c264e5a6f945af53eca03d76b`** (§7) | The engine is frozen for this evaluation. Any engine change means a new candidate and a fresh evaluation |
 | D6 | The kit `0.4-product` architecture is approved **for planning only** (§9) | Building it needs a separate GO |
 | D7 | Refinement (2026-12-07): add **T7**, a minimum causal-attribution threshold; strengthen **T1** and **T3**; add two **security release blockers**; clarify the execution architecture (§5, §6, §9) | T7 is a pre-registered, scoped product-owner threshold for CA-P2-007c, not a population-level accuracy claim. T2, T4, T5 and T6 are unchanged. CA-DEC-006 stays **Proposed**, and security specialist acceptance remains pending |
+| D8 | Phase 2 closeout (2026-12-07): **scoped ConfigMap-change acquisition for R2**, accepted with a narrower boundary than drafted: only explicitly declared, dedicated numeric-limit **projection** ConfigMaps (§11.1) | Implementation only in a separate draft PR, after PR #52 is integrated and with its own implementation GO; it produces a new candidate. `7796c08` stays frozen. T1–T7 and S1–S2 are unchanged |
+| D9 | Phase 2 closeout (2026-12-07): **database entry point**. The candidate's `create_cli.main()` with its supported `database_factory` interface is a valid candidate entry point (§11.2) | The current disposable bootstrap arrangement is approved **for internal validation only**. Independent evaluation needs trusted infrastructure provisioning that never exposes bootstrap or migration credentials to candidate processes |
+| D10 | Phase 2 closeout (2026-12-07): **authenticated custody** with SSH signatures, approved for implementation in PR #52 (§11.3) | Addresses findings F6 and F7. Independent mode stays unavailable until authentic appointments, signatures and every other prerequisite exist |
+| D11 | Phase 2 closeout (2026-12-07): the F2 and F12 remediation evidence is **accepted for internal toolkit validation** (§11.4) | Not an independent security certification and not production readiness. Security specialist acceptance remains pending; F11 stays open |
+| D12 | Phase 2 final integration (2026-12-07): **independent-mode lock**. Independent sealing, execution, truth release and scoring are refused in code while D9 trusted database provisioning or S2 specialist acceptance is unresolved (§11.5) | Valid appointments and signatures alone never unlock it. No configuration or environment override. Internal validation, signature verification and synthetic custody tests stay available |
 
 ## <a id="independence"></a>3. Independence requirements (unresolved)
 
@@ -141,7 +151,7 @@ All seven must be met.
   - Immediately before and after each run, the driver probes, from both the host and a pod in the cluster, an external IP address, an external DNS name and the container registry. Every probe must fail.
   - The probe results and a capture of the active firewall rules go into the attempt log.
   - If a probe succeeds or is missing, the run is classed `execution_failed` and reported. Its output is not scored as a valid run.
-- **Credentials.** There are no cloud credentials, no production clusters, no reads of Secrets or ConfigMaps, and no GitHub Actions for sealed families. This repository is public, so Actions logs would disclose the specifications.
+- **Credentials.** There are no cloud credentials, no production clusters, no reads of Secrets or ConfigMaps, and no GitHub Actions for sealed families. This repository is public, so Actions logs would disclose the specifications. (D8 amends "no reads of ConfigMaps" only for a requalified candidate, and only to the boundary in §11.1. Secret access stays prohibited.)
 
 **External truth storage:**
 - Truth and salts are held only by the custodian, outside the repository and outside the executor's machine.
@@ -232,3 +242,72 @@ The architecture approved for planning in D6 has eight parts:
 - **Recording 0.7 has no Events,** which limits what families can be assessable.
 - **A public repository** makes custody depend on the operating discipline of §6. Disclosed material retires families.
 - **A frozen candidate.** A defect found during execution cannot be fixed within this evaluation. It is reported, and a new candidate needs a fresh evaluation.
+
+## <a id="closeout"></a>11. Phase 2 closeout decisions (product owner, 2026-12-07)
+
+Decisions D8–D11 were approved by the product owner on submission of the Phase 2 closeout instruction for draft PR #52. They are scoped to CA-P2-007c. CA-DEC-006 stays **Proposed**, and security specialist acceptance remains pending. None of them appoints anyone, authors or seals a family, runs an evaluation, or claims independent accuracy or production readiness.
+
+### <a id="d8"></a>11.1 D8: scoped ConfigMap-change acquisition for R2
+
+D8.1–D8.7 of the [D8 record](ca-p2-007c-d8-draft.md) are accepted, **narrowed** by these mandatory refinements:
+- **Projection ConfigMaps only.** The first R2 implementation may read only explicitly declared, **dedicated numeric-limit projection** ConfigMaps. General application ConfigMaps stay outside the approved collection scope.
+- **Mandatory access controls:** namespace-scoped RBAC, explicit `resourceNames`, and a matching `metadata.name` field selector on every list and watch.
+- **Secrets.** Secret access stays prohibited. RBAC must deny Secret retrieval. Kubernetes authorization does not inspect ConfigMap contents, so a ConfigMap value that names a Secret is not rejected by authorization. The tests assert the RBAC denial, and that the collector never follows such a reference and never persists the value.
+- **Actual consumption.** The application must actually consume the projected configuration. An attribution needs a matching change and an observed reload; ambiguous consumption is uncertainty.
+- **Residual risk.** An authorized read exposes the full object to collector memory. This is a documented residual risk, which the projection's minimal content reduces.
+- **Minimization.** Undeclared fields are discarded before anything is persisted.
+- **Continuity.** Missed observations are never inferred from arithmetic gaps between `resourceVersion` values. The existing approved ordering comparison may order values; a difference never means a missed event. Continuity failures (watch expiry, `410 Gone`, reconnects without a confirmed relist), object re-creation and ambiguous consumption are uncertainty, never a change.
+- **Tests.** The approved negative and adversarial tests B1–B16 are preserved, with their assertions corrected as above (R2 proposal, revision 3).
+
+Candidate `7796c08` stays immutable, and its evidence and manifest are preserved. T1–T7 and S1–S2 are unchanged. R2 implementation is authorized under this scope only **after PR #52 is integrated**, in a separate draft PR with its own implementation GO. The [changed-component plan](ca-p2-007c-r2-implementation-plan.md) lists its exact scope.
+
+### <a id="d9"></a>11.2 D9: database entry point (resolves kit conflict 5)
+
+- **Valid entry points.** `cloud_autopsy.app.create_cli.main()` and its supported `database_factory` interface are valid candidate entry points under §9.
+- **Internal validation only.** The existing disposable bootstrap arrangement is approved for internal validation only. In it, the candidate's own `DisposableDatabase` provisions the database **as a candidate process holding the disposable container's superuser and migrator credentials**. Afterwards the executor rotates the bootstrap password, disables the migrator and the unused login roles, ends their sessions and checks the catalog. **This provisioning-stage superuser exposure is disclosed, not hidden** (kit page, limitations).
+- **Independent evaluation.** Trusted infrastructure code must provision PostgreSQL. No bootstrap or migration credential may ever be visible to a candidate process. The database role boundaries, candidate process isolation and verification-on-read stay as they are.
+
+### <a id="d10"></a>11.3 D10: authenticated custody
+
+The [custody design](ca-p2-007c-custody-design.md) is approved and implemented in the kit (`pk_sign.py`), with these mandatory properties:
+- a product-owner key whose fingerprint the verifier obtains outside executor control;
+- an owner-signed allowed-signers registry;
+- explicit signer identity and role binding;
+- separate signature namespaces;
+- binding to the session, seal, candidate, toolkit and protocol;
+- replay protection;
+- key revocation and rotation;
+- fail-closed verification;
+- no shared signing keys;
+- no fabricated appointments or declarations.
+
+The tests use only test keys and synthetic signed fixtures, which the kit refuses for any real use. Independent mode stays unavailable until authentic appointments, signatures and every other prerequisite (D1, S2 acceptance, trusted database provisioning under D9, offline image provisioning) exist.
+
+### <a id="d11"></a>11.4 D11: internal acceptance of the F2 and F12 remediation
+
+The separate candidate identity (F2) and the protected interpreter tree (F12) are accepted for **internal toolkit validation**, on the evidence of the isolated three-run developer example: CI run 47834146605 at `4a06024`. Every boundary was denied in every run: 31 candidate checks and 9 database checks per run. This is not an independent security certification and not production readiness. Security specialist acceptance remains pending. F11 (interpreter provenance) stays an open limitation.
+
+### <a id="d12"></a>11.5 D12: independent-mode lock
+
+D10 makes custody verifiable, but valid appointments and signatures alone must not unlock independent execution while other prerequisites are open. The kit therefore holds a **fail-closed lock** in code (`pk_custody.UNRESOLVED_INDEPENDENT_PREREQUISITES` and `independent_mode_lock()`).
+
+- **Unresolved prerequisites:**
+  - **D9:** trusted infrastructure provisioning of PostgreSQL that never exposes bootstrap or migration credentials to a candidate process;
+  - **S2:** security specialist acceptance of the isolation and custody controls.
+- **What it refuses**, each checked separately, so that no single path bypasses it:
+  - independent sealing (`make_seal`);
+  - the independent mode gate (`require_mode`), used by seal, execute, rehearse and score;
+  - independent execution (`Executor`);
+  - independent truth release (`release_truth`), even with authenticated anchors;
+  - independent scoring (through `require_mode`).
+- **What stays available:**
+  - internal validation;
+  - `verify-signature` and `independence-gate`, which only verify and report the lock status;
+  - the synthetic custody tests.
+- **No override.** There is no configuration file, command-line option or environment variable that reads or changes the lock. Regression tests check this (`tests/product_kit/test_independent_lock.py`). Tests that exercise the checks behind the lock lift it in-process with `unittest.mock`, inside the test only.
+- **Removal.** Each entry is removed only by a reviewed pull request that cites:
+  - for D9, the trusted provisioning implementation and its CI evidence;
+  - for S2, the specialist's recorded acceptance;
+  - in both cases, the product owner's recorded decision in this section.
+
+  Removing every entry does not by itself authorize an independent evaluation: appointments (D1), authentic custody material (D10), held-out families and a separate GO are still required.

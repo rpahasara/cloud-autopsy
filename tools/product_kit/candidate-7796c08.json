@@ -1,0 +1,58 @@
+{
+ "candidate_commit": "7796c08af69be00c264e5a6f945af53eca03d76b",
+ "candidate_tree": "51ad2958a196ffa79361f0127a1308c9c6e51aa3",
+ "collector_args": [
+  "--ordering-rules",
+  "0.3",
+  "--pod-logs",
+  "--no-events",
+  "--declare-limit",
+  "checkout-api:DB_POOL_MAX:pool.maxConnections"
+ ],
+ "files": {
+  "db/test/compose.yaml": "d408aa46b7e3fbb5906b642fca490ffaf881446a368a114f986ba0c7697bcfa6",
+  "deploy/kind/cluster.yaml": "ceafa9d2b5a1559398d75ec3c33af400d94a4d32bd1c6bd0462da39aacf35e87",
+  "deploy/kind/incident.yaml": "441b255de4c1b0633dc17b1f385bebb1fc6cbcf267073235bfc3a15ea959cc51",
+  "deploy/kind/incident_workload.py": "1f621a270c13fac831a9cb604805c6b58fda0280c1d9a13d954a2bcdc7797bdc",
+  "deploy/kind/rbac-incident-nolog.yaml": "b57274cb3061d3fdf99e133f842d5320bac7958467e033e6d6b9945f1fd7c1a9",
+  "deploy/kind/rbac-incident.yaml": "2e4814d4b2d9797ec326867a3a7780cfdccaf769a9ae4c6fc21fe45d5b81a02e",
+  "requirements-db.txt": "08ef98dff07a88a26ec69d598b838fbec3b7f8a67984e0a927dcc419df7ab59c",
+  "tools/collect_k8s.py": "0b287766965b0a46af61aee61075a4c16ca2e939340adbb2498887b1cb267c16",
+  "tools/create_investigation.py": "277f40d4bc01d6bf1cb81f8cfbf20054be98c876437388a0cce3360e421ede58",
+  "tools/investigation_demo.py": "4a0cb739b02eb7ba78eccb8a79dc3bb92014123d92813950018d0ff0903a7c68"
+ },
+ "images": {
+  "kind_node": "kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5",
+  "postgres": "postgres:18.6-trixie@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42",
+  "workload": "docker.io/library/python:3.13.9-slim-trixie@sha256:326df678c20c78d465db501563f3492d17c42a4afe33a1f2bf5406a1d56b0e86"
+ },
+ "manifest_version": "ca-pk-candidate/0.1",
+ "mechanisms": [
+  "config_limit_reduction",
+  "rollout_limit_reduction"
+ ],
+ "migrations": {
+  "0001_core.sql": "00561d887386c907899f941caef564b3c67d310e50f09fc5ba6ab6283829aeaf",
+  "0002_ingest_requires_collecting.sql": "e60c164187e1f6133f8d3b8d85ee0a58af3cb102d4c6e07f44e63b570533f82b",
+  "0003_engine_read_views.sql": "30313c30dfa6f1e96974c5607bbf715c9277abe2c02b77cde582122b7ab255c0",
+  "0004_investigation_results.sql": "ec67de3a864ae856c676ff4c3c394ed29141ef720901f5b0921c490449a85296",
+  "0005_run_status_view.sql": "2ad2b919d42c4c1d08c69914cabad01ca9ca7b7035193266b0e67dcc61f25df6",
+  "0006_kind_registry_versions.sql": "4b3032557699df73675bd6a535a2adfbac25e1c41623e688666baec1bcd5767d",
+  "0007_evidence_binding_records.sql": "a27b2015be84dc9c38454e5e5a025f9b939476d0b6ae274c4860dfe47e34a825",
+  "0008_watch_contract_versions.sql": "183debd391cb0f1a180ab81415b911bdbcd5513e9161cd1926878d8049bfb2de",
+  "0009_pod_log_kinds.sql": "9965bab58a74b30943513449e68c4859b415fec734ab04e2b893995cf60f55ca"
+ },
+ "python": "3.13",
+ "versions": {
+  "acquisition_batch": "ca-acquisition-batch/0.3-provisional",
+  "catalog": "ca-mechanism-catalog/0.1-provisional",
+  "clock_declaration": "ca-clock-declaration/0.1-provisional",
+  "contract_profile": 4,
+  "engine": "ca-engine/0.1-provisional",
+  "observation_kinds": "ca-observation-kinds/0.4-provisional",
+  "recording": "ca-k8s-recording/0.7-provisional",
+  "result": "ca-investigation-result/0.2-provisional",
+  "rule_profile": 3,
+  "timeline_rules": "ca-timeline-rules/0.3-provisional"
+ }
+}

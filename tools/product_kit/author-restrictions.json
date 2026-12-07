@@ -1,0 +1,26 @@
+{
+ "extends": "docs/evaluation/heldout/README.md (PR #14 kit, head 890a03d): the scenario author's must-not-read list",
+ "protocol": "docs/phase2/ca-p2-007/ca-p2-007c-protocol.md section 3 and section 9 item 6",
+ "record_version": "ca-pk-author-restrictions/0.1",
+ "restricted_material": [
+  "the review discussion on PR #13",
+  "every CA-P2-007 scenario, record and result (CA-P2-007a, CA-P2-007b and their evidence)",
+  "the engine's rules and mechanism catalog internals, beyond the public result format",
+  "the Phase 2 records"
+ ],
+ "restricted_paths": [
+  "prototype/ca_spike/",
+  "prototype/ca_eval/",
+  "prototype/fixture_tools/",
+  "prototype/tests/",
+  "prototype/fixtures/*/README.md",
+  "docs/spikes/",
+  "docs/scenarios/CA-SCENARIO-001.md",
+  "src/cloud_autopsy/",
+  "tools/eval/",
+  "tests/engine/",
+  "tests/collector/",
+  "deploy/kind/",
+  "docs/phase2/"
+ ]
+}

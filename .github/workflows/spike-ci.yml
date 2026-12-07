@@ -29,6 +29,17 @@ jobs:
         with:
           python-version: "3.13"
 
+      # First, while the toolkit checkout is still clean: the kit's verifier refuses a dirty toolkit tree.
+      - name: Product kit tests (CA-P2-007c; fake runner, synthetic candidate, real candidate in its own checkout)
+        env:
+          CA_KIT_REQUIRE_CANDIDATE: "1"
+          CA_KIT_REQUIRE_CLEAN: "1"
+        run: |
+          set -eu
+          git fetch --no-tags --depth=1 origin 7796c08af69be00c264e5a6f945af53eca03d76b
+          git worktree add --detach "$RUNNER_TEMP/ca-candidate" 7796c08af69be00c264e5a6f945af53eca03d76b
+          CA_KIT_CANDIDATE="$RUNNER_TEMP/ca-candidate" python -I -m unittest discover -s tests/product_kit -t tests/product_kit -v
+
       - name: Unit tests
         run: python -I -m unittest discover -s prototype/tests -t prototype -v
 
@@ -99,6 +110,9 @@ jobs:
           CA_BROWSER_REQUIRE: "1"
           CA_BROWSER_NO_SANDBOX: "1"
         run: python -I -m unittest discover -s tests/browser -t tests/browser -v
+
+      - name: Held-out evaluation kit self-tests
+        run: python -I -m unittest discover -s tools/heldout -p "test_*.py" -v
 
       - name: Demo self-checks
         run: python -I prototype/cli.py demo
@@ -723,7 +737,7 @@ jobs:
   # happens only on eval/ca-p2-007a-run-* branches (.github/workflows/incident-eval.yml). Not a required check.
   incident-eval-smoke:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     env:
       KIND_VERSION: v0.33.0
@@ -744,7 +758,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           if [ "$EVENT" = "workflow_dispatch" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          if git diff --name-only "$BASE" HEAD | grep -Eq '^(tools/eval/|tests/eval/|deploy/kind/|\.github/workflows/)'; then
+          if git diff --name-only "$BASE" HEAD | grep -Eq '^(tools/eval/|tests/eval/|tools/product_kit/|tests/product_kit/|deploy/kind/|\.github/workflows/)'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -769,6 +783,26 @@ jobs:
           echo "KIND=$bin/kind" >> "$GITHUB_ENV"
           echo "KUBECTL=$bin/kubectl" >> "$GITHUB_ENV"
 
+      # Product kit (CA-P2-007c) steps run before anything writes into the work tree: the verifier refuses a
+      # dirty toolkit checkout. The candidate is its own checkout of 7796c08; the driver tree is outside both.
+      - name: "Product kit: candidate checkout, hash-locked driver tree, candidate verifier"
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          set -eu
+          git worktree add --detach "$RUNNER_TEMP/ca-candidate" 7796c08af69be00c264e5a6f945af53eca03d76b
+          python -m pip install --disable-pip-version-check --require-hashes --no-deps --only-binary=:all:             --target "$RUNNER_TEMP/ca-db-site" -r "$RUNNER_TEMP/ca-candidate/requirements-db.txt"
+          python -I tools/product_kit/kit.py verify-candidate --candidate "$RUNNER_TEMP/ca-candidate"             --db-site "$RUNNER_TEMP/ca-db-site"
+
+      - name: "Product kit: real egress probes must refuse every run (this runner has egress)"
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          python -I tests/product_kit/ci_kind_smoke.py negative --candidate "$RUNNER_TEMP/ca-candidate"             --work "$RUNNER_TEMP/pk-negative" --kind "$KIND" --kubectl "$KUBECTL" --candidate-user nobody
+
+      - name: "Product kit: rehearsal of one EXAMPLE run on kind (not isolated, never scored)"
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          python -I tests/product_kit/ci_kind_smoke.py rehearse --candidate "$RUNNER_TEMP/ca-candidate"             --work "$RUNNER_TEMP/pk-rehearsal" --kind "$KIND" --kubectl "$KUBECTL" --db-site "$RUNNER_TEMP/ca-db-site"
+
       - name: Install the hash-locked database driver tree
         if: steps.paths.outputs.run == 'true'
         run: |
@@ -788,3 +822,155 @@ jobs:
         if: always() && steps.paths.outputs.run == 'true'
         run: |
           for c in $("${KIND:-kind}" get clusters 2>/dev/null); do "${KIND:-kind}" delete cluster --name "$c" || true; done
+
+  # CA-P2-007c: one genuinely isolated developer EXAMPLE execution (three runs, never scored: no scorers exist).
+  # Every network change below is made on THIS disposable GitHub-hosted runner only, which is destroyed after the
+  # job, and only for the dedicated OS user "capk" (plus forwarded container traffic). No other host is touched.
+  product-kit-isolated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    env:
+      KIND_VERSION: v0.33.0
+      KIND_SHA256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
+      KUBECTL_VERSION: v1.37.0
+      KUBECTL_SHA256: 6129359f4e1f3848a5572ccb0b26cf28b8ca08cef38c95a765b2f64a2c961a2f
+      CANDIDATE: 7796c08af69be00c264e5a6f945af53eca03d76b
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Run only when the product kit changed (or on manual dispatch)
+        id: paths
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if git diff --name-only "$BASE" HEAD | grep -Eq '^(tools/product_kit/|tests/product_kit/|\.github/workflows/)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        if: steps.paths.outputs.run == 'true'
+        with:
+          python-version: "3.13"
+
+      # Two identities (F2): capk is the executor (infrastructure driver: Docker for kind and PostgreSQL, the
+      # firewall capture); capkcand runs every candidate step and has no Docker, no privileged group and no sudo.
+      # Only capk may start processes as capkcand.
+      - name: "Executor capk and candidate capkcand: checkouts, pinned tools, wheels and the trusted driver tree"
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          set -eu
+          sudo useradd --create-home --shell /bin/bash capkcand
+          sudo useradd --create-home --shell /bin/bash capk
+          sudo usermod -aG docker,capkcand capk
+          printf '%s\n' 'capk ALL=(root) NOPASSWD: /usr/sbin/iptables-save, /usr/sbin/ip6tables-save' \
+            'capk ALL=(capkcand) NOPASSWD: ALL' | sudo tee /etc/sudoers.d/capk
+          sudo chmod 0440 /etc/sudoers.d/capk
+          sudo visudo -cf /etc/sudoers.d/capk
+          sudo chmod 0700 /home/capk         # the executor's home: never readable by the candidate
+          id capk; id capkcand
+          stage="$RUNNER_TEMP/capk"
+          mkdir -p "$stage/bin" "$stage/images"
+          git clone --quiet --no-hardlinks "$GITHUB_WORKSPACE" "$stage/toolkit"
+          git -C "$stage/toolkit" checkout --quiet --detach "$(git rev-parse HEAD)"
+          git clone --quiet --no-hardlinks --no-checkout "$GITHUB_WORKSPACE" "$stage/candidate"
+          git -C "$stage/candidate" checkout --quiet --detach "$CANDIDATE"
+          curl -fsSLo "$stage/bin/kind" "https://github.com/kubernetes-sigs/kind/releases/download/${KIND_VERSION}/kind-linux-amd64"
+          echo "${KIND_SHA256}  $stage/bin/kind" | sha256sum -c -
+          curl -fsSLo "$stage/bin/kubectl" "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+          echo "${KUBECTL_SHA256}  $stage/bin/kubectl" | sha256sum -c -
+          chmod 0755 "$stage/bin/kind" "$stage/bin/kubectl"
+          # Wheels admitted by the candidate's hash-locked requirements; the tree is installed from them alone,
+          # without bytecode, and the kit later compares every installed file with its wheel (trusted check).
+          python -m pip download --disable-pip-version-check --require-hashes --no-deps --only-binary=:all: \
+            -d "$stage/wheels" -r "$stage/candidate/requirements-db.txt"
+          python -m pip install --disable-pip-version-check --no-index --find-links "$stage/wheels" --require-hashes \
+            --no-deps --only-binary=:all: --no-compile --target "$stage/db-site" -r "$stage/candidate/requirements-db.txt"
+          python -I tests/product_kit/ci_kind_smoke.py provision --candidate "$stage/candidate" --work "$stage/unused" \
+            --image-archive "$stage/images/workload.oci.tar"
+          sudo mv "$stage" /srv/capk
+          sudo chown -R capk:capk /srv/capk
+          sudo chmod 0755 /srv/capk          # capkcand reads the candidate and driver tree; writes nothing here
+          sudo install -d -o capk -g capkcand -m 2750 /srv/capk-cand
+          echo "PY=$(python -c 'import sys; print(sys.executable)')" >> "$GITHUB_ENV"
+          # The runner's tool cache is writable by every user; the first two-user run's boundary probe found the
+          # candidate could create files beside the interpreter (F12). Make the interpreter tree root-owned.
+          py_root=$(python -c 'import sys; print(sys.base_prefix)')
+          sudo chown -R root:root "$py_root"
+          sudo chmod -R go-w "$py_root"
+          stat -c '%A %U %n' "$py_root" "$py_root/bin" "$(python -c 'import sysconfig; print(sysconfig.get_paths()["stdlib"])')"
+
+      - name: "Isolate user capk on this disposable runner (owner match, plus container forwarding)"
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          set -eu
+          grep -E '^hosts:' /etc/nsswitch.conf
+          for t in iptables ip6tables; do
+            sudo $t -N CAPK-OUT
+            sudo $t -A CAPK-OUT -o lo -p udp --dport 53 -j REJECT
+            sudo $t -A CAPK-OUT -o lo -p tcp --dport 53 -j REJECT
+            sudo $t -A CAPK-OUT -o lo -j ACCEPT
+          done
+          sudo iptables -A CAPK-OUT -d 172.16.0.0/12 -j ACCEPT
+          sudo ip6tables -A CAPK-OUT -d fc00::/7 -j ACCEPT
+          for t in iptables ip6tables; do
+            sudo $t -A CAPK-OUT -j REJECT
+            sudo $t -I OUTPUT 1 -m owner --uid-owner capk -j CAPK-OUT
+            sudo $t -I OUTPUT 1 -m owner --uid-owner capkcand -j CAPK-OUT
+          done
+          sudo iptables -I DOCKER-USER 1 -s 172.16.0.0/12 ! -d 172.16.0.0/12 -j REJECT
+          sudo ip6tables -I DOCKER-USER 1 -s fc00::/7 ! -d fc00::/7 -j REJECT || echo "no IPv6 DOCKER-USER chain"
+          # Docker's embedded DNS (user-defined networks, such as kind's) forwards lookups from the daemon in the
+          # host namespace, outside the owner rules: a first isolated attempt showed a pod resolving names that
+          # way, and the kit refused the run. Refuse DNS from the Docker daemon and containerd as well.
+          for t in iptables ip6tables; do
+            for unit in docker.service containerd.service; do
+              for proto in udp tcp; do
+                sudo $t -I OUTPUT 1 -m cgroup --path "system.slice/$unit" -p $proto --dport 53 -j REJECT
+              done
+            done
+          done
+          sudo iptables -S CAPK-OUT; sudo iptables -S DOCKER-USER; sudo iptables -S OUTPUT
+          docker network create capk-dns-check >/dev/null
+          node_image=$(python -I -c "import json; print(json.load(open('tools/product_kit/candidate-7796c08.json'))['images']['kind_node'])")
+          if docker run --rm --network capk-dns-check --entrypoint getent "$node_image" hosts example.com; then
+            echo "a container on a user-defined Docker network still resolves names"; exit 1; fi
+          docker network rm capk-dns-check >/dev/null
+          echo "user-defined Docker network: no name resolution"
+          # Show the isolation from capk's side before the kit checks it itself.
+          for u in capk capkcand; do
+            if sudo -u $u -H "$PY" -I -c "import socket; socket.create_connection(('1.1.1.1', 443), 5)"; then
+              echo "$u still has egress"; exit 1; fi
+            if sudo -u $u -H "$PY" -I -c "import socket; socket.getaddrinfo('example.com', 443)"; then
+              echo "$u still resolves names"; exit 1; fi
+            echo "$u: no egress, no name resolution"
+          done
+
+      - name: "Product kit: isolated EXAMPLE execution, candidate steps as capkcand (not held out, not scored)"
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          sudo -u capk -H env PATH=/srv/capk/bin:/usr/bin:/bin "$PY" -I \
+            /srv/capk/toolkit/tests/product_kit/ci_kind_smoke.py isolated --candidate /srv/capk/candidate \
+            --work /srv/capk/work --kind /srv/capk/bin/kind --kubectl /srv/capk/bin/kubectl \
+            --db-site /srv/capk/db-site --db-wheels /srv/capk/wheels \
+            --image-archive /srv/capk/images/workload.oci.tar --candidate-user capkcand \
+            --candidate-work /srv/capk-cand --protected /srv/capk/work --protected /home/capk
+
+      - name: Isolation evidence and attempt log digests
+        if: always() && steps.paths.outputs.run == 'true'
+        run: |
+          sudo find /srv/capk/work/outputs -maxdepth 3 -type f \( -name 'firewall-*' -o -name 'attempts.log' \
+            -o -name 'run-record.json' -o -name 'freeze.json' \) -exec sha256sum {} + 2>/dev/null | sed 's#/srv/capk/work/##' || true
+          sudo sh -c 'cat /srv/capk/work/outputs/*/firewall-pre-1.txt 2>/dev/null | grep -E "CAPK-OUT|DOCKER-USER" | head -20' || true
+
+      - name: Delete any leftover cluster
+        if: always() && steps.paths.outputs.run == 'true'
+        run: |
+          for c in $(/srv/capk/bin/kind get clusters 2>/dev/null); do /srv/capk/bin/kind delete cluster --name "$c" || true; done
