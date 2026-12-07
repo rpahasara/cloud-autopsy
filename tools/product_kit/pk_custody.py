@@ -19,6 +19,31 @@ TRUTH_PREFIX = b"ca-pk-truth-commit/0.1\x00"
 SCHEME = "sha256(prefix + salt32 + file_bytes); prefixes ca-pk-spec-commit/0.1 and ca-pk-truth-commit/0.1"
 
 
+# ---- independent-mode lock (protocol section 11.5, D12) ---------------------------------------------------------
+# Independent sealing, execution, truth release and scoring stay locked while any prerequisite below is
+# unresolved. Valid appointments and signatures never unlock it. There is deliberately no configuration file,
+# command-line option or environment variable that changes this: the lock is lifted only by a reviewed change
+# that removes a resolved entry here, with the product owner's recorded decision (protocol section 11.5).
+UNRESOLVED_INDEPENDENT_PREREQUISITES = (
+    ("D9", "trusted infrastructure provisioning of PostgreSQL that never exposes bootstrap or migration "
+           "credentials to a candidate process"),
+    ("S2", "security specialist acceptance of the isolation and custody controls"),
+)
+
+
+def independent_mode_lock(stage):
+    """Refuse an independent-mode ``stage`` while any prerequisite is unresolved (fail closed)."""
+    if UNRESOLVED_INDEPENDENT_PREREQUISITES:
+        pending = "; ".join(f"{k}: {v}" for k, v in UNRESOLVED_INDEPENDENT_PREREQUISITES)
+        raise KitError(f"independent mode is locked ({stage}): unresolved prerequisites: {pending}. "
+                       "Internal validation, signature verification and synthetic custody tests remain available")
+
+
+def independent_mode_lock_status():
+    return {"locked": bool(UNRESOLVED_INDEPENDENT_PREREQUISITES),
+            "unresolved_prerequisites": [k for k, _ in UNRESOLVED_INDEPENDENT_PREREQUISITES]}
+
+
 def _salted(prefix, salt, data):
     return sha256(prefix + salt + data)
 
@@ -85,7 +110,10 @@ def make_seal(commitments, candidate_manifest, toolkit_manifest, mode, label, se
             "toolkit_manifest_sha256": digest(toolkit_manifest), "repetitions": S.REPETITIONS,
             "composition_declared": dict(S.COMPOSITION), "families": sorted(families, key=lambda f: f["family_id"]),
             "appointments_sha256": appointments_sha256, "sealed_by": sealed_by, "created_utc": now_utc()}
-    return S.validate_seal(dict(body, seal_sha256=digest(body)))
+    seal = S.validate_seal(dict(body, seal_sha256=digest(body)))
+    if mode == "independent":
+        independent_mode_lock("seal")
+    return seal
 
 
 def load_seal(path):
@@ -154,6 +182,7 @@ def release_truth(seal, outputs_dir, freeze, anchors, store, anchor_auth=None):
     if seal["mode"] == "independent":
         if not anchor_auth or not anchor_auth.get("anchors_authenticated")                 or anchor_auth.get("seal_sha256") != seal["seal_sha256"]                 or anchor_auth.get("anchor_digests") != sorted(digest(a) for a in anchors):
             raise KitError("independent mode: the custodian anchors are not authenticated for this seal")
+        independent_mode_lock("truth release")
     if freeze["seal_sha256"] != seal["seal_sha256"]:
         raise KitError("output freeze is for a different seal")
     problems = verify_freeze(freeze, outputs_dir)
@@ -260,6 +289,8 @@ def require_mode(mode, gate):
     if mode == "independent" and gate.get("test_only") is not False:
         raise KitError("independent mode refused: the gate passed on synthetic test material, which never "
                        "authorizes an evaluation")
+    if mode == "independent":
+        independent_mode_lock("independent mode")
     return mode
 
 

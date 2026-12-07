@@ -183,7 +183,13 @@ class Positive(Base):
             self.keys.sign(p, "truth_custodian", "ca-pk-anchor")
             items.append(G.read_signed(p, "anchor"))
         docs, auth = G.verify_anchors(gate["custody"], seal, items)
-        truths, _, report = K.release_truth(seal, s.outputs, s.freeze, docs, K.DirectoryTruthStore(s.store), auth)
+        # The independent-mode lock (D12) refuses release while D9 and S2 are unresolved, even when authenticated.
+        self.refused("independent mode is locked", K.release_truth, seal, s.outputs, s.freeze, docs,
+                     K.DirectoryTruthStore(s.store), auth)
+        # The checks behind the lock, exercised in-process only by lifting the lock for this test.
+        with mock.patch.object(K, "UNRESOLVED_INDEPENDENT_PREREQUISITES", ()):
+            truths, _, report = K.release_truth(seal, s.outputs, s.freeze, docs, K.DirectoryTruthStore(s.store),
+                                                auth)
         self.assertIn("EX-R1a", truths)
         self.refused("not authenticated", K.release_truth, seal, s.outputs, s.freeze, docs,
                      K.DirectoryTruthStore(s.store), None)

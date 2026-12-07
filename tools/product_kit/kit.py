@@ -107,8 +107,10 @@ def cmd_commit(args):
 
 def cmd_independence_gate(args):
     args.mode = "independent"
-    emit(gate_from(args, lambda: (C.load_candidate_manifest(args.manifest)["candidate_commit"],
-                                  digest(C.toolkit_manifest(TOOLKIT_ROOT)))))
+    gate = gate_from(args, lambda: (C.load_candidate_manifest(args.manifest)["candidate_commit"],
+                                    digest(C.toolkit_manifest(TOOLKIT_ROOT))))
+    # Verification only: a passed gate never unlocks independent mode while prerequisites are unresolved.
+    emit(dict(gate, independent_mode_lock=K.independent_mode_lock_status()))
 
 
 def cmd_verify_signature(args):

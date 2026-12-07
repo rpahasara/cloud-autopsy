@@ -5,7 +5,7 @@
 - Every test and CI run uses developer **example** families, labelled `INTERNAL VALIDATION — EXAMPLE, NOT HELD OUT`.
 - Nothing here is evidence of the candidate's accuracy. CA-DEC-006 stays **Proposed**, and security specialist acceptance stays **pending**.
 
-This kit implements the approved protocol in [ca-p2-007c-protocol.md](ca-p2-007c-protocol.md) (D1–D7, and the Phase 2 closeout decisions D8–D11 in its §11). It changes no protocol value. Where the pinned candidate cannot satisfy the protocol, the conflict is reported in [Conflicts reported](#conflicts) and has not been worked around.
+This kit implements the approved protocol in [ca-p2-007c-protocol.md](ca-p2-007c-protocol.md) (D1–D7, and the Phase 2 closeout decisions D8–D12 in its §11). It changes no protocol value. Where the pinned candidate cannot satisfy the protocol, the conflict is reported in [Conflicts reported](#conflicts) and has not been worked around.
 
 ## 1. Layout
 
@@ -191,7 +191,7 @@ These rules are tested by `test_zero_denominator_is_not_evaluated`, `test_failed
 - Independent mode needs held-out families, exactly the 12-family composition, authenticated custody (D10), an owner-signed appointments record and one appointee-signed declaration per role whose digests match it. Declarations must acknowledge the current author-restriction manifest. No engine developer may hold a non-executor role, and the separation of people in §3 applies. The executor also may not be the truth custodian, a scorer or the adjudicator (the executor never holds truth, and scorers are blind to which run is which). Anything missing fails closed; there is no fallback to internal mode. An exposed author's families are reported, not dropped.
 - **No real material.** The kit contains no trust root, registry, appointments or declarations of any real person.
 - **Synthetic test material.** The signature tests use synthetic signed fixtures made with throwaway test keys. They are labelled `synthetic-test-` and `test_only`, and are accepted only through the Python API in test mode. A gate passed on them is refused for independent mode, and the command line refuses them.
-- **Independent mode is unavailable.** No real trust root exists, D1 is pending, S2 acceptance is pending, and D9's trusted database provisioning and offline image provisioning are not in place.
+- **Independent mode is locked in code (D12, [protocol §11.5](ca-p2-007c-protocol.md#d12)).** Independent sealing, execution, truth release and scoring are refused while D9 trusted database provisioning and S2 specialist acceptance are unresolved, even with valid appointments and signatures. There is no configuration or environment override; only a reviewed change with the owner's recorded decision removes an entry. Beyond the lock, no real trust root exists, D1 is pending, and offline image provisioning is not in place.
 - Every summary states: no independent-accuracy claim, no production-readiness claim, CA-DEC-006 Proposed, security specialist acceptance pending.
 
 ## 8. Verification

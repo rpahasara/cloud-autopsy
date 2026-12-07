@@ -119,6 +119,10 @@ The tests (`tests/product_kit/test_signatures.py`) generate throwaway ed25519 ke
 - anchors: signed by the executor; replayed from another seal; an unsigned 0.1 anchor; duplicate; wrong namespace;
 - command line: refuses test material, and the gate without a trust root.
 
+## 7a. Independent-mode lock (D12)
+
+Passing every check in this design does not unlock independent mode. The kit's independent-mode lock ([protocol §11.5](ca-p2-007c-protocol.md#d12)) refuses independent sealing, execution, truth release and scoring while D9 trusted database provisioning and S2 specialist acceptance are unresolved. Signature verification and the synthetic custody tests are unaffected.
+
 ## 8. Residual risks
 
 - **The out-of-band fingerprint is procedural.** The kit cannot prove the verifier obtained it independently; a verifier who copies it from the executor defeats the trust root. The fingerprint and the channel are recorded, so this can be audited.

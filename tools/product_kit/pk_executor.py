@@ -338,6 +338,8 @@ class Executor:
         self.probes = cfg.get("probes") or DEFAULT_PROBES
         if rehearsal and (seal["evaluation_label"] != EXAMPLE_LABEL or seal["mode"] != "internal"):
             raise KitError("a rehearsal runs only developer EXAMPLE families in internal mode")
+        if seal["mode"] == "independent":
+            K.independent_mode_lock("execution")
         if cfg.get("rehearsal_max_runs") is not None and not rehearsal:
             raise KitError("rehearsal_max_runs is for rehearsals only; an execution attempts every sealed run")
         if not rehearsal and not cfg.get("firewall_commands"):
