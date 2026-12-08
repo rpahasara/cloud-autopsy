@@ -21,11 +21,19 @@ from ..contracts import frozen_input as fi
 from ..contracts.evidence import ObservedEvidence
 from ..contracts.plan import RunPlan
 from ..contracts.sources import SourceRegistry
-from ..contracts.evidence import KIND_REGISTRY_VERSION_V3, KIND_REGISTRY_VERSION_V4, OBSERVED_TIME
+from ..contracts.evidence import (KIND_REGISTRY_VERSION_V3, KIND_REGISTRY_VERSION_V4, KIND_REGISTRY_VERSION_V5,
+                                  OBSERVED_TIME)
 from . import rule_profile
 from .clocks import ClockDeclaration, ClockDeclarationError, declare
 
 MAX_EVIDENCE = 5_000            # PROVISIONAL engine bound (unreviewed)
+# The observation-kind registry versions whose records may carry ``observed`` brackets, which rule profiles 2
+# and 3 need. Exact identifiers only.
+OBSERVED_KIND_REGISTRY_VERSIONS = (KIND_REGISTRY_VERSION_V3, KIND_REGISTRY_VERSION_V4, KIND_REGISTRY_VERSION_V5)
+# Rule profile 4 (D14) judges configuration consumption, which only kinds 0.5 can scope (a bracketed
+# ``configmap_change``): it is accepted with contract profile 5 and nothing else.
+CONSUMPTION_KIND_REGISTRY_VERSIONS = (KIND_REGISTRY_VERSION_V5,)
+OBSERVED_PROFILES = (2, 3, 4)
 
 
 class InputError(RuntimeError):
@@ -56,6 +64,11 @@ class InvestigationInput:
     clock_declaration: ClockDeclaration
 
     @property
+    def mechanism_catalog(self):
+        """The mechanism-catalog version the plan pins (it selects the causal rules, D14)."""
+        return dict(self.plan.rule_versions)["mechanism-catalog"]
+
+    @property
     def timeline_rules(self):
         """The timeline-rules version the plan pins (it selects the ordering stamp)."""
         return dict(self.plan.rule_versions)["timeline-rules"]
@@ -83,11 +96,15 @@ def build_input(frozen, plan, registry, evidence_records, clock_declaration, exp
     profile = rule_profile(plan.rule_versions)
     if profile is None:
         raise InputError("rule_versions_mismatch", "the plan does not pin exactly one of this engine's rule profiles")
-    # Rule profile 2 needs observed brackets: contract profile 3 (kinds 0.3) or, since CA-P2-005c, contract
-    # profile 4 (kinds 0.4, which adds pod logs read through the Kubernetes API).
-    if profile in (2, 3) and plan.kind_registry_version not in (KIND_REGISTRY_VERSION_V3, KIND_REGISTRY_VERSION_V4):
+    # Rule profiles 2 and 3 need observed brackets: contract profile 3 (kinds 0.3), since CA-P2-005c contract
+    # profile 4 (kinds 0.4, which adds pod logs read through the Kubernetes API) and, since CA-P2-007c R2 (D13),
+    # contract profile 5 (kinds 0.5, which adds an optional observed bracket to configmap_change). The list is
+    # explicit: there is no range matching, and any other kind registry version is refused.
+    if profile in (2, 3) and plan.kind_registry_version not in OBSERVED_KIND_REGISTRY_VERSIONS:
         raise InputError("rule_profile_unsupported",
-                         "rule profile 2 needs contract profile 3 or 4 (observation kinds 0.3 or 0.4)")
+                         "rule profiles 2 and 3 need contract profile 3, 4 or 5 (observation kinds 0.3, 0.4 or 0.5)")
+    if profile == 4 and plan.kind_registry_version not in CONSUMPTION_KIND_REGISTRY_VERSIONS:
+        raise InputError("rule_profile_unsupported", "rule profile 4 needs contract profile 5 (observation kinds 0.5)")
     root, pages = frozen.root(), frozen.pages()
     fi.verify_full(root, pages, plan, registry, expected_manifest_digest)
 
@@ -118,7 +135,7 @@ def build_input(frozen, plan, registry, evidence_records, clock_declaration, exp
     except ClockDeclarationError as exc:
         raise InputError(exc.code, "clock declaration refused") from None
 
-    if profile in (2, 3):
+    if profile in OBSERVED_PROFILES:
         # One collection session = one collector clock: observed brackets from different sessions
         # are anchored to different wall readings and are never compared (R1, CA-P2-005b E6).
         observed = {t.clock_domain_id for m in members.values() for t in m.evidence.times

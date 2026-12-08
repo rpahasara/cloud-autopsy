@@ -46,12 +46,14 @@ class LogConfig:
     max_bytes_per_instance: int = 65_536
     max_lines_per_instance: int = 2_000
     max_streams_open: int = 3            # per instance
+    catalog_version: str = logline.CATALOG_VERSION   # CA-P2-007c R2: 0.2 for recording 0.8
 
     def check(self):
         if not 0.05 <= self.rotation_s <= 60 or not 0 <= self.drain_wait_s <= 60 \
                 or not 0.05 <= self.idle_timeout_s <= 120 or not 1 <= self.max_pods <= 64 \
                 or not 1024 <= self.max_bytes_per_instance <= 1_048_576 \
-                or not 1 <= self.max_lines_per_instance <= 100_000 or not 2 <= self.max_streams_open <= 4:
+                or not 1 <= self.max_lines_per_instance <= 100_000 or not 2 <= self.max_streams_open <= 4 \
+                or self.catalog_version not in logline.CATALOGS:
             raise cl.CollectorError("bounds_invalid")
 
 
@@ -130,7 +132,7 @@ class _Stream:
                 continue
             if not inst.spend(len(raw)):
                 return "byte_limit" if inst.bytes_left() <= 0 else "line_limit"
-            line = logline.sanitize(raw[:-1])       # the raw bytes are dropped here
+            line = logline.sanitize(raw[:-1], m.config.catalog_version)   # the raw bytes are dropped here
             del raw
             m.append({"type": "log_line", "stream": self.number, "received_ns": received, "line": line})
             if "invalid" not in line:

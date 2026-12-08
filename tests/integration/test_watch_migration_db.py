@@ -9,6 +9,9 @@ run. Then 0008 is applied to that same database. Required by the F6 authorizatio
 - before 0008 a profile-3 plan is refused by the database; after it, it is accepted;
 - CA-P2-002e: 0009 is then applied alone; it changes no historical row, adds batch 0.3 and kinds 0.4, widens the
   batch version check to 0.3, and makes profile-4 plans acceptable;
+- CA-P2-007c R2 (D13): 0010 is then applied alone; it changes no historical row, appends exactly observation
+  kinds 0.5, leaves the batch version check unchanged, makes profile-5 plans acceptable (refused before it), and
+  every stored result still verifies with its pinned digest after it;
 - the widened CHECK accepts batch 0.1 and 0.2 only, and the supported-version table lists exactly
   this package's additional versions.
 Synthetic data only.
@@ -103,11 +106,25 @@ class Migration0008Tests(unittest.TestCase):
             cls.profile4_before = cls._try_plan(admin, "profile4-before-0009", ev.KIND_REGISTRY_VERSION_V4)
         finally:
             admin.close()
-        # CA-P2-002e: then 0009 (every remaining migration) is applied to the same database.
-        cls.applied_third = migrate.apply(cls.fx.connect("ca_migrator"))
+        # CA-P2-002e: then 0009 alone is applied to the same database.
+        upto9 = cls.tmp / "migrations-0001-0009"
+        shutil.copytree(upto8, upto9)
+        shutil.copyfile(migrate.MIGRATIONS_DIR / "0009_pod_log_kinds.sql", upto9 / "0009_pod_log_kinds.sql")
+        cls.applied_third = migrate.apply(cls.fx.connect("ca_migrator"), upto9)
         admin = _db.superuser(cls.fx.name)
         try:
             cls.after9 = _snapshot(admin)
+            cls.profile5_before = cls._try_plan(admin, "profile5-before-0010", ev.KIND_REGISTRY_VERSION_V5)
+        finally:
+            admin.close()
+        engine = cls.fx.connect("ca_engine")
+        cls.results_before_0010 = {variant: results.load_verified_result(engine, run_id).result_digest
+                                   for variant, run_id in cls.runs.items()}
+        # CA-P2-007c R2 (D13): then 0010 (every remaining migration) is applied to the same database.
+        cls.applied_fourth = migrate.apply(cls.fx.connect("ca_migrator"))
+        admin = _db.superuser(cls.fx.name)
+        try:
+            cls.after10 = _snapshot(admin)
         finally:
             admin.close()
 
@@ -163,6 +180,27 @@ class Migration0008Tests(unittest.TestCase):
         self.assertEqual(set(self.after), set(self.after9))
         # 0009 appends exactly two supported versions: batch 0.3 (M11) and observation kinds 0.4.
         self.assertEqual(self.after9["contract_version_supported"][0], self.after["contract_version_supported"][0] + 2)
+
+    def test_0010_was_applied_alone_after_0009_and_changes_no_historical_row(self):
+        self.assertEqual(self.applied_fourth, ["0010_configmap_change_brackets.sql"])
+        changed = sorted(t for t in self.after9 if t != "contract_version_supported"
+                         and self.after9[t] != self.after10[t])
+        self.assertEqual(changed, [])
+        self.assertEqual(set(self.after9), set(self.after10))
+        # 0010 appends exactly one supported version: observation kinds 0.5.
+        self.assertEqual(self.after10["contract_version_supported"][0], self.after9["contract_version_supported"][0] + 1)
+
+    def test_profile_5_plans_need_0010(self):
+        self.assertEqual(self.profile5_before, "23514")
+        self.assertIsNone(self._try_plan(self.admin(), "profile5-after-0010", ev.KIND_REGISTRY_VERSION_V5))
+
+    def test_historical_results_replay_identically_before_and_after_0010(self):
+        engine = self.fx.connect("ca_engine")
+        after = {variant: results.load_verified_result(engine, run_id).result_digest
+                 for variant, run_id in self.runs.items()}
+        self.assertEqual(after, self.results_before_0010)
+        for variant, digest in after.items():
+            self.assertEqual(digest.split(":")[1], RESULT_DIGESTS[variant])
 
     def test_profile_4_plans_need_0009(self):
         self.assertEqual(self.profile4_before, "23514")

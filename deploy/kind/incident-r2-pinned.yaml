@@ -1,0 +1,48 @@
+# A second consumer of the R2 projection, for the live mixed-consumption control (CA-P2-007c R2, D14 amendment;
+# all values invented). Applied only by the collector-configmap-kind job, after the positive R2 session and
+# before the mixed session; deleted afterwards. Disposable kind cluster only.
+# It runs the same workload (deploy/kind/incident_workload_r2.py) and mounts the same projection ConfigMap
+# `checkout-api-limits`, but through `subPath`. Kubernetes never updates a ConfigMap mounted with subPath, so this
+# pod keeps the value it started with while checkout-api reloads the new one: two values in force at once, which
+# is genuine mixed configuration consumption, not an injected log line. Demand 8, so no symptom at 16.
+# No Secret reference and no planted values: it adds nothing the collector must avoid beyond the R2 entry.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: checkout-api-pinned
+  namespace: ca-incident
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: checkout-api-pinned}}
+  template:
+    metadata: {labels: {app: checkout-api-pinned}}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 20
+      containers:
+        - name: checkout-api
+          image: docker.io/library/python:3.13.9-slim-trixie@sha256:326df678c20c78d465db501563f3492d17c42a4afe33a1f2bf5406a1d56b0e86
+          command: [python, -I, -u, /opt/ca/incident_workload.py]
+          env:
+            - {name: CONFIG_FILE, value: /etc/ca-limits-pinned/pool.maxConnections}
+            - {name: DEMAND, value: "steady:8"}
+            - {name: SATURATION_S, value: "15"}
+            - {name: SYMPTOM_REPORTS, value: "3"}
+            - {name: REPORT_EVERY_S, value: "5"}
+            - name: POD_UID
+              valueFrom: {fieldRef: {fieldPath: metadata.uid}}
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+            - name: POD_NAMESPACE
+              valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
+          volumeMounts:
+            - {name: workload, mountPath: /opt/ca, readOnly: true}
+            - {name: limits, mountPath: /etc/ca-limits-pinned/pool.maxConnections, subPath: pool.maxConnections, readOnly: true}
+            - {name: pod-logs, mountPath: /var/log/pods, readOnly: true}
+      volumes:
+        - name: workload
+          configMap: {name: ca-incident-workload}
+        - name: limits
+          configMap: {name: checkout-api-limits}
+        - name: pod-logs
+          hostPath: {path: /var/log/pods, type: Directory}

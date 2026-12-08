@@ -171,9 +171,10 @@ def run(config, out_dir, transport=None, wall_ms=None, monotonic=None):
 # ------------------------------------------------------------------------- CA-P2-004f: watch
 
 def watch_recording_files(config, entries, clock, step_threshold_ms=250, session_id=None, declared_limits=(),
-                          incident_window=None, no_events=False):
+                          incident_window=None, no_events=False, configmap_declaration=None, catalog_version=None):
     """{relative path: bytes} of the 0.4 recording (0.5 when ``entries`` has ``pod_logs``, CA-P2-004g):
-    the manifest and canonical stream parts."""
+    the manifest and canonical stream parts. CA-P2-007c R2: with ``configmap_declaration`` (validated), recording
+    0.8: the 0.7 manifest plus the ``configmaps`` section and one ``configmaps-<n>`` stream per declared object."""
     files, streams = {}, []
     for resource in sorted(entries):
         parts, current, size = [], [], 0
@@ -199,6 +200,8 @@ def watch_recording_files(config, entries, clock, step_threshold_ms=250, session
     logs = "pod_logs" in entries
     version = K.RECORDING_VERSION_V7 if no_events else K.RECORDING_VERSION_V6 if incident_window is not None else (
         K.RECORDING_VERSION_V5 if logs else K.RECORDING_VERSION_V4)
+    if configmap_declaration:
+        version = K.RECORDING_VERSION_V8
     manifest = {"contract_version": version,
                 "recording_id": config.recording_id,
                 "data_classification": "synthetic", "provenance": "collector", "source_id": config.source_id,
@@ -213,13 +216,19 @@ def watch_recording_files(config, entries, clock, step_threshold_ms=250, session
     if logs:
         from . import limits as LIM
         from . import logline
-        manifest["pod_logs"] = {"catalog": {"version": logline.CATALOG_VERSION, "digest": logline.catalog_digest()},
+        catalog = catalog_version or logline.CATALOG_VERSION
+        manifest["pod_logs"] = {"catalog": {"version": catalog, "digest": logline.catalog_digest(catalog)},
                                 "envelope": W.ENVELOPE, "declared_limits": LIM.as_records(declared_limits),
                                 "runtime_clock": {"clock_domain_id": W.RUNTIME_DOMAIN}}
     if incident_window is not None:   # CA-P2-004g, recording 0.6: fixed before collection, never adjusted
         manifest["incident_window"] = {"start_offset_ms": incident_window[0], "end_offset_ms": incident_window[1]}
     if no_events:                      # recording 0.7: declared before collection; the Events stream is absent
         manifest["not_collected"] = [dict(W.EVENTS_EXCLUSION)]
+    if configmap_declaration:          # recording 0.8 (CA-P2-007c R2): what the collector was allowed to read
+        from . import configmaps as CM
+        manifest["configmaps"] = {"declaration": CM.declaration_record(configmap_declaration),
+                                  "declaration_digest": CM.declaration_digest(configmap_declaration),
+                                  "objects": list(CM.names(configmap_declaration))}
     files[K.MANIFEST] = _bytes(manifest)
     return files
 
@@ -240,7 +249,8 @@ def watch_report(config, wconfig, conversion, counts):
 
 
 def run_watch(config, wconfig, out_dir, transport=None, clock=None, stop=None, on_signal=None, session_id=None,
-              rule_profile=1, pod_logs=None, declared_limits=(), incident_window=None, no_events=False):
+              rule_profile=1, pod_logs=None, declared_limits=(), incident_window=None, no_events=False,
+              configmap_declaration=None):
     """One list + watch session into a new ``out_dir``: ``recording/``, ``bundle/`` and ``report.json``.
 
     ``session_id`` is generated here, once per collection (``new_session_id``); tests may pass one."""
@@ -262,10 +272,24 @@ def run_watch(config, wconfig, out_dir, transport=None, clock=None, stop=None, o
         incident_window = (incident_window[0] * 1000, incident_window[1] * 1000)
     if no_events and incident_window is None:
         raise cl.CollectorError("no_events_needs_incident_window")   # only the 0.7 incident mode excludes Events
+    # CA-P2-007c R2 (D8, D13): opt-in only. A declaration is validated before any request, and needs the 0.7
+    # incident mode with pod logs sanitized under log template catalog 0.2 (recording 0.8, observation kinds 0.5).
+    if configmap_declaration is not None:
+        from . import configmaps as CM
+        from . import logline
+        try:
+            configmap_declaration = CM.check_declaration(configmap_declaration)
+        except CM.ConfigMapError as exc:
+            raise cl.CollectorError(exc.code) from None
+        if not no_events or pod_logs is None or pod_logs.catalog_version != logline.CATALOG_VERSION_V2:
+            raise cl.CollectorError("configmap_declaration_needs_incident_mode")
+    elif pod_logs is not None and pod_logs.catalog_version != pod_logs.__class__().catalog_version:
+        raise cl.CollectorError("log_catalog_needs_configmap_declaration")
     transport = transport or cl.HttpsTransport(config.server, config.ca_file, config.token_file, config.timeout_s)
     entries, clock, counts = wt.run_session(transport, config.namespace, wconfig, clock=clock, stop=stop,
                                             on_signal=on_signal, pod_logs=pod_logs, limits=declared_limits,
-                                            resources=tuple(r for r in wt.RESOURCES if not (no_events and r == "events")))
+                                            resources=tuple(r for r in wt.RESOURCES if not (no_events and r == "events")),
+                                            configmaps=configmap_declaration or ())
     out = Path(out_dir)
     out.mkdir(parents=False, exist_ok=False)
     recording = out / "recording"
@@ -273,11 +297,13 @@ def run_watch(config, wconfig, out_dir, transport=None, clock=None, stop=None, o
     if not isinstance(session_id, str) or not W.SESSION_ID.fullmatch(session_id):
         raise cl.CollectorError("session_id_invalid")
     files = watch_recording_files(config, entries, clock, wconfig.step_threshold_ms, session_id, declared_limits,
-                                  incident_window, no_events)
+                                  incident_window, no_events, configmap_declaration,
+                                  pod_logs.catalog_version if pod_logs is not None else None)
     for rel, data in sorted(files.items()):
         (recording / rel).parent.mkdir(exist_ok=True)
         _write_new(recording / rel, data)
-    kinds = ev.KIND_REGISTRY_VERSION_V4 if pod_logs is not None else ev.KIND_REGISTRY_VERSION_V3
+    kinds = ev.KIND_REGISTRY_VERSION_V5 if configmap_declaration else (
+        ev.KIND_REGISTRY_VERSION_V4 if pod_logs is not None else ev.KIND_REGISTRY_VERSION_V3)
     conversion = K.convert(recording, kinds, rule_profile=rule_profile)
     conversion.write_bundle(out / "bundle")
     W.verify_bundle(recording, out / "bundle")  # the bundle is exactly the recording's derivation

@@ -78,5 +78,58 @@ class Sanitize(unittest.TestCase):
         self.assertEqual(set(L.CATALOG), {"STARTED", "HEARTBEAT", "CONFIG_LOADED", "POOL_EXHAUSTED", "REQUEST_OK", "STOPPED"})
 
 
+
+SHA16 = "b17ef6d19c7a5b1ee83b907c595526dcb1eb06db8227d650d5dda0a9f4ce8cd9"   # sha256("16")
+SHA4 = "4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a"    # sha256("4")
+ENV = b"CA1 boot=0a1b2c3d seq=3 synced=2 lag_ms=0 "
+
+
+class CatalogV2(unittest.TestCase):
+    """CA-P2-007c R2, decision D13: log template catalog 0.2. CONFIG_LOADED and CONFIG_RELOADED carry the typed
+    ``config_key``, the canonical ``value`` and ``value_sha256`` bound to that value; 0.1 is unchanged."""
+
+    def v2(self, body):
+        return L.sanitize(line(ENV + body), L.CATALOG_VERSION_V2)
+
+    def test_reloaded_and_loaded_keep_the_bound_digest(self):
+        for template in (b"CONFIG_LOADED", b"CONFIG_RELOADED"):
+            with self.subTest(template=template):
+                out = self.v2(template + f" config_key=pool.maxConnections value=4 value_sha256={SHA4}".encode())
+                self.assertEqual((out["template"], out["fields"]),
+                                 (template.decode(), {"config_key": "pool.maxConnections", "value": "4",
+                                                      "value_sha256": SHA4}))
+
+    def test_malformed_ambiguous_or_contradictory_fields_keep_the_envelope_only(self):
+        for body in (f"CONFIG_RELOADED config_key=pool.maxConnections value=4 value_sha256={SHA16}",   # contradicts
+                     f"CONFIG_RELOADED config_key=pool.maxConnections value=4 value_sha256={SHA4.upper()}",
+                     f"CONFIG_RELOADED config_key=pool.maxConnections value=4 value_sha256={SHA4[:-1]}",
+                     f"CONFIG_RELOADED config_key=pool.maxConnections value=04 value_sha256={SHA4}",
+                     f"CONFIG_RELOADED config_key=pool.minConnections value=4 value_sha256={SHA4}",     # not allowed
+                     f"CONFIG_RELOADED config_key=pool.maxConnections value=4",                         # no digest
+                     f"CONFIG_RELOADED value=4 config_key=pool.maxConnections value_sha256={SHA4}",     # reordered
+                     f"CONFIG_RELOADED config_key=pool.maxConnections value=4 value=16 value_sha256={SHA4}",
+                     f"CONFIG_RELOADED config_key=pool.maxConnections value=4 value_sha256={SHA4} value=16",
+                     f"CONFIG_LOADED key=pool.maxConnections value=16"):                               # the 0.1 form
+            with self.subTest(body=body):
+                out = self.v2(body.encode())
+                self.assertIsNone(out["template"])
+                self.assertNotIn("fields", out) if "fields" not in out else self.assertFalse(out["fields"])
+
+    def test_catalog_0_1_is_unchanged(self):
+        self.assertIsNone(L.sanitize(line(ENV + f"CONFIG_RELOADED config_key=pool.maxConnections value=4 "
+                                                f"value_sha256={SHA4}".encode()))["template"])
+        out = L.sanitize(line(ENV + b"CONFIG_LOADED key=pool.maxConnections value=16"))
+        self.assertEqual((out["template"], out["fields"]), ("CONFIG_LOADED", {"key": "pool.maxConnections",
+                                                                              "value": "16"}))
+        self.assertEqual(L.catalog_digest(), L.catalog_digest(L.CATALOG_VERSION))
+        self.assertNotEqual(L.catalog_digest(), L.catalog_digest(L.CATALOG_VERSION_V2))
+
+    def test_catalog_0_2_is_pinned(self):
+        self.assertEqual(L.CATALOG_VERSION_V2, "ca-log-templates/0.2-provisional")
+        self.assertEqual(set(L.CATALOG_V2), set(L.CATALOG) | {"CONFIG_RELOADED"})
+        for template in set(L.CATALOG) - {"CONFIG_LOADED"}:
+            self.assertEqual(L.CATALOG_V2[template], L.CATALOG[template])
+
+
 if __name__ == "__main__":
     unittest.main()

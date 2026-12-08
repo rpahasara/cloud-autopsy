@@ -54,6 +54,9 @@ def main(argv=None):
                              "before collection and recorded (recording 0.7). Scoped to the CA-P2 synthetic milestone")
     parser.add_argument("--ordering-rules", choices=("0.1", "0.2", "0.3"), default="0.1",
                         help="timeline rules the plan pins: 0.1 (event ordering, default) or 0.2 (observed-first, CA-P2-005b)")
+    parser.add_argument("--causal-rules", choices=("0.1", "0.2"), default="0.1",
+                        help="mechanism catalog the plan pins: 0.1 (default) or 0.2 (D14, rule profile 4: consumption "
+                             "consistency); 0.2 needs --ordering-rules 0.3 and --configmap-declaration")
     parser.add_argument("--pod-logs", action="store_true",
                         help="also follow the namespace's pod logs (CA-P2-004g; recording 0.5, observation kinds 0.4)")
     parser.add_argument("--log-rotation", type=float, default=5.0, help="seconds between overlapping log streams")
@@ -61,6 +64,11 @@ def main(argv=None):
     parser.add_argument("--log-max-bytes", type=int, default=65_536, help="bytes per container instance (bound)")
     parser.add_argument("--incident-window", default=None, metavar="START:END",
                         help="seconds after the session starts; fixed before collection (recording 0.6, M12)")
+    parser.add_argument("--configmap-declaration", type=Path, default=None, metavar="PATH",
+                        help="CA-P2-007c R2 (D8, D13), opt-in: a JSON list of declared projection ConfigMaps "
+                             "[{configmap, data_key, config_key}] read by field-selected list and watch (recording 0.8; "
+                             "needs --pod-logs, --incident-window and --no-events, and the opt-in RBAC "
+                             "deploy/kind/rbac-incident-config.yaml)")
     parser.add_argument("--declare-limit", action="append", default=[], metavar="CONTAINER:ENV:CATALOG_KEY",
                         help="a declared numeric limit (only with --pod-logs), e.g. checkout-api:DB_POOL_MAX:pool.maxConnections")
     args = parser.parse_args(argv)
@@ -100,12 +108,30 @@ def _watch(args, config):
                              max_events=args.max_events, final_wait_s=args.final_wait, page_limit=args.page_limit,
                              watch_timeout_s=args.watch_timeout, max_reconnects=args.max_reconnects,
                              max_pages=args.max_pages, max_restarts=args.max_restarts)
+    configmaps = None
+    if args.configmap_declaration is not None:
+        try:
+            configmaps = json.loads(args.configmap_declaration.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            print(json.dumps({"status": "refused", "code": "configmap_declaration_unreadable"}) if args.json
+                  else "REFUSED: configmap_declaration_unreadable")
+            return 1
     pod_logs = None
     if args.pod_logs:
-        from cloud_autopsy.collector import podlogs
+        from cloud_autopsy.collector import logline, podlogs
         pod_logs = podlogs.LogConfig(rotation_s=args.log_rotation, drain_wait_s=args.log_drain_wait,
-                                     max_bytes_per_instance=args.log_max_bytes)
+                                     max_bytes_per_instance=args.log_max_bytes,
+                                     catalog_version=logline.CATALOG_VERSION_V2 if configmaps is not None
+                                     else logline.CATALOG_VERSION)
     declared = [tuple(d.split(":")) for d in args.declare_limit]
+    profile = {"0.1": 1, "0.2": 2, "0.3": 3}[args.ordering_rules]
+    if args.causal_rules == "0.2":
+        # D14: rule profile 4 = timeline rules 0.3 with mechanism catalog 0.2, on contract profile 5 only.
+        if args.ordering_rules != "0.3" or configmaps is None:
+            print(json.dumps({"status": "refused", "code": "causal_rules_need_profile_5"}) if args.json
+                  else "REFUSED: causal_rules_need_profile_5")
+            return 1
+        profile = 4
     window = None
     if args.incident_window is not None:
         try:
@@ -114,9 +140,9 @@ def _watch(args, config):
             window = ("invalid",)
     try:
         _, conversion, report = co.run_watch(config, wconfig, args.out, stop=stop, on_signal=lambda: bool(signalled),
-                                             rule_profile={"0.1": 1, "0.2": 2, "0.3": 3}[args.ordering_rules],
+                                             rule_profile=profile,
                                              pod_logs=pod_logs, declared_limits=declared, incident_window=window,
-                                             no_events=args.no_events)
+                                             no_events=args.no_events, configmap_declaration=configmaps)
     except (cl.CollectorError, K.RecordingError) as exc:  # codes only; never a response body
         print(json.dumps({"status": "refused", "code": exc.code}) if args.json else f"REFUSED: {exc.code}")
         return 1

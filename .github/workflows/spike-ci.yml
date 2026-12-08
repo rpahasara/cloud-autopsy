@@ -732,6 +732,270 @@ jobs:
           rm -rf "${CRED:-/nonexistent}" "$RUNNER_TEMP"/run-logs* "$RUNNER_TEMP/db-logs.json"
           if docker ps --format '{{.Names}}' | grep -q "${CLUSTER:-none}"; then echo "FAIL: cluster container left behind"; exit 1; fi
 
+  # CA-P2-007c R2 (decision D8): the opt-in ConfigMap projection capability on its own disposable, audited kind
+  # cluster. B1-B5 with the collector's real token, then the API server audit log. Synthetic data only.
+  collector-configmap-kind:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    env:
+      KIND_VERSION: v0.33.0
+      KIND_SHA256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
+      KUBECTL_VERSION: v1.37.0
+      KUBECTL_SHA256: 6129359f4e1f3848a5572ccb0b26cf28b8ca08cef38c95a765b2f64a2c961a2f
+      SA: system:serviceaccount:ca-collector:ca-collector
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Run only when collector or contract paths changed (or on manual dispatch)
+        id: paths
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if git diff --name-only "$BASE" HEAD | grep -Eq '^(src/cloud_autopsy/collector/|src/cloud_autopsy/app/(k8s_(watch_)?recording|pod_logs)\.py|src/cloud_autopsy/contracts/|src/cloud_autopsy/engine/|src/cloud_autopsy/db/migrations/|deploy/kind/|tools/collect_k8s\.py|tests/collector/|tests/kind/|\.github/workflows/)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        if: steps.paths.outputs.run == 'true'
+        with:
+          python-version: "3.13"
+
+      - name: Download pinned kind and kubectl and verify their SHA-256
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          set -eu
+          bin="$RUNNER_TEMP/ca-bin"
+          mkdir -p "$bin"
+          curl -fsSLo "$bin/kind" "https://github.com/kubernetes-sigs/kind/releases/download/${KIND_VERSION}/kind-linux-amd64"
+          echo "${KIND_SHA256}  $bin/kind" | sha256sum -c -
+          curl -fsSLo "$bin/kubectl" "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+          echo "${KUBECTL_SHA256}  $bin/kubectl" | sha256sum -c -
+          chmod 0755 "$bin/kind" "$bin/kubectl"
+          echo "KIND=$bin/kind" >> "$GITHUB_ENV"
+          echo "KUBECTL=$bin/kubectl" >> "$GITHUB_ENV"
+          echo "CLUSTER=ca-cfg-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_ENV"
+          echo "KUBECONFIG=$RUNNER_TEMP/ca-admin.kubeconfig" >> "$GITHUB_ENV"
+
+      - name: Create the disposable audited cluster (127.0.0.1 only, digest-pinned node image, audit at Metadata level)
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          set -eu
+          audit="$RUNNER_TEMP/ca-audit"
+          mkdir -p "$audit"
+          cp deploy/kind/audit-policy.yaml "$audit/audit-policy.yaml"
+          sed "s#__AUDIT_DIR__#$audit#" deploy/kind/cluster-audit.yaml > "$audit/cluster.yaml"
+          "$KIND" create cluster --name "$CLUSTER" --config "$audit/cluster.yaml" --wait 180s \
+            || { "$KIND" delete cluster --name "$CLUSTER" || true; "$KIND" create cluster --name "$CLUSTER" --config "$audit/cluster.yaml" --wait 180s; }
+          "$KUBECTL" config view -o jsonpath='{.clusters[0].cluster.server}' | grep -Eq '^https://127\.0\.0\.1:[0-9]+$'
+          docker exec "$CLUSTER-control-plane" test -s /var/log/kubernetes/audit/audit.log
+          echo "audit log present on the node"
+
+      # Workload catalog entry checkout-api-incident/0.2 (D8, D13): the projection ConfigMap checkout-api-limits
+      # (16), mounted read-only and reloaded by deploy/kind/incident_workload_r2.py; the canary Secret checkout-db.
+      # The projection also carries a canary annotation and label (metadata, never data): the collector must
+      # discard both. The 0.1 entry (incident.yaml, incident_workload.py) is unchanged and not used here.
+      - name: Synthetic incident namespace (workload 0.2) with the declared projection ConfigMap and a canary Secret
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          set -eu
+          "$KUBECTL" apply -f deploy/kind/workloads.yaml
+          "$KUBECTL" create namespace ca-incident --dry-run=client -o yaml | "$KUBECTL" apply -f -
+          "$KUBECTL" -n ca-incident create configmap ca-incident-workload \
+            --from-file=incident_workload.py=deploy/kind/incident_workload_r2.py
+          "$KUBECTL" apply -f deploy/kind/incident-r2.yaml
+          "$KUBECTL" -n ca-incident annotate configmap checkout-api-limits ca.synthetic/note=CNRY-LIVE-CM-ANNOTATION-a71
+          "$KUBECTL" -n ca-incident label configmap checkout-api-limits ca.synthetic/canary=CNRY-LIVE-CM-LABEL-b82
+          "$KUBECTL" -n ca-incident rollout status deployment/checkout-api --timeout=180s
+          "$KUBECTL" -n ca-incident get configmaps,secrets,pods
+
+      - name: Collector identity (incident Role plus the opt-in projection Role) and a 45-minute token outside Git
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          set -eu
+          umask 077
+          dir="$(mktemp -d "$RUNNER_TEMP/ca-collector-cred.XXXXXX")"
+          "$KUBECTL" apply -f deploy/kind/rbac-incident.yaml
+          "$KUBECTL" apply -f deploy/kind/rbac-incident-config.yaml
+          "$KUBECTL" create token ca-collector -n ca-collector --duration=45m > "$dir/token"
+          echo "::add-mask::$(cat "$dir/token")"
+          "$KUBECTL" config view --raw -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d > "$dir/ca.crt"
+          echo "CRED=$dir" >> "$GITHUB_ENV"
+          echo "SERVER=$("$KUBECTL" config view -o jsonpath='{.clusters[0].cluster.server}')" >> "$GITHUB_ENV"
+          test "$(stat -c '%a' "$dir")" = 700 && test "$(stat -c '%a' "$dir/token")" = 600
+
+      - name: "B1-B5: kubectl auth can-i as the collector"
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          set -eu
+          no() { out="$("$KUBECTL" auth can-i "$@" --as="$SA" 2>/dev/null || true)"; [ "$out" = "no" ] || { echo "FAIL: can-i $* -> $out"; exit 1; }; }
+          yes() { out="$("$KUBECTL" auth can-i "$@" --as="$SA" 2>/dev/null || true)"; [ "$out" = "yes" ] || { echo "FAIL: can-i $* -> $out"; exit 1; }; }
+          for v in get list watch; do yes "$v" configmaps/checkout-api-limits -n ca-incident; done
+          for v in get list watch; do no "$v" configmaps -n ca-incident; no "$v" configmaps/ca-incident-workload -n ca-incident; done
+          for ns in ca-demo kube-system default; do for v in get list watch; do no "$v" configmaps -n "$ns"; no "$v" configmaps/checkout-api-limits -n "$ns"; done; done
+          no list configmaps --all-namespaces
+          for ns in ca-incident ca-demo kube-system; do for v in get list watch; do no "$v" secrets -n "$ns"; done; done
+          no list secrets --all-namespaces
+          for v in create update patch delete deletecollection; do no "$v" configmaps -n ca-incident; no "$v" configmaps/checkout-api-limits -n ca-incident; done
+          echo "can-i: get/list/watch only of configmaps/checkout-api-limits in ca-incident; everything else is no"
+
+      - name: "B1-B5 with the real token (raw requests; B2: unfiltered 403, field-selected 200)"
+        if: steps.paths.outputs.run == 'true'
+        run: python -I tests/kind/configmap_checks.py rbac --server "$SERVER" --ca-file "$CRED/ca.crt" --token-file "$CRED/token" --out "$RUNNER_TEMP/cfg-requests.json"
+
+      # Live R2 (G11, B14): the collector records the declared projection, the pod and its logs while the
+      # projection is lowered 16 -> 4. The workload reloads the value the kubelet projects (CONFIG_RELOADED) and
+      # its pool then runs out: after 15 s of saturation under 4 it reports POOL_EXHAUSTED three times, 5 s apart,
+      # and keeps logging HEARTBEAT. Nothing touches the Deployment or the pod during the session: a Deployment
+      # update without a new revision is a withheld change (a partial batch), as run 48021315196 showed when the
+      # first version of this step scaled the Deployment to 0. Rule profile 4 (D14, causal rules 0.2); the checker
+      # also re-derives the same recording under rule profile 3.
+      - name: "Live R2: lower the projection 16 -> 4 while the collector records it (recording 0.8, profile 5, rules 4)"
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          set -eu
+          printf '%s' '[{"configmap": "checkout-api-limits", "data_key": "pool.maxConnections", "config_key": "pool.maxConnections"}]' \
+            > "$RUNNER_TEMP/cfg-declaration.json"
+          start=$(date +%s)
+          python -I tools/collect_k8s.py --server "$SERVER" --ca-file "$CRED/ca.crt" --token-file "$CRED/token" \
+            --namespace ca-incident --cluster-id ca-kind-synthetic --recording-id ca-r2-live --out "$RUNNER_TEMP/cfg-live" \
+            --watch-seconds 210 --probe-interval 5 --final-wait 60 --ordering-rules 0.3 --causal-rules 0.2 --pod-logs \
+            --incident-window 20:200 --no-events --configmap-declaration "$RUNNER_TEMP/cfg-declaration.json" &
+          pid=$!
+          sleep 35
+          "$KUBECTL" -n ca-incident patch configmap checkout-api-limits --type merge -p '{"data":{"pool.maxConnections":"4"}}'
+          echo "projection patched to 4 at +$(( $(date +%s) - start )) s"
+          until "$KUBECTL" -n ca-incident logs deployment/checkout-api | grep -q 'CONFIG_RELOADED config_key=pool.maxConnections value=4 '; do
+            if [ $(( $(date +%s) - start )) -ge 150 ]; then echo "FAIL: no reload of 4 by +150 s"; kill "$pid" || true; exit 1; fi
+            sleep 2
+          done
+          echo "reload of 4 logged by +$(( $(date +%s) - start )) s"
+          until [ "$("$KUBECTL" -n ca-incident logs deployment/checkout-api | grep -c 'POOL_EXHAUSTED' || true)" -ge 3 ]; do
+            if [ $(( $(date +%s) - start )) -ge 190 ]; then echo "FAIL: the symptom episode did not end by +190 s"; kill "$pid" || true; exit 1; fi
+            sleep 2
+          done
+          echo "three POOL_EXHAUSTED reports logged by +$(( $(date +%s) - start )) s (incident window ends at +200 s)"
+          wait "$pid"
+          python -I tests/kind/configmap_checks.py live --out "$RUNNER_TEMP/cfg-live" --token-file "$CRED/token" --expect resolved
+          python -I tools/create_investigation.py --offline "$RUNNER_TEMP/cfg-live/bundle"
+
+      # Live mixed consumption (D14 amendment): a second consumer, checkout-api-pinned, mounts the same projection
+      # through subPath, which Kubernetes never updates. Before collection: the projection is restored to 16;
+      # checkout-api gets a fresh instance (rollout restart; the old pod is fully deleted first), because the
+      # instance from the earlier sessions has logged past the collector's declared per-instance byte budget
+      # (65,536 bytes), which run 48065519962 showed as a partial pod-log batch; the pinned pod starts on 16. Then
+      # a fresh session lowers the projection to 4: checkout-api reloads 4 and reports the symptom while the
+      # pinned pod keeps 16. Nothing is injected and no limit is raised; the checker requires every batch clean,
+      # no limiting gap, "not confirmed" with the chain intact, and the pinned pod's 16 and pod record cited.
+      - name: "Live mixed consumption: a subPath consumer keeps 16 while checkout-api reloads 4 (rules 4, never confirmed)"
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          set -eu
+          count() { "$KUBECTL" -n ca-incident logs "deployment/$1" | grep -c "$2" || true; }
+          t0=$(date +%s)
+          "$KUBECTL" -n ca-incident patch configmap checkout-api-limits --type merge -p '{"data":{"pool.maxConnections":"16"}}'
+          old=$("$KUBECTL" -n ca-incident get pods -l app=checkout-api -o jsonpath='{.items[*].metadata.name}')
+          "$KUBECTL" -n ca-incident rollout restart deployment/checkout-api
+          "$KUBECTL" -n ca-incident rollout status deployment/checkout-api --timeout=180s
+          for p in $old; do "$KUBECTL" -n ca-incident wait --for=delete "pod/$p" --timeout=120s; done
+          until [ "$(count checkout-api 'CONFIG_LOADED config_key=pool.maxConnections value=16 ')" -ge 1 ]; do
+            if [ $(( $(date +%s) - t0 )) -ge 240 ]; then echo "FAIL: the fresh checkout-api did not load 16"; exit 1; fi
+            sleep 2
+          done
+          echo "projection back at 16; checkout-api restarted on 16 (old instance $old deleted)"
+          "$KUBECTL" apply -f deploy/kind/incident-r2-pinned.yaml
+          "$KUBECTL" -n ca-incident rollout status deployment/checkout-api-pinned --timeout=180s
+          until [ "$(count checkout-api-pinned 'CONFIG_LOADED config_key=pool.maxConnections value=16 ')" -ge 1 ]; do
+            if [ $(( $(date +%s) - t0 )) -ge 300 ]; then echo "FAIL: the pinned pod did not load 16"; exit 1; fi
+            sleep 2
+          done
+          echo "checkout-api-pinned started on 16 (+$(( $(date +%s) - t0 )) s)"
+          sleep 10   # let the Deployment and ReplicaSet status settle before the session (no update during it)
+          reloads4=$(count checkout-api 'CONFIG_RELOADED config_key=pool.maxConnections value=4 ')
+          symptoms=$(count checkout-api 'POOL_EXHAUSTED')
+          start=$(date +%s)
+          python -I tools/collect_k8s.py --server "$SERVER" --ca-file "$CRED/ca.crt" --token-file "$CRED/token" \
+            --namespace ca-incident --cluster-id ca-kind-synthetic --recording-id ca-r2-mixed --out "$RUNNER_TEMP/cfg-mixed" \
+            --watch-seconds 210 --probe-interval 5 --final-wait 60 --ordering-rules 0.3 --causal-rules 0.2 --pod-logs \
+            --incident-window 20:200 --no-events --configmap-declaration "$RUNNER_TEMP/cfg-declaration.json" &
+          pid=$!
+          sleep 35
+          "$KUBECTL" -n ca-incident patch configmap checkout-api-limits --type merge -p '{"data":{"pool.maxConnections":"4"}}'
+          echo "projection patched to 4 at +$(( $(date +%s) - start )) s"
+          until [ "$(count checkout-api 'CONFIG_RELOADED config_key=pool.maxConnections value=4 ')" -gt "$reloads4" ]; do
+            if [ $(( $(date +%s) - start )) -ge 150 ]; then echo "FAIL: no reload of 4 by +150 s"; kill "$pid" || true; exit 1; fi
+            sleep 2
+          done
+          echo "checkout-api reloaded 4 by +$(( $(date +%s) - start )) s"
+          until [ "$(count checkout-api 'POOL_EXHAUSTED')" -ge $(( symptoms + 3 )) ]; do
+            if [ $(( $(date +%s) - start )) -ge 190 ]; then echo "FAIL: the symptom episode did not end by +190 s"; kill "$pid" || true; exit 1; fi
+            sleep 2
+          done
+          echo "three POOL_EXHAUSTED reports by +$(( $(date +%s) - start )) s"
+          wait "$pid"
+          if [ "$(count checkout-api-pinned 'CONFIG_RELOADED')" -ne 0 ]; then echo "FAIL: the subPath consumer reloaded"; exit 1; fi
+          echo "checkout-api-pinned never reloaded: 16 stayed in force there (subPath)"
+          python -I tests/kind/configmap_checks.py live --out "$RUNNER_TEMP/cfg-mixed" --token-file "$CRED/token" --expect mixed
+          "$KUBECTL" -n ca-incident delete deployment checkout-api-pinned --cascade=foreground --wait=true
+          "$KUBECTL" -n ca-incident wait --for=delete pod -l app=checkout-api-pinned --timeout=120s || true
+
+      # Live B4: a projection value that names the canary Secret. Kubernetes authorization does not inspect
+      # ConfigMap contents, so the write succeeds; the collector must treat it as an invalid value (a gap, never a
+      # change), never follow the reference, and never persist it. The audit step below shows no Secret request.
+      - name: "Live B4: a projection value naming the canary Secret is an invalid-value gap, never followed"
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          set -eu
+          python -I tools/collect_k8s.py --server "$SERVER" --ca-file "$CRED/ca.crt" --token-file "$CRED/token" \
+            --namespace ca-incident --cluster-id ca-kind-synthetic --recording-id ca-r2-b4 --out "$RUNNER_TEMP/cfg-b4" \
+            --watch-seconds 40 --probe-interval 5 --final-wait 30 --ordering-rules 0.3 --pod-logs \
+            --incident-window 5:35 --no-events --configmap-declaration "$RUNNER_TEMP/cfg-declaration.json" &
+          pid=$!
+          sleep 12
+          "$KUBECTL" -n ca-incident patch configmap checkout-api-limits --type merge -p '{"data":{"pool.maxConnections":"secretKeyRef:checkout-db"}}'
+          wait "$pid"
+          python -I tests/kind/configmap_checks.py live --out "$RUNNER_TEMP/cfg-b4" --token-file "$CRED/token" --expect value_invalid
+          if grep -rqF "secretKeyRef:checkout-db" "$RUNNER_TEMP/cfg-b4"; then echo "FAIL: the value naming the Secret was written"; exit 1; fi
+
+      - name: Install the hash-locked database driver tree
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          python -m venv .venv-db
+          .venv-db/bin/python -m pip install --disable-pip-version-check --require-hashes --no-deps \
+            --only-binary=:all: -r requirements-db.txt
+
+      - name: "Database-verified replay of the live R2 bundle (profile 5, migration 0010, its own disposable PostgreSQL)"
+        if: steps.paths.outputs.run == 'true'
+        env:
+          CA_PG_DEMO_PORT: "0"
+        run: |
+          set -eu
+          .venv-db/bin/python -I tools/create_investigation.py "$RUNNER_TEMP/cfg-live/bundle" --json > "$RUNNER_TEMP/cfg-db.json"
+          python -I tests/kind/kind_checks.py db --json "$RUNNER_TEMP/cfg-db.json" --expect resolved
+
+      - name: API server audit log (Metadata level) shows the denials and nothing served beyond the projection
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          set -eu
+          sleep 5
+          docker exec "$CLUSTER-control-plane" cat /var/log/kubernetes/audit/audit.log > "$RUNNER_TEMP/cfg-audit.log"
+          python -I tests/kind/configmap_checks.py audit --log "$RUNNER_TEMP/cfg-audit.log" --requests "$RUNNER_TEMP/cfg-requests.json"
+          if grep -qF "$(cat "$CRED/token")" "$RUNNER_TEMP/cfg-audit.log"; then echo "FAIL: token in the audit log"; exit 1; fi
+
+      - name: Delete the cluster and the credentials
+        if: always() && steps.paths.outputs.run == 'true'
+        run: |
+          "${KIND:-kind}" delete cluster --name "${CLUSTER:-none}" || true
+          rm -rf "${CRED:-/nonexistent}" "$RUNNER_TEMP"/cfg-* "$RUNNER_TEMP/ca-audit" .venv-db
+          if docker ps --format '{{.Names}}' | grep -q "${CLUSTER:-none}"; then echo "FAIL: cluster container left behind"; exit 1; fi
+
   # CA-P2-007a: a smoke test of the evaluation driver on one disposable kind cluster (repetition 0 of P1).
   # It checks the harness, not the product's accuracy: its record is never part of an evaluation run, which
   # happens only on eval/ca-p2-007a-run-* branches (.github/workflows/incident-eval.yml). Not a required check.

@@ -50,7 +50,8 @@ class MigrationDiscoveryTests(unittest.TestCase):
                                                       "0006_kind_registry_versions.sql",
                                                       "0007_evidence_binding_records.sql",
                                                       "0008_watch_contract_versions.sql",
-                                                      "0009_pod_log_kinds.sql"])
+                                                      "0009_pod_log_kinds.sql",
+                                                      "0010_configmap_change_brackets.sql"])
         for m in found:
             self.assertEqual(len(m.sha256), 64)
             self.assertTrue(m.sql.isascii())

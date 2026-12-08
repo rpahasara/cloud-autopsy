@@ -100,7 +100,7 @@ class KindsV2DatabaseTests(unittest.TestCase):
     def test_the_database_refuses_a_plan_pinning_an_unsupported_version(self):
         loaded = self.created[ev.KIND_REGISTRY_VERSION_V2][0]
         record = loaded.plan.to_record()
-        record["contract_versions"]["observation-kinds"] = "ca-observation-kinds/0.5-provisional"  # 0.4 exists since 0009
+        record["contract_versions"]["observation-kinds"] = "ca-observation-kinds/0.6-provisional"  # 0.5 exists since 0010
         record["plan_id"] = "unsupported-version"
         planner = self.fx.connect("ca_planner")
         with self.assertRaises(DbError) as ctx:

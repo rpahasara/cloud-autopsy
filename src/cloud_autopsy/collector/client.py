@@ -103,6 +103,38 @@ def build_watch_path(resource, namespace, resource_version, timeout_seconds):
             f"&allowWatchBookmarks=true&timeoutSeconds={timeout_seconds}")
 
 
+# CA-P2-007c R2 (D8): ConfigMaps are NOT in ``LIST_PATHS``; ``build_path`` and ``build_watch_path`` keep refusing
+# them. A declared projection ConfigMap is read only through the two builders below, which always carry
+# ``fieldSelector=metadata.name=<name>`` (the only form a ``resourceNames``-restricted Role authorizes for list and
+# watch) and never a continue token: a field-selected list holds at most one object.
+CONFIGMAP_PATH = "/api/v1/namespaces/{ns}/configmaps"
+CONFIGMAP_NAME = re.compile(r"[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?", re.ASCII)
+MAX_CONFIGMAP_BYTES = 65_536   # one list page or one watch line holding one projection ConfigMap
+
+
+def _configmap_base(namespace, name):
+    if not isinstance(namespace, str) or not NAMESPACE.fullmatch(namespace):
+        raise CollectorError("namespace_invalid")
+    if not isinstance(name, str) or not CONFIGMAP_NAME.fullmatch(name):
+        raise CollectorError("configmap_name_invalid")
+    return CONFIGMAP_PATH.format(ns=namespace) + f"?fieldSelector=metadata.name%3D{name}"
+
+
+def build_configmap_path(namespace, name):
+    """``GET`` list of the one declared ConfigMap ``name``, field-selected (a consistent read, limit 1)."""
+    return _configmap_base(namespace, name) + "&limit=1"
+
+
+def build_configmap_watch_path(namespace, name, resource_version, timeout_seconds):
+    """Watch of the one declared ConfigMap ``name``, field-selected, from ``resource_version`` (F3 rule)."""
+    if not rv.is_valid(resource_version):
+        raise CollectorError("resource_version_invalid")
+    if type(timeout_seconds) is not int or not 1 <= timeout_seconds <= 600:
+        raise CollectorError("timeout_invalid")
+    return (_configmap_base(namespace, name) + f"&watch=1&resourceVersion={resource_version}"
+            f"&allowWatchBookmarks=true&timeoutSeconds={timeout_seconds}")
+
+
 POD_NAME = re.compile(r"[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?", re.ASCII)
 CONTAINER_NAME = re.compile(r"[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?", re.ASCII)
 
