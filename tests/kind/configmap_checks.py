@@ -270,10 +270,12 @@ def live(args):
         print(f"reload: {o['source_ref']} fields {o['attributes']['fields']} bracket {_bracket(o)}")
     print(f"symptoms: {len(symptoms)} POOL_EXHAUSTED lines; first bracket {symptoms and _bracket(symptoms[0])}")
     print(f"batches: {[(b['query_id'], b['outcome'], b['reason']) for b in conversion.batch_records]}")
+    if any(b["outcome"] not in ("complete", "empty") for b in conversion.batch_records):
+        _diagnostics(conversion)
     if [b["outcome"] for b in batches] != ["complete"]:
         fail(f"the ConfigMap batch is not complete: {[b['outcome'] for b in batches]}")
     if args.expect == "mixed":
-        _mixed(first, conversion, outcome)
+        _mixed(first, conversion, outcome, out, args.pinned_prefix)
         return
     if outcome["status"] != "resolved" or outcome["mechanism"] != "config_limit_reduction":
         fail(f"the live R2 investigation is {outcome['status']} {outcome.get('mechanism')} "
@@ -306,40 +308,89 @@ def live(args):
 PINNED_POD = "checkout-api-pinned-"
 
 
-def _mixed(inv, conversion, outcome):
+def _diagnostics(conversion):
+    """Sanitized developer-test diagnostics, printed into the CI job log (no values, bodies or credentials): every
+    batch outcome, every pod-log gap with its reason, and each container instance's continuity summary."""
+    logs = conversion.report.get("pod_logs") or {}
+    print("diagnostics: batches " + json.dumps([[b["query_id"], b["outcome"], b["reason"]]
+                                                for b in conversion.batch_records]))
+    print("diagnostics: pod-log gaps " + json.dumps(logs.get("gaps", [])))
+    for key, info in sorted((logs.get("instances") or {}).items()):
+        print("diagnostics: instance " + json.dumps({"instance": key, **{k: info.get(k) for k in (
+            "pod", "first_seq", "last_seq", "lines", "stopped", "covered_to_end", "handshake_bounds", "reasons")}}))
+
+
+def _observations_by_id(out):
+    """Evidence ID -> recorded observation, derived exactly as the evidence contract does on ingest."""
+    from cloud_autopsy.app import bundle as B
+    from cloud_autopsy.contracts import evidence as ev
+    bundle = B.load(out / "bundle")
+    return {ev.observe(o, source_id=b["source_id"], registry=bundle.registry,
+                       kind_registry_version=bundle.plan.kind_registry_version).evidence_id: o
+            for b in bundle.batches for o in b["observations"]}
+
+
+def _mixed(inv, conversion, outcome, out, prefix=PINNED_POD):
     """D14 amendment, live: checkout-api reloads 4 and reports the symptom while checkout-api-pinned, mounting the
-    same projection through subPath (never updated by Kubernetes), keeps 16. Never confirmed; the chain itself
-    still holds; the pinned pod's value and pod record are cited by consumption_consistent."""
-    if outcome["status"] == "resolved":
-        fail(f"mixed consumption was confirmed: {outcome}")
+    same projection through subPath (never updated by Kubernetes), keeps 16. Required:
+    - every batch clean (complete or empty) and no limiting gap, so the abstention is attributable to consumption
+      consistency and not to acquisition;
+    - not confirmed; the four chain prerequisites satisfied; consumption_consistent unknown; no contradiction;
+    - cited by consumption_consistent: a log line of the pinned pod carrying the conflicting value 16, and that
+      same pod's record (same pod UID), which mounts the projection through subPath."""
+    unclean = [(b["query_id"], b["outcome"], b["reason"]) for b in conversion.batch_records
+               if b["outcome"] not in ("complete", "empty")]
     hypothesis = next(h for h in inv.result["hypotheses"]
                       if h["mechanism"] == "config_limit_reduction" and h["change_evidence_id"])
+    if unclean or hypothesis["limiting_gap_ids"] or "limiting_evidence_gaps" in outcome["reasons"]:
+        _diagnostics(conversion)
+        fail(f"the mixed-consumption session is not clean: unclean batches {unclean}, limiting gaps "
+             f"{hypothesis['limiting_gap_ids']}: the abstention would not be attributable to consumption consistency")
+    if outcome["status"] == "resolved":
+        fail(f"mixed consumption was confirmed: {outcome}")
     prereqs = {p["key"]: p for p in hypothesis["prerequisites"]}
     for key in ("change_observed", "limit_reduced", "loaded_by_mounting_pod_after_change", "symptom_after_load"):
         if prereqs[key]["result"] != "satisfied":
             fail(f"the checkout-api chain does not hold ({key} {prereqs[key]['result']}): not a mixed-consumption case")
     consistency = prereqs["consumption_consistent"]
-    if consistency["result"] != "unknown" or consistency["reason"] not in ("mixed_configuration_consumption",
-                                                                           "consumption_order_unknown"):
-        fail(f"consumption_consistent is {consistency['result']} {consistency['reason']}, expected unknown")
+    reason = consistency["reason"]
+    if consistency["result"] != "unknown" or reason not in ("mixed_configuration_consumption",
+                                                            "consumption_order_unknown"):
+        fail(f"consumption_consistent is {consistency['result']} {reason}, expected unknown")
+    if reason not in outcome["reasons"]:
+        fail(f"the outcome does not carry the consumption reason {reason}: {outcome['reasons']}")
     if hypothesis["contradictions"]:
         fail("another pod's value became a contradiction")
-    entries = {e["evidence_id"]: e for e in inv.result["timeline"]["entries"]}
-    cited = {(entries[i]["observation_kind"], entries[i]["entity"]["name"]) for i in consistency["evidence_ids"]
-             if i in entries}
-    pinned = sorted(name for kind, name in cited if name.startswith(PINNED_POD))
-    if not {("log_line", n) for n in pinned} or not {("pod", n) for n in pinned} & cited:
-        fail(f"the pinned pod's value and pod record are not cited: {sorted(cited)}")
-    pods = [o for b in conversion.batch_records for o in b["observations"]
-            if o["observation_kind"] == "pod" and o["entity"]["name"].startswith(PINNED_POD)]
-    if not pods or not all(any(v["configmap"] == "checkout-api-limits" and v["sub_path"]
-                               for v in o["attributes"]["configmap_volumes"]) for o in pods):
-        fail("the pinned pod is not recorded as mounting the projection through subPath")
-    print(f"MIXED (live): outcome {outcome['status']} {outcome['reasons']}; consumption_consistent "
-          f"{consistency['result']} {consistency['reason']}; {len(consistency['evidence_ids'])} cited, including "
-          f"{pinned[0]} (subPath mount, value 16 in force); orderings "
-          f"{sorted({(o['order'], o['basis']) for o in consistency['orderings']})}; chain prerequisites satisfied; "
-          f"no contradiction")
+    observations = _observations_by_id(out)
+    missing = [i for i in consistency["evidence_ids"] if i not in observations]
+    if missing:
+        fail(f"cited evidence not found in the bundle: {missing}")
+    cited = [observations[i] for i in consistency["evidence_ids"]]
+    pinned_logs = [o for o in cited if o["observation_kind"] == "log_line"
+                   and o["entity"]["name"].startswith(prefix)
+                   and o["attributes"]["fields"].get("config_key") == "pool.maxConnections"
+                   and o["attributes"]["fields"].get("value") == "16"]
+    pinned_pods = {o["source_uid"]: o for o in cited if o["observation_kind"] == "pod"
+                   and o["entity"]["name"].startswith(prefix)}
+    pairs = [(log, pinned_pods[log["source_uid"]]) for log in pinned_logs
+             if log["source_uid"] in pinned_pods
+             and pinned_pods[log["source_uid"]]["entity"]["name"] == log["entity"]["name"]]
+    if not pairs:
+        fail("consumption_consistent does not cite a pinned-pod line carrying 16 together with that same pod's "
+             f"record: {sorted((o['observation_kind'], o['entity']['name']) for o in cited)}")
+    log, pod = pairs[0]
+    if not any(v["configmap"] == "checkout-api-limits" and v["sub_path"] for v in pod["attributes"]["configmap_volumes"]):
+        fail("the cited pinned pod record does not mount the projection through subPath")
+    ids = {o["source_ref"]: i for i, o in observations.items()}
+    log_id = ids[log["source_ref"]]
+    orderings = [o for o in consistency["orderings"] if log_id in (o["a"], o["b"])]
+    if not orderings:
+        fail("the pinned pod's conflicting line is cited without the ordering that decided it")
+    print(f"MIXED (live): all batches clean, no limiting gap; outcome {outcome['status']} {outcome['reasons']}; "
+          f"consumption_consistent {consistency['result']} {reason}; {len(consistency['evidence_ids'])} cited, "
+          f"including {log['source_ref']} (value 16) and the record of the same pod {pod['entity']['name']} "
+          f"(uid bound, subPath mount); its orderings {sorted({(o['order'], o['basis']) for o in orderings})}; "
+          f"chain prerequisites satisfied; no contradiction")
 
 
 def main():
@@ -357,6 +408,7 @@ def main():
     p.add_argument("--out", required=True)
     p.add_argument("--token-file", required=True)
     p.add_argument("--expect", required=True, choices=("resolved", "value_invalid", "mixed"))
+    p.add_argument("--pinned-prefix", default=PINNED_POD, help="name prefix of the subPath consumer (mixed only)")
     args = parser.parse_args()
     {"rbac": rbac, "audit": audit, "live": live}[args.command](args)
 

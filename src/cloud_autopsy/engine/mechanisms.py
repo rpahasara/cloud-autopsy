@@ -40,8 +40,9 @@ changing none of them. Consumption lines are ``CONFIG_LOADED``/``CONFIG_RELOADED
 on pods that mount the ConfigMap in the change's scope; one whose ``value_sha256`` is not the new value's is
 *conflicting*. A *chain* is a (load of the new value, symptom) pair that already satisfies
 ``symptom_after_load`` (change < load < symptom, strictly). Everything is judged at each chain's symptom.
-1. Each chain, on its own pod (lines provably before the change are before the load, so they are history):
-   a conflicting line strictly before the load is superseded and one strictly after the symptom is not in
+1. Each chain, on its own pod: every conflicting line, including one whose time is before the change (never
+   filtered out early, so a sequence/time conflict is always seen), is compared with the load and the symptom.
+   A conflicting line strictly before the load is superseded and one strictly after the symptom is not in
    force at it; strictly between, the chain is *broken*; otherwise (an order that cannot be established) the
    chain is *unknown*.
 2. A symptom is *supported* when one of its chains counts, *unknown* when none counts and one is unknown, else
@@ -50,7 +51,8 @@ on pods that mount the ConfigMap in the change's scope; one whose ``value_sha256
 3. Every other trusted mounting pod, at each supported symptom, including pods with chains of their own and
    values loaded before the change: a conflicting line strictly after the symptom is not in force at it.
    Otherwise it is superseded only by a load of the new value on that pod strictly after it and strictly
-   before the symptom; convergence after the symptom supersedes nothing. Not superseded and strictly before
+   before the symptom; convergence after the symptom supersedes nothing. Every replacement is compared (no
+   early exit), so a conflict with any of them is seen. Not superseded and strictly before
    the symptom (directly, or by being before the change) with no replacement that could precede the symptom:
    *mixed*. Anything else: *uncertain*.
 4. Result, in this order: any sequence/time conflict, unknown symptom or uncertain line: ``unknown``
@@ -400,8 +402,9 @@ def _consumption_consistency(ctx, change, key, mounting, mounting_ambiguous, cha
     if not chains:
         return _prereq(name, UNSATISFIED, [change], reason="no_consumption_chain")
 
-    # 1. Each chain on its own pod. Lines provably before the change are before the chain's load (the chain
-    #    orders change < load < symptom), so only the rest are compared.
+    # 1. Each chain on its own pod. Every conflicting line is compared with the load and the symptom, including
+    #    one whose time is before the change: it is superseded by time order, unless its sequence number
+    #    contradicts that order, which is a conflict (no early filter may hide it).
     status_by_symptom = {}
     for load, sym, chain_order in chains:
         note(load, sym, chain_order)
@@ -409,7 +412,7 @@ def _consumption_consistency(ctx, change, key, mounting, mounting_ambiguous, cha
         status = "unknown" if note(load, sym, own).basis == SEQUENCE_TIME_CONFLICT else "counted"
         strict = possible = False
         pod = _pod_key(load, load.attributes["pod"])
-        for other in conflicting(_not_before(ctx, change, lines([pod]))):
+        for other in conflicting(lines([pod])):
             before_load, after_load = _line_order(ctx, other, load), _line_order(ctx, load, other)
             before_sym, after_sym = _line_order(ctx, other, sym), _line_order(ctx, sym, other)
             if SEQUENCE_TIME_CONFLICT in {o.basis for o in (before_load, after_load, before_sym, after_sym)}:
@@ -464,8 +467,7 @@ def _consumption_consistency(ctx, change, key, mounting, mounting_ambiguous, cha
                     if o1.order == ti.BEFORE and o2.order == ti.BEFORE:
                         note(other, later, o1)
                         note(later, sym, o2)
-                        superseded = True
-                        break
+                        superseded = True        # no early exit: every replacement is compared (D14)
                     if o1.order != ti.AFTER and o2.order != ti.AFTER:
                         note(other, later, o1)
                         note(later, sym, o2)

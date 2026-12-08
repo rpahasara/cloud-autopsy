@@ -23,6 +23,7 @@ pipeline are in tests/collector/test_configmap_session.py.
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import test_ordering_rules as T
@@ -509,6 +510,75 @@ class B2SeveralChains(AmendmentBase):
         inv = self.run4(spec5(pods=[mounting_pod(), pod_b()],
                               logs=[reload_(), symptom(), reload_b("4", 140, seq=31), symptom_b(200, 35)]))
         self.assert_resolved(inv)
+
+
+
+# ------------------------------------------------------------------------- D14 final correctness amendment
+PROBE_6_VARIANTS = [(seq, second) for seq in range(20, 31) for second in (145, 150, 155)]   # 33 variants
+
+
+def probe_5():
+    """A conflicting 16 on the chain pod whose bracket [10:01:30, 10:01:31] is strictly before the change but whose
+    seq 35 lies between the reload's 30 and the symptom's 40."""
+    return spec5(logs=[reload_(), mark(reload_(seq=35, observed=at(90), value="16"), 51), symptom()])
+
+
+def probe_6(seq, second, reverse=False):
+    """Pod b loads 8 (seq 31, 10:02:20). Replacement R1 = 4 (seq 40, at ``second``) supersedes it before a's
+    symptom; replacement R2 = 4 (seq ``seq`` <= 30, 10:02:40) is later in time but lower in sequence than the 8."""
+    logs = [reload_(), symptom(), mark(reload_b("8", 140, seq=31), 61), reload_b("4", second, seq=40),
+            mark(reload_b("4", 160, seq=seq), 62)]
+    return spec5(pods=[mounting_pod(), pod_b()], logs=list(reversed(logs)) if reverse else logs)
+
+
+def _reversed_context(original):
+    """A ``_Context.__init__`` that iterates every per-pod evidence list in reverse order."""
+    def init(self, inp):
+        original(self, inp)
+        for table in (self.logs_by_key, self.pods_by_key):
+            for key in table:
+                table[key] = list(reversed(table[key]))
+    return init
+
+
+class A3FinalCorrections(AmendmentBase):
+    CONFLICT = ("unordered", M.SEQUENCE_TIME_CONFLICT)
+
+    def test_probe_5_a_line_before_the_change_is_never_filtered_out(self):
+        """Reported defect 1 (final verification of 5fa6c60): ``_not_before`` dropped this line on the chain pod,
+        so its sequence/time conflict was never seen and the case resolved."""
+        inv = self.run4(probe_5())
+        self.assert_ambiguous(inv, "consumption_order_unknown")
+        self.assertIn(self.CONFLICT, self.bases(inv))
+        self.assert_cited(inv, 51, M.SEQUENCE_TIME_CONFLICT)
+
+    def test_probe_6_no_replacement_conceals_a_conflict_in_any_variant(self):
+        """Reported defect 2: the loop stopped at the first superseding replacement; 21 of these 33 variants
+        resolved. Now every variant is unknown, with the 8 and the conflicting replacement cited."""
+        for seq, second in PROBE_6_VARIANTS:
+            with self.subTest(r2_seq=seq, r1_second=second):
+                inv = self.run4(probe_6(seq, second))
+                self.assert_ambiguous(inv, "consumption_order_unknown")
+                self.assertIn(self.CONFLICT, self.bases(inv))
+                self.assert_cited(inv, 61, M.SEQUENCE_TIME_CONFLICT)
+                self.assert_cited(inv, 62, M.SEQUENCE_TIME_CONFLICT)
+
+    def test_evidence_iteration_order_never_changes_the_result(self):
+        """With every per-pod list the rule iterates reversed, the result is byte-identical. With the input
+        observations reversed, the bundle (and so the result's ``inputs`` binding and digest) differs, but every
+        hypothesis (prerequisites, citations, orderings) and the outcome are identical."""
+        cases = [("probe 5", probe_5(), probe_5()), ("mixed", mixed_spec(), mixed_spec()),
+                 ("single", spec5(), spec5())]
+        cases += [(f"probe 6 {seq}/{second}", probe_6(seq, second), probe_6(seq, second, reverse=True))
+                  for seq, second in PROBE_6_VARIANTS]
+        for name, spec, reversed_input in cases:
+            with self.subTest(case=name):
+                base = self.run4(spec)
+                other = self.run4(reversed_input).result
+                self.assertEqual((other["hypotheses"], other["outcome"]),
+                                 (base.result["hypotheses"], base.result["outcome"]))
+                with mock.patch.object(M._Context, "__init__", _reversed_context(M._Context.__init__)):
+                    self.assertEqual(self.run4(spec).result_bytes, base.result_bytes)
 
 
 if __name__ == "__main__":

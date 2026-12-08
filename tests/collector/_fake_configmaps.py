@@ -39,6 +39,7 @@ def stream_resource(name):
 
 class ConfigMapCluster(FL.LogCluster):
     def __init__(self, allowed=("checkout-api-limits",), **kw):
+        self.sub_path_pods = set()
         super().__init__(**kw)
         self.allowed = tuple(allowed)
         self.cm_denied = []
@@ -152,6 +153,9 @@ class ConfigMapCluster(FL.LogCluster):
         obj["spec"]["volumes"] = [{"name": f"v{n}", "configMap": {"name": m}} for n, m in enumerate(mounts)]
         obj["spec"]["containers"][0]["volumeMounts"] = [{"name": f"v{n}", "mountPath": f"/etc/ca-limits-{n}",
                                                          "readOnly": True} for n, _ in enumerate(mounts)]
+        if name in self.sub_path_pods:   # mounted through subPath, as the live pinned consumer is
+            for mount in obj["spec"]["containers"][0]["volumeMounts"]:
+                mount["subPath"] = "pool.maxConnections"
         return obj
 
 
@@ -217,6 +221,7 @@ def record_positive(tmp, name="out", rule_profile=3, cm_uid="0c0c0c0c-0000-4000-
         workload = cluster.spawn(POD, POD_UID)
         workload.write(config_line("CONFIG_LOADED", "16"))
         if pinned:   # D14 amendment: a second consumer that keeps 16 (as a subPath mount does) and never reloads
+            cluster.sub_path_pods.add(PINNED_POD)
             cluster.spawn(PINNED_POD, PINNED_UID).write(config_line("CONFIG_LOADED", "16"))
         thread, errors = run_timed([
             (1.6, lambda: cluster.set_data(value="4")),

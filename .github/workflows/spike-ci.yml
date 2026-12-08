@@ -887,29 +887,37 @@ jobs:
           python -I tools/create_investigation.py --offline "$RUNNER_TEMP/cfg-live/bundle"
 
       # Live mixed consumption (D14 amendment): a second consumer, checkout-api-pinned, mounts the same projection
-      # through subPath, which Kubernetes never updates. The projection is restored to 16 (checkout-api reloads
-      # it), the pinned pod starts on 16, and only then is a fresh session recorded in which the projection is
-      # lowered to 4: checkout-api reloads 4 and reports the symptom while the pinned pod keeps 16. Nothing is
-      # injected; the expected result is "not confirmed", with the chain intact and the pinned pod cited.
+      # through subPath, which Kubernetes never updates. Before collection: the projection is restored to 16;
+      # checkout-api gets a fresh instance (rollout restart; the old pod is fully deleted first), because the
+      # instance from the earlier sessions has logged past the collector's declared per-instance byte budget
+      # (65,536 bytes), which run 48065519962 showed as a partial pod-log batch; the pinned pod starts on 16. Then
+      # a fresh session lowers the projection to 4: checkout-api reloads 4 and reports the symptom while the
+      # pinned pod keeps 16. Nothing is injected and no limit is raised; the checker requires every batch clean,
+      # no limiting gap, "not confirmed" with the chain intact, and the pinned pod's 16 and pod record cited.
       - name: "Live mixed consumption: a subPath consumer keeps 16 while checkout-api reloads 4 (rules 4, never confirmed)"
         if: steps.paths.outputs.run == 'true'
         run: |
           set -eu
           count() { "$KUBECTL" -n ca-incident logs "deployment/$1" | grep -c "$2" || true; }
           t0=$(date +%s)
-          before16=$(count checkout-api 'CONFIG_RELOADED config_key=pool.maxConnections value=16 ')
           "$KUBECTL" -n ca-incident patch configmap checkout-api-limits --type merge -p '{"data":{"pool.maxConnections":"16"}}'
-          until [ "$(count checkout-api 'CONFIG_RELOADED config_key=pool.maxConnections value=16 ')" -gt "$before16" ]; do
-            if [ $(( $(date +%s) - t0 )) -ge 150 ]; then echo "FAIL: checkout-api did not reload 16 by +150 s"; exit 1; fi
+          old=$("$KUBECTL" -n ca-incident get pods -l app=checkout-api -o jsonpath='{.items[*].metadata.name}')
+          "$KUBECTL" -n ca-incident rollout restart deployment/checkout-api
+          "$KUBECTL" -n ca-incident rollout status deployment/checkout-api --timeout=180s
+          for p in $old; do "$KUBECTL" -n ca-incident wait --for=delete "pod/$p" --timeout=120s; done
+          until [ "$(count checkout-api 'CONFIG_LOADED config_key=pool.maxConnections value=16 ')" -ge 1 ]; do
+            if [ $(( $(date +%s) - t0 )) -ge 240 ]; then echo "FAIL: the fresh checkout-api did not load 16"; exit 1; fi
             sleep 2
           done
+          echo "projection back at 16; checkout-api restarted on 16 (old instance $old deleted)"
           "$KUBECTL" apply -f deploy/kind/incident-r2-pinned.yaml
           "$KUBECTL" -n ca-incident rollout status deployment/checkout-api-pinned --timeout=180s
           until [ "$(count checkout-api-pinned 'CONFIG_LOADED config_key=pool.maxConnections value=16 ')" -ge 1 ]; do
             if [ $(( $(date +%s) - t0 )) -ge 300 ]; then echo "FAIL: the pinned pod did not load 16"; exit 1; fi
             sleep 2
           done
-          echo "projection back at 16, checkout-api reloaded it, checkout-api-pinned started on 16 (+$(( $(date +%s) - t0 )) s)"
+          echo "checkout-api-pinned started on 16 (+$(( $(date +%s) - t0 )) s)"
+          sleep 10   # let the Deployment and ReplicaSet status settle before the session (no update during it)
           reloads4=$(count checkout-api 'CONFIG_RELOADED config_key=pool.maxConnections value=4 ')
           symptoms=$(count checkout-api 'POOL_EXHAUSTED')
           start=$(date +%s)

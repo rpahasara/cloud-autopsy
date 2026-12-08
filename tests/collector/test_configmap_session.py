@@ -19,6 +19,8 @@ Checks (B1-B16 / G1-G13 numbering of the R2 GO):
 
 import json
 import shutil
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -236,6 +238,15 @@ class Positive(Base):
         names = {e["entity"]["name"] for e in inv.result["timeline"]["entries"]
                  if e["evidence_id"] in prereqs["consumption_consistent"]["evidence_ids"]}
         self.assertIn(FC.PINNED_POD, names)
+        # The live mixed-consumption checker, run on this recording: it accepts it (clean batches, the abstention
+        # is consumption consistency, the second pod's 16 and its own pod record cited) and refuses "resolved".
+        checker = Path(__file__).resolve().parents[1] / "kind" / "configmap_checks.py"
+        for expect, code in (("mixed", 0), ("resolved", 1)):
+            with self.subTest(expect=expect):
+                run = subprocess.run([sys.executable, "-I", str(checker), "live", "--out", str(out), "--token-file",
+                                      str(self.tmp / "token"), "--expect", expect, "--pinned-prefix", FC.PINNED_POD],
+                                     capture_output=True, text=True, timeout=300)
+                self.assertEqual(run.returncode, code, run.stdout[-2000:] + run.stderr[-2000:])
         p3, _ = FC.record_positive(self.tmp, name="mixed3", rule_profile=3, pinned=True)
         self.assertEqual(C.investigate_offline(B.load(p3 / "bundle")).result["outcome"]["status"], "resolved")
 

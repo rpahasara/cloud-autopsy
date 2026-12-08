@@ -362,7 +362,7 @@ Unknown profiles (5, …), unknown catalogs and any mixture that is not exactly 
 1. *Consumption lines:* `CONFIG_LOADED` or `CONFIG_RELOADED` lines whose typed `config_key` is the change's key, on pods that mount the changed ConfigMap, in the change's cluster and namespace. Lines for another key, or on pods that do not mount the projection, are never considered.
 2. *Conflicting:* a consumption line whose `value_sha256` differs from the change's `after_value_sha256`. Values are compared only by digest.
 3. *Chain:* a (load of the new value, symptom) pair that already satisfies `symptom_after_load`, so change < load < symptom strictly. With no chain: `unsatisfied` (`no_consumption_chain`).
-4. *Each chain, on its own pod.* Lines provably before the change are before the load, so they are history. For every other conflicting line:
+4. *Each chain, on its own pod.* **Every** conflicting line is compared with the load and the symptom, including one whose time is before the change. Such a line is superseded by time order, unless its sequence number contradicts that order, which is a conflict. No early filter may hide a conflict (final amendment). For each conflicting line:
    - strictly before the load: superseded;
    - strictly after the symptom: not in force at it;
    - strictly between the load and the symptom: the chain is **broken**;
@@ -375,7 +375,7 @@ Unknown profiles (5, …), unknown catalogs and any mixture that is not exactly 
    With no supported symptom: `unknown` (`consumption_order_unknown`) if any symptom is unknown or any conflict was found, else `unsatisfied` (`value_superseded_before_symptom`).
 6. *Every other trusted mounting pod, at each supported symptom.* This includes pods with complete chains of their own, and values loaded before the change.
    - A conflicting line strictly after the symptom is not in force at it.
-   - Otherwise it is **superseded** only by a load of the new value on that pod that is strictly after it **and strictly before the symptom**. Convergence after the symptom supersedes nothing.
+   - Otherwise it is **superseded** only by a load of the new value on that pod that is strictly after it **and strictly before the symptom**. Convergence after the symptom supersedes nothing. **Every** replacement is compared, with no early exit at the first superseding one, so a conflict with any replacement is seen (final amendment).
    - A line not superseded that is strictly before the symptom (directly, or by being before the change), with no replacement that could precede the symptom, is **mixed**.
    - Anything else (an overlapping or incomparable replacement or line) is **uncertain**.
 7. *Result, in this order:*
@@ -464,5 +464,28 @@ The checker requires:
 - no contradiction.
 
 The pinned pod's start-up line is written before that session's collection begins, so it has no observed time. The expected reason is therefore `consumption_order_unknown` rather than `mixed_configuration_consumption`, which is verified offline only. The collector token for that job is 45 minutes (was 30) to cover the extra session.
+
+**D14 final correctness amendment (product owner, 2026-12-08).** Approved by "GO — PR #53 final D14 correctness amendment", starting from `5fa6c60`. The final verification of `5fa6c60` (CI run 48065519962, all eight jobs green) found two more ways a sequence/time conflict could be hidden. Both are fixed by a two-line change in `_consumption_consistency`:
+1. **Early filter.** On the chain's own pod, conflicting lines were first filtered with `_not_before(change)`. A line whose bracket was strictly before the change but whose `seq` lay between the reload and the symptom was dropped, its conflict never seen, and the case **resolved**. The filter is removed. Every conflicting line on the chain pod is compared (item 4), and a line before the change is still superseded by time unless its sequence contradicts it.
+2. **Early exit.** In the other-pod replacement loop, the first superseding replacement ended the loop, so a later replacement's conflict with the same line was never examined. Whether a case resolved depended on evidence iteration order: 21 of 33 variants **resolved**. The `break` is removed, and every replacement is compared (item 6).
+
+No uncertainty, contradiction, temporal-ordering or evidence-gap safeguard changed; both changes only add comparisons.
+
+*Regression tests* (`tests/engine/test_consumption_consistency.py`, class `A3FinalCorrections`):
+- probe 5;
+- all 33 probe-6 variants as subtests, each unknown, with the conflicting line and the conflicting replacement cited under `sequence_time_conflict`;
+- evidence-order invariance over probe 5, the R2-E1 case, the single-pod case and all 33 variants:
+  - with every per-pod evidence list the rule iterates reversed, the results are byte-identical;
+  - with the input observations reversed, the hypotheses (prerequisites, citations, orderings) and the outcome are identical (the result's input binding legitimately changes).
+
+Against the uncorrected code, these tests fail as follows: probe 5, the same 21 probe-6 variants, and all 33 order-invariance cases. Profiles 1–3 keep their pinned digests.
+
+*Live mixed-consumption control, strengthened.*
+- **Batches:** the checker requires every batch clean (complete or empty) and no limiting gap, so the abstention is attributable to consumption consistency. It prints sanitized diagnostics into the CI job log when any batch is not clean: batch outcomes, pod-log gap reasons, and per-instance continuity summaries.
+- **Citations:** it derives the cited evidence IDs from the bundle exactly as the evidence contract does. It then requires a cited line of the pinned pod carrying the conflicting value 16, the record of the **same** pod (same UID and name) mounting the projection through `subPath`, and the ordering that decided that line. The earlier assertion did not intersect the pinned log-line set with the cited evidence.
+- **Cause of the previous partial batch:** in run 48065519962 the session's pod-log batch was partial. `checkout-api` had then logged past the collector's declared per-instance byte budget (65,536 bytes; the history read alone exceeds it).
+- **Lifecycle fix:** before collection, `checkout-api` now gets a fresh instance (rollout restart, old pod fully deleted, status allowed to settle). No limit is raised, no evidence is discarded and no continuity is manufactured.
+- **Offline coverage:** the checker is also run offline on the fake mixed recording (accepted), and the same recording is refused as `resolved`.
+- **Artifacts:** diagnostics stay in the job log rather than an uploaded artifact, which would add a new third-party action to the supply-chain inventory.
 
 **Not authorized by D14:** changing rule profiles 1–3 or their results; any evaluator appointment, held-out family or independent evaluation; requalification K1–K4; accepting CA-DEC-006; integrating PR #53.
