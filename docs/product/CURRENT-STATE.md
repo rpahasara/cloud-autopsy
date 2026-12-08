@@ -1,0 +1,212 @@
+# Current state at the baseline
+
+**Status: PROPOSED inventory**, verified against the repository at `main` `72dac1142b732a1caf4b5d3033f03aff742fe162` on 2026-12-08.
+
+**Method.** Three read-only reviews were run, one each over governance documents, source code and CI, and Phase 2 records. Their key claims were then spot-checked against the code:
+- the synthesis mode;
+- the mechanism catalog;
+- the D12 lock;
+- loopback binding;
+- source kinds;
+- the disabled Reports view;
+- the absence of cloud SDKs;
+- PR and issue state;
+- repository visibility;
+- CI results.
+
+A capability is never classed as implemented on the strength of documentation alone. Status terms are defined in the [README](README.md).
+
+## 1. Summary
+
+Cloud Autopsy today is:
+- a **deterministic, evidence-first incident investigation engine for one Kubernetes namespace**;
+- developed and verified **only on synthetic data** in disposable kind clusters;
+- about 13,100 lines of standard-library Python in `src/`, with about 1,250 tests;
+- PostgreSQL 18.6, through a hash-locked pg8000 driver;
+- a read-only collector, contract-versioned evidence, an append-only store with verify-on-read results, two causal mechanisms, and a loopback-only read API and dashboard;
+- **no AI, no cloud-provider integration, no reporting export, no multi-tenancy, and no write path to infrastructure**.
+
+Every piece was built under the product owner's synthetic-only pre-gate development authorization ([CA-P2-003b-1](../phase2/ca-p2-003/ca-p2-003b-1.md)). No item has the specialist review its backlog row requires. No gate is passed. No CA-DEC decision is accepted.
+
+| Area | Overall status |
+|---|---|
+| Versioned evidence contracts | Internally verified |
+| Kubernetes read-only collection (one namespace) | Internally verified |
+| Evidence store and replay (PostgreSQL) | Internally verified |
+| Deterministic causal engine (2 mechanisms) | Internally verified |
+| Local read-only API and dashboard | Internally verified |
+| Evaluation infrastructure (development set, product kit) | Internally verified (development set); independent mode Blocked |
+| Supply-chain controls | Partially implemented |
+| AI-assisted reasoning | Not started in product (synthesis hard-disabled) |
+| Cloud providers (AWS, Azure, GCP, OCI, private, on-prem) | Not started |
+| Inventory, dependency graph, history across resources | Not started (Kubernetes evidence only) |
+| Security posture, compliance, FinOps | Not started |
+| Reporting and export | Not started (JSON API only) |
+| Remediation | Not started (prohibited by the charter) |
+| Multi-tenancy, SSO, RBAC, billing | Not started |
+
+## 2. Capability inventory
+
+### 2.1 Contracts and evidence identity
+
+| Capability | Status | Evidence |
+|---|---|---|
+| Canonical JSON profile `ca-jcs-profile/0.1-provisional` (RFC 8785 subset, integers only) | Internally verified | [`contracts/canonical.py`](../../src/cloud_autopsy/contracts/canonical.py), `tests/contracts/`, independent JS vector check |
+| Exact-match versioning | Internally verified | [`contracts/versioning.py`](../../src/cloud_autopsy/contracts/versioning.py) |
+| Timestamp provenance and clock intervals `ca-time-interval/0.2-provisional` | Internally verified | [`contracts/timeinterval.py`](../../src/cloud_autopsy/contracts/timeinterval.py) |
+| Evidence identity: SHA-256 over source, cluster, namespace, kind, source UID and version | Internally verified | [`contracts/evidence.py`](../../src/cloud_autopsy/contracts/evidence.py) |
+| Observation kinds 0.1 to 0.5 | Internally verified | `evidence.py`, kind CI jobs |
+| Acquisition batch 0.1 to 0.3 (watch and log-sequence continuity) | Internally verified | [`contracts/acquisition.py`](../../src/cloud_autopsy/contracts/acquisition.py) |
+| Run plan `ca-run-plan/0.2-provisional`; `SYNTHESIS_MODES = ("disabled",)` | Internally verified | [`contracts/plan.py`](../../src/cloud_autopsy/contracts/plan.py) |
+| Frozen-input manifest and gap policy | Internally verified | [`contracts/frozen_input.py`](../../src/cloud_autopsy/contracts/frozen_input.py) |
+| Contract profiles 1 to 5 | Internally verified | [`contracts/__init__.py`](../../src/cloud_autopsy/contracts/__init__.py) |
+| Source kinds `prometheus` and `loki` | Partially implemented: registered in the contract, used only in synthetic data; **no collector** | [`contracts/sources.py`](../../src/cloud_autopsy/contracts/sources.py) |
+| Provider-neutral resource identity across accounts, regions, tenants | Not started | Evidence identity is Kubernetes-shaped (cluster, namespace) |
+
+### 2.2 Acquisition
+
+| Capability | Status | Evidence |
+|---|---|---|
+| Read-only, GET-only, HTTPS-only Kubernetes client with request allowlist, loopback server only, no kubeconfig, proxies or redirects | Internally verified | [`collector/client.py`](../../src/cloud_autopsy/collector/client.py) (only `GET` requests); `collector-kind` job |
+| Namespaced list of pods, deployments, replicasets, events; paginated consistent list | Internally verified | `collector/collect.py`, `collector-kind` |
+| List and watch with bookmarks, resume, relist and consistent-read probes | Internally verified | `collector/watch.py`, `collector-watch-kind` |
+| Pod-log streams reduced to typed templates (no message text) | Internally verified | `collector/podlogs.py`, `collector/logline.py`, `collector-logs-kind` |
+| Declared projection ConfigMaps (D8, D13), field-selected by name | Internally verified | `collector/configmaps.py`, `collector-configmap-kind` |
+| Field-allowlist projection (labels, annotations, env values, Event messages dropped) | Internally verified | `collector/project.py` |
+| Declared bounds (pages, events, bytes, reconnects, pod count, log bytes) | Internally verified | `collector/` constants, `tools/collect_k8s.py` |
+| Namespace-scoped RBAC, no ClusterRole; real-token 403 checks for writes and Secrets; audit-log check | Internally verified | `deploy/kind/rbac*.yaml`, `tests/kind/kind_checks.py`, `tests/kind/configmap_checks.py` |
+| Collection from a real (non-kind) cluster | Not started | Loopback-only server check; synthetic-only authorization |
+| Kubernetes nodes, services, ingresses, HPA, PVC, CRDs, cluster-scoped objects | Not started | Not in `LIST_PATHS` |
+| Metrics (Prometheus) and logs platforms (Loki) | Not started | Deferred in the milestone plan §4.8 |
+| AWS, Azure, GCP, Oracle Cloud, private cloud, on-premises | Not started | `git grep` for provider SDKs and endpoints in `src/` finds nothing |
+| In-cluster agent, event-driven discovery, scheduler | Not started | — |
+
+### 2.3 Evidence store
+
+| Capability | Status | Evidence |
+|---|---|---|
+| PostgreSQL 18.6, schema `ca`, migrations 0001 to 0010, forward-only, checksummed | Internally verified | [`db/migrations/`](../../src/cloud_autopsy/db/migrations/0001_core.sql), `db-integration` (required) |
+| Append-only tables, forbid-mutation triggers, run state machine | Internally verified | migration 0001 |
+| Ten least-privilege roles; SCRAM-only | Internally verified | `db/bootstrap.py` |
+| Idempotent ingest; two-phase seal; write-once results; verify-on-read | Internally verified | `db/ingest.py`, `db/seal.py`, `db/results.py` |
+| TLS to the database | Not started | Loopback only ([CA-P2-003b-1](../phase2/ca-p2-003/ca-p2-003b-1.md)) |
+| Retention, purge, tombstones (CA-DEC-005) | Not started | Roles `ca_evaluator` and `ca_lifecycle` exist with no grants |
+| Audit log of user actions | Not started | — |
+| Data classification beyond `synthetic` | Not started | `data_classification` CHECK allows only `synthetic` |
+
+### 2.4 Investigation engine
+
+| Capability | Status | Evidence |
+|---|---|---|
+| Deterministic, pure engine; result digest over canonical bytes; byte-identical replay | Internally verified | [`engine/`](../../src/cloud_autopsy/engine/__init__.py), T5-style replay in CI and development evaluations |
+| Mechanism catalog 0.1 and 0.2: `config_limit_reduction`, `rollout_limit_reduction` | Internally verified | `engine/mechanisms.py` `MECHANISMS` |
+| Hypothesis ledger: prerequisite results, statuses, gaps, contradictions; abstention with typed reasons | Internally verified | `engine/mechanisms.py`, `engine/result.py` |
+| Rule profiles 1 to 4 (observed-first ordering, window scope, consumption consistency) | Internally verified | `engine/__init__.py`; D14 |
+| Development-set evaluation of `rollout_limit_reduction` | Internally verified on the development set only | [CA-P2-007a](../phase2/ca-p2-007/ca-p2-007a.md), [007b](../phase2/ca-p2-007/ca-p2-007b.md), archive tag `ca/eval-evidence-archive-ca-p2-007-199d5e1` |
+| Independent evaluation | Blocked | D12 lock: [`tools/product_kit/pk_custody.py`](../../tools/product_kit/pk_custody.py) |
+| Mechanisms beyond one config key and one symptom (`pool.maxConnections` → `POOL_EXHAUSTED`) | Not started | `SYMPTOM_BY_CONFIG_KEY` |
+| Real applications without the declared log envelope | Not supported: they always abstain | [milestone plan §15](../phase2/milestone-incident/plan.md) |
+| Cross-namespace, cross-cluster or cross-provider reasoning | Not started | Joins are within one registry-bound (cluster, namespace) |
+| Incident detection, correlation, anomaly detection, prediction | Not started | — |
+
+### 2.5 AI
+
+| Capability | Status | Evidence |
+|---|---|---|
+| Model invocation of any kind | Not started | `git grep` for model clients finds none; results carry `synthesis: unavailable, synthesis_disabled` |
+| Constrained synthesis and citation checking (CA-P2-008, issue #7) | Planned | [Phase 2 backlog](../reviews/phase1d/phase2-backlog.md) |
+| Prototype stub validator | Implemented, prototype only (frozen, not product) | `prototype/ca_spike/synthesis.py` |
+
+### 2.6 API, UI and reporting
+
+| Capability | Status | Evidence |
+|---|---|---|
+| Loopback-only HTTP API (`127.0.0.1`), GET only, per-run bearer grants with hashed tokens, concurrency gates | Internally verified | `api/transport.py`, `api/grants.py`, `tests/api/` |
+| Dashboard: Home, Investigations, Timeline, Hypotheses, Evidence, Gaps, topology map; strict CSP and Trusted Types | Internally verified | `api/ui/`, `tests/browser/` |
+| Reports view | Not started: disabled in the UI ("not available in this version") | `api/ui/index.html` |
+| PDF, CSV, Markdown, spreadsheet export | Not started | No export code in `src/` |
+| User accounts, SSO, organizations, RBAC beyond run grants | Not started | — |
+| Dashboard row for log evidence (006e) | Planned | [milestone plan](../phase2/milestone-incident/plan.md); no code |
+
+### 2.7 Engineering, security and evaluation infrastructure
+
+| Capability | Status | Evidence |
+|---|---|---|
+| CI: 8 jobs in `spike-ci.yml`; required checks `offline-checks` and `db-integration` under ruleset 27133931 | Internally verified | Push run 48088704560 on the baseline: both required jobs passed; six kind and smoke jobs skipped on push, as designed; PR run 48084094962: all eight passed |
+| SHA-pinned actions, `contents: read`, image digests, hash-locked driver, SBOM (CycloneDX 1.6), standard-library import allowlist, secret-pattern scan | Internally verified | [`supply-chain/`](../../supply-chain/sbom.cdx.json), `tools/supply_chain/supply_chain.py check` |
+| License reviews, advisory scanning (CA-P2-001/D6), build provenance (CA-P2-001/D9) | Not started | [dependency policy](../phase2/ca-p2-001/dependency-policy.md) |
+| Product evaluation kit 0.4-product with SSH-signature custody | Internally verified; never used for an evaluation | [kit record](../phase2/ca-p2-007/ca-p2-007c-kit.md) |
+| Independent-mode lock D12 (refuses independent seal, execution, truth release and scoring) | Implemented and in force | `pk_custody.py` `UNRESOLVED_INDEPENDENT_PREREQUISITES` = 007c/D9 and S2 |
+| Vulnerability disclosure channel | Not started | [SECURITY.md](../../SECURITY.md) |
+
+## 3. Governance state
+
+| Item | State | Reference |
+|---|---|---|
+| Product charter, SRS 0.4.0, requirement matrix | Draft, not approved; all 36 requirements Draft | [charter](../product-charter.md), [SRS](../srs.md) |
+| CA-DEC-001 to 008 | All Proposed; none accepted | [ADR register](../architecture/adr/README.md) |
+| CA-DEC-006 (evaluation and security gates) | Proposed (D2 and D7 are scoped dispositions for 007c only) | [protocol](../phase2/ca-p2-007/ca-p2-007c-protocol.md) |
+| CA-DEC-008 approval authorities | Not appointed | [traceability](../traceability.md) |
+| Gates D, I, E | Not passed | [completion checklist](../reviews/phase1d/completion-checklist.md) |
+| CA-READY-001 to 008 | Open | [outstanding risks](../reviews/phase1d/outstanding-risks.md) |
+| CA-RISK-001 to 011 | Open, none accepted | [risk register](../security/risk-register.md) |
+| CA-P2-001 decisions D1 to D11, including D2 (the product's own license and distribution model) | Open | [decisions required](../phase2/ca-p2-001/decisions-required.md) |
+| 007c protocol D1 to D14 | D1 appointments pending; D8, D10 to D14 approved and in scope; D12 lock in force | [protocol](../phase2/ca-p2-007/ca-p2-007c-protocol.md) |
+| T1 to T7, S1 to S2 | Frozen; unchanged | protocol |
+
+## 4. Outstanding obligations carried into the roadmap
+
+These obligations are preserved unchanged. The roadmap carries them as milestone CA-MS-02 (independent evaluation track) and CA-MS-01 (governance closeout).
+
+| Obligation | Status | Blocks |
+|---|---|---|
+| 007c/D1: appoint the four independent evaluation roles and the executor | Blocked: none appointed | All sealing, authoring and adjudication |
+| 007c/D9: trusted PostgreSQL provisioning that never exposes bootstrap or migration credentials to a candidate | Blocked: not implemented | D12 unlock |
+| S2: security specialist acceptance (including collector path and kit F6, F7) | Blocked: no specialist appointed | D12 unlock; K4; any release |
+| D12: independent-mode lock | In force | Independent evaluation |
+| K1 to K4: requalification of a new R2 candidate (manifest, `checkout-api-incident/0.2` catalog entry, ConfigMap S1 allowlist, verifier pass with S2 acceptance) | Not started | T7 for any candidate including R2 |
+| Candidate `7796c08` | Frozen and preserved, with [manifest](../../tools/product_kit/candidate-7796c08.json); T7 capped at 4 of 6 because it cannot resolve R2 | — |
+| Kit F11 (interpreter provenance) | Open | Independent evaluation |
+| Offline image provisioning; author information package; more workload-catalog entries for X1 and A1 | Not started | Independent evaluation |
+| CA-DEC-008 authorities; Gate D, I and E dispositions | Open | Any approval-dependent milestone |
+| CA-P2-001/D2 product license and distribution model | Open | Any commercial release |
+| Workload image license clearance (004g) | Pending | Distribution of the evaluation workload |
+| PR #14 (held-out authoring kit) | Open draft at `890a03d`; its head is already an ancestor of `main` through PR #52 | Must not be modified |
+
+## 5. Stale or inconsistent records found
+
+These are reported here and intentionally **not** corrected in this documentation package, so that it does not rewrite historical records. Correcting them is milestone CA-MS-00.
+
+1. **R2 status headers.** The R2 implementation plan, R2 proposal and D8 record still say "implemented in a draft PR… nothing is merged" or "not implemented". PR #53 was merged on 2026-12-08 (`72dac11`) under the "Final R2 integration and milestone closeout" GO. The protocol's D14 section lists "integrating PR #53" as not authorized *by D14*. That remains accurate: integration was authorized by the later GO, which is not recorded in the repository.
+2. **Integration records stop at PR #48.** [integration.md](../phase2/integration.md) has no record for PRs #50 to #53. #52 (`c134522`) and #53 (`72dac11`) were normal merge commits.
+3. **PR #14 references.** integration.md says PR #14 is "not part of any integration" and that its tag is unreachable from `main`. Its head `890a03d` became an ancestor of `main` through PR #52's branch. PR #14 itself is still open and unchanged.
+4. **Repository visibility.** [SECURITY.md](../../SECURITY.md) and the Phase 1 setup audit call the repository private. GitHub reports it as **public** at the baseline. The 007c protocol also treats it as public.
+5. **Backlog status** (dated 2026-11-11) still lists CA-P2-007 as "Not started" and omits 002e, 004g, 005c and 007a to c.
+6. **Phase 2 record headers.** The 002e, 004g and 005c records and the 007c protocol §1 ("no kit has been built") describe earlier states.
+7. **README** still describes Events and ConfigMaps as unsupported and rule profiles up to 2 only.
+8. **Phase 1C collection design versus implementation.** Phase 1C routes logs through Loki and forbids `pods/log`. Phase 2 implemented `pods/log` get (004g) and ConfigMap get, list and watch (D8). The ADRs were never revised.
+9. **Open issues #1 to #6 and #8** describe work that has since been provisionally implemented. #7 (synthesis) and #10 (security and gate review) are accurately open. #9 is partially done.
+10. **Two held-out plans.** The corpus plan's CA-SCENARIO-008 to 010 (`docs/evaluation/heldout`, prototype-targeted) coexist with the 007c protocol's twelve families. The kit record says the former must not be used for 007c.
+
+## 6. What the current state means for the platform
+
+**Strengths to keep and extend:**
+- versioned contracts with exact-match compatibility;
+- content-addressed evidence identity;
+- timestamp uncertainty that is never resolved by guessing;
+- append-only storage with verify-on-read;
+- a deterministic engine that abstains with typed reasons;
+- least-privilege database roles;
+- disciplined, digest-pinned supply chain;
+- evidence-bound governance.
+
+These are rare, and they are the platform's differentiation.
+
+**Structural gaps for the vision:**
+- identity is Kubernetes-shaped;
+- there is no general resource model or relationship graph;
+- acquisition is a CLI run, not a continuously running service;
+- the store is single-tenant and synthetic-only;
+- the API is loopback-only with static grants;
+- there is no AI boundary implementation, no reporting and no provider adapters;
+- the stdlib-only rule will meet provider SDKs and PDF rendering (see [CA-PAD-003](DECISION-REGISTER.md) and [CA-PAD-012](DECISION-REGISTER.md)).
