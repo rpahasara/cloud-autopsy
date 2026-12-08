@@ -1,0 +1,30 @@
+# CA-P2-007c R2 (decision D8, protocol section 11.1): the OPTIONAL, opt-in grant that lets the collector read
+# exactly one dedicated numeric-limit projection ConfigMap, `checkout-api-limits`, in `ca-incident`.
+#
+# Applied only by the collector-configmap-kind CI job, on top of rbac-incident.yaml; never applied by default and
+# never part of any other RBAC profile. It grants:
+# - get, list and watch on configmaps, restricted by resourceNames to `checkout-api-limits`. Kubernetes
+#   authorizes a list or watch against resourceNames only when the request carries the matching
+#   `fieldSelector=metadata.name=checkout-api-limits` (demonstrated in CI, test B2). The collector sends exactly
+#   that selector on every ConfigMap list and watch.
+# Deliberately absent: every other ConfigMap (including the workload's script ConfigMap `ca-incident-workload`),
+# secrets, every write verb (create, update, patch, delete, deletecollection), every other namespace, any
+# ClusterRole or ClusterRoleBinding.
+#
+# Residual risk (D8, accepted): a permitted read returns the whole object to the collector's memory. The
+# projection ConfigMap therefore holds only declared numeric limits; the collector refuses it otherwise.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: ca-collector-config, namespace: ca-incident}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [checkout-api-limits]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: ca-collector-config, namespace: ca-incident}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: ca-collector-config}
+subjects:
+  - {kind: ServiceAccount, name: ca-collector, namespace: ca-collector}

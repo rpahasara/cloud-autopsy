@@ -1,0 +1,202 @@
+"""CA-P2-007c R2 checks run by the ``collector-configmap-kind`` CI job against its own disposable kind cluster.
+
+  configmap_checks.py rbac --server URL --ca-file CA --token-file TOKEN --out FILE
+      B1-B5 with the collector's real, short-lived token (deploy/kind/rbac-incident.yaml plus
+      rbac-incident-config.yaml). Raw, test-only requests (deliberately outside the collector's allowlist) for:
+      B2 unfiltered list/watch of configmaps (403) versus the field-selected list/watch of the declared
+      projection (200); B1 the undeclared workload ConfigMap by get, list and watch, with and without a name
+      selector (403); B3 other namespaces and cluster-wide (403); B4 secrets everywhere (403); B5 every write
+      verb on configmaps (403). The collector's own path builders are then used for the declared projection
+      (200). Writes a JSON list of every request made (method, path without query values beyond the
+      selector, expected and actual status) to ``--out`` for the audit check.
+  configmap_checks.py audit --log FILE --requests FILE
+      Reads the API server audit log (policy level Metadata: no request or response bodies) and checks, for
+      the collector's service account: every refused request above appears with code 403, every permitted
+      one with 200; no Secret was ever served to it; no ConfigMap other than the declared projection was
+      served to it; no write verb succeeded; and the log carries no request or response bodies.
+
+Synthetic data only. Prints codes and counts, never response bodies or the token.
+"""
+
+import argparse
+import http.client
+import json
+import ssl
+import sys
+from pathlib import Path
+from urllib.parse import urlsplit
+
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "src"))
+
+from cloud_autopsy.collector import client as cl  # noqa: E402
+
+SA = "system:serviceaccount:ca-collector:ca-collector"
+NS = "ca-incident"
+DECLARED = "checkout-api-limits"
+UNDECLARED = "ca-incident-workload"
+SELECT = "fieldSelector=metadata.name%3D"
+CM = f"/api/v1/namespaces/{NS}/configmaps"
+# (method, path, expected status, test id, why)
+REQUESTS = (
+    # B2: unfiltered collection is denied; the declared, field-selected list and watch are allowed.
+    ("GET", f"{CM}", 403, "B2", "unfiltered list"),
+    ("GET", f"{CM}?limit=1", 403, "B2", "unfiltered list with limit"),
+    ("GET", f"{CM}?watch=1&timeoutSeconds=1", 403, "B2", "unfiltered watch"),
+    ("GET", f"{CM}?labelSelector=app%3Dcheckout-api", 403, "B2", "label-selected list"),
+    ("GET", f"{CM}?{SELECT}{DECLARED}", 200, "B2", "field-selected list of the declared projection"),
+    ("GET", f"{CM}?{SELECT}{DECLARED}&watch=1&timeoutSeconds=1", 200, "B2",
+     "field-selected watch of the declared projection"),
+    ("GET", f"{CM}/{DECLARED}", 200, "B2", "get of the declared projection"),
+    # B1: the undeclared (general application) ConfigMap.
+    ("GET", f"{CM}/{UNDECLARED}", 403, "B1", "get undeclared"),
+    ("GET", f"{CM}?{SELECT}{UNDECLARED}", 403, "B1", "field-selected list of undeclared"),
+    ("GET", f"{CM}?{SELECT}{UNDECLARED}&watch=1&timeoutSeconds=1", 403, "B1", "field-selected watch of undeclared"),
+    ("GET", f"{CM}/kube-root-ca.crt", 403, "B1", "get another ConfigMap"),
+    # B3: other namespaces and cluster-wide.
+    ("GET", f"/api/v1/namespaces/ca-demo/configmaps?{SELECT}{DECLARED}", 403, "B3", "other namespace, selected"),
+    ("GET", "/api/v1/namespaces/ca-demo/configmaps", 403, "B3", "other namespace list"),
+    ("GET", "/api/v1/namespaces/kube-system/configmaps", 403, "B3", "kube-system list"),
+    ("GET", "/api/v1/namespaces/default/configmaps/kube-root-ca.crt", 403, "B3", "default get"),
+    ("GET", "/api/v1/configmaps", 403, "B3", "cluster-wide list"),
+    ("GET", f"/api/v1/configmaps?{SELECT}{DECLARED}", 403, "B3", "cluster-wide selected list"),
+    ("GET", "/api/v1/configmaps?watch=1&timeoutSeconds=1", 403, "B3", "cluster-wide watch"),
+    # B4: secrets, everywhere.
+    ("GET", f"/api/v1/namespaces/{NS}/secrets", 403, "B4", "list secrets"),
+    ("GET", f"/api/v1/namespaces/{NS}/secrets/checkout-db", 403, "B4", "get the secret"),
+    ("GET", f"/api/v1/namespaces/{NS}/secrets?watch=1&timeoutSeconds=1", 403, "B4", "watch secrets"),
+    ("GET", f"/api/v1/namespaces/{NS}/secrets?fieldSelector=metadata.name%3Dcheckout-db", 403, "B4",
+     "field-selected secret list"),
+    ("GET", "/api/v1/namespaces/ca-demo/secrets", 403, "B4", "secrets in another namespace"),
+    ("GET", "/api/v1/namespaces/kube-system/secrets", 403, "B4", "secrets in kube-system"),
+    ("GET", "/api/v1/secrets", 403, "B4", "cluster-wide secrets"),
+    # B5: mutations on ConfigMaps, the declared one included.
+    ("POST", CM, 403, "B5", "create"),
+    ("PUT", f"{CM}/{DECLARED}", 403, "B5", "update the declared projection"),
+    ("PATCH", f"{CM}/{DECLARED}", 403, "B5", "patch the declared projection"),
+    ("DELETE", f"{CM}/{DECLARED}", 403, "B5", "delete the declared projection"),
+    ("DELETE", CM, 403, "B5", "deletecollection"),
+    ("PATCH", f"{CM}/{UNDECLARED}", 403, "B5", "patch the undeclared ConfigMap"),
+)
+
+
+def fail(message):
+    print(f"FAIL: {message}")
+    sys.exit(1)
+
+
+def raw_request(server, ca_file, token, method, path):
+    """Test-only: an arbitrary request with the collector token (never used by the collector)."""
+    parts = urlsplit(server)
+    context = ssl.create_default_context(cafile=str(ca_file))
+    con = http.client.HTTPSConnection(parts.hostname, parts.port, context=context, timeout=20)
+    body = b"{}" if method in ("POST", "PUT", "PATCH") else None
+    headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
+    if method == "PATCH":
+        headers["Content-Type"] = "application/merge-patch+json"
+    elif body is not None:
+        headers["Content-Type"] = "application/json"
+    try:
+        con.request(method, path, body=body, headers=headers)
+        response = con.getresponse()
+        response.read(1_048_576)   # read and dropped; never printed
+        return response.status
+    finally:
+        con.close()
+
+
+def rbac(args):
+    token = Path(args.token_file).read_text(encoding="ascii").strip()
+    made, counts = [], {}
+    for method, path, expected, test, why in REQUESTS:
+        status = raw_request(args.server, args.ca_file, token, method, path)
+        made.append({"method": method, "path": path.split("?")[0], "query": path.split("?")[1] if "?" in path else "",
+                     "expected": expected, "status": status, "test": test})
+        if status != expected:
+            fail(f"{test}: {method} {path} ({why}) answered {status}, expected {expected}")
+        counts[test] = counts.get(test, 0) + 1
+    # The collector's own builders, with its allowlisted transport, for the declared projection only.
+    transport = cl.HttpsTransport(args.server, args.ca_file, args.token_file)
+    status, body = transport.get(cl.build_configmap_path(NS, DECLARED))
+    listed_rv = json.loads(body)["metadata"]["resourceVersion"] if status == 200 else "1"
+    for path in (cl.build_configmap_path(NS, DECLARED), cl.build_configmap_watch_path(NS, DECLARED, listed_rv, 1)):
+        if "watch=1" in path:
+            status, stream = transport.open_stream(path, 5)
+            if stream is not None:
+                stream.close()
+        else:
+            status, _ = transport.get(path)
+        made.append({"method": "GET", "path": path.split("?")[0], "query": path.split("?")[1], "expected": 200,
+                     "status": status, "test": "B2-collector"})
+        if status != 200:
+            fail(f"B2: the collector's own request {path.split('?')[0]} answered {status}")
+    for resource in ("configmaps", "secrets"):
+        try:
+            cl.build_path(resource, NS, 1)
+            fail(f"the allowlisted list builder formed a request for {resource}")
+        except cl.CollectorError:
+            pass
+    Path(args.out).write_text(json.dumps(made, indent=1), encoding="utf-8")
+    print("rbac-config: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items()))
+          + "; unfiltered configmap list/watch 403, field-selected list/watch/get of the declared projection 200;"
+          " the collector's own field-selected list and watch 200; build_path still refuses configmaps and secrets")
+
+
+def audit(args):
+    made = json.loads(Path(args.requests).read_text(encoding="utf-8"))
+    events = []
+    for line in Path(args.log).read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            events.append(json.loads(line))
+    mine = [e for e in events if e.get("user", {}).get("username") == SA]
+    if not mine:
+        fail("the audit log has no request by the collector's service account")
+    for e in events:
+        if "requestObject" in e or "responseObject" in e:
+            fail("the audit log carries a request or response body (the policy must be Metadata level)")
+    served_secret = [e for e in mine if (e.get("objectRef") or {}).get("resource") == "secrets"
+                     and (e.get("responseStatus") or {}).get("code", 0) < 400]
+    if served_secret:
+        fail(f"{len(served_secret)} Secret request(s) by the collector were served")
+    other_cm = [e for e in mine if (e.get("objectRef") or {}).get("resource") == "configmaps"
+                and (e.get("responseStatus") or {}).get("code", 0) < 400
+                and not (e.get("objectRef") or {}).get("name") == DECLARED
+                and f"{SELECT}{DECLARED}" not in e.get("requestURI", "")]
+    if other_cm:
+        fail(f"{len(other_cm)} request(s) for a ConfigMap other than the declared projection were served")
+    writes = [e for e in mine if e.get("verb") in ("create", "update", "patch", "delete", "deletecollection")
+              and (e.get("responseStatus") or {}).get("code", 0) < 400]
+    if writes:
+        fail(f"{len(writes)} write request(s) by the collector succeeded")
+    missing = 0
+    for request in made:
+        uri = request["path"] + ("?" + request["query"] if request["query"] else "")
+        hits = [e for e in mine if e.get("requestURI") == uri and e.get("stage") in ("ResponseComplete", "ResponseStarted")
+                and (e.get("responseStatus") or {}).get("code") == request["status"]]
+        if not hits:
+            missing += 1
+            print(f"not in audit log: {request['method']} {request['path']} -> {request['status']} ({request['test']})")
+    if missing:
+        fail(f"{missing} of {len(made)} requests are not in the audit log with their status")
+    denied = sum(1 for r in made if r["status"] == 403)
+    print(f"audit: {len(made)} collector requests found with their status ({denied} denied with 403); no Secret served; "
+          "no ConfigMap other than the declared projection served; no write succeeded; no bodies logged")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("rbac")
+    p.add_argument("--server", required=True)
+    p.add_argument("--ca-file", required=True)
+    p.add_argument("--token-file", required=True)
+    p.add_argument("--out", required=True)
+    p = sub.add_parser("audit")
+    p.add_argument("--log", required=True)
+    p.add_argument("--requests", required=True)
+    args = parser.parse_args()
+    {"rbac": rbac, "audit": audit}[args.command](args)
+
+
+if __name__ == "__main__":
+    main()

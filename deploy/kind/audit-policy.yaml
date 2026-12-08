@@ -1,0 +1,8 @@
+# CA-P2-007c R2: API server audit policy for the collector-configmap-kind CI job only (disposable kind cluster).
+# Metadata level for every request: who, verb, resource, name, URI and response code are recorded; request and
+# response bodies are never recorded, so no ConfigMap value, Secret byte or token can reach the audit log.
+apiVersion: audit.k8s.io/v1
+kind: Policy
+omitStages: [RequestReceived]
+rules:
+  - level: Metadata
