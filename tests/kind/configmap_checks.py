@@ -14,6 +14,15 @@
       the collector's service account: every refused request above appears with code 403, every permitted
       one with 200; no Secret was ever served to it; no ConfigMap other than the declared projection was
       served to it; no write verb succeeded; and the log carries no request or response bodies.
+  configmap_checks.py live --out DIR --token-file TOKEN --expect resolved|value_invalid
+      A live R2 collector session (recording 0.8, decision D13) against the declared projection. Checks: the
+      recording header names exactly the declared object and declaration digest; the bundle replays
+      byte-identically from the recording; no planted value, live canary annotation or label, log secret or
+      token reached any written file. ``resolved`` (G11, B14 live): exactly one ``configmap_change`` 16 -> 4 with
+      a collector bracket (never a receipt point), no ConfigMap gap, a complete ConfigMap batch, and the offline
+      investigation resolved to ``config_limit_reduction`` identically twice; prints the evidence chain.
+      ``value_invalid`` (B4 live): the projection value names the canary Secret; it is an invalid-value gap,
+      never a change, and nothing is resolved.
 
 Synthetic data only. Prints codes and counts, never response bodies or the token.
 """
@@ -30,6 +39,9 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "src"))
 
 from cloud_autopsy.collector import client as cl  # noqa: E402
+
+LIVE_CANARIES = ("CNRY-LIVE-CM-ANNOTATION-a71", "CNRY-LIVE-CM-LABEL-b82")
+LOG_CANARIES = ("PLANTED-LOG-PASSWORD-1d2", "PLANTED-LOG-TOKEN-8e1", "PLANTED-LOG-EMAIL", "PLANTED-LOG-JWT")
 
 SA = "system:serviceaccount:ca-collector:ca-collector"
 NS = "ca-incident"
@@ -183,6 +195,91 @@ def audit(args):
           "no ConfigMap other than the declared projection served; no write succeeded; no bodies logged")
 
 
+def _bracket(observation):
+    times = {t["timestamp_kind"]: t for t in observation["times"]}
+    o = times.get("observed")
+    return None if o is None else (o["raw"], o["declared_precision_ns"])
+
+
+def live(args):
+    sys.path.insert(0, str(REPO / "tests" / "kind"))
+    import kind_checks as KC
+    from cloud_autopsy.app import bundle as B
+    from cloud_autopsy.app import create as C
+    from cloud_autopsy.app import k8s_recording as K
+    from cloud_autopsy.app import k8s_watch_recording as W
+    from cloud_autopsy.collector import configmaps as CM
+    out = Path(args.out)
+    token = Path(args.token_file).read_text(encoding="ascii").strip()
+    manifest = json.loads((out / "recording" / "recording.json").read_bytes())
+    declaration = CM.check_declaration([(DECLARED, "pool.maxConnections", "pool.maxConnections")])
+    if manifest["contract_version"] != K.RECORDING_VERSION_V8:
+        fail(f"recording is {manifest['contract_version']}, expected recording 0.8")
+    section = manifest["configmaps"]
+    if section["objects"] != [DECLARED] or section["declaration_digest"] != CM.declaration_digest(declaration):
+        fail("the recording header does not name exactly the declared projection")
+    found = []
+    needles = [n.encode() for n in KC.PLANTED + LIVE_CANARIES + LOG_CANARIES] + [token.encode()]
+    for path in sorted(out.rglob("*")):
+        if path.is_file():
+            data = path.read_bytes()
+            found += [f"{path.name}:{n.decode()[:12]}..." for n in needles if n in data]
+    if found:
+        fail(f"planted or canary values written: {found}")
+    W.verify_bundle(out / "recording", out / "bundle")
+    conversion = K.convert(out / "recording", "ca-observation-kinds/0.5-provisional", rule_profile=3)
+    report = conversion.report["configmaps"]
+    batches = [b for b in conversion.batch_records if b["query_id"] == W.CONFIGMAP_QUERY]
+    changes = [o for b in batches for o in b["observations"] if o["observation_kind"] == "configmap_change"]
+    print(f"configmaps: declaration {report['declaration_digest'][:19]}...; objects {report['objects']}; changes "
+          f"{report['changes']}; gaps {report['gaps']}; batches {[b['outcome'] for b in batches]}")
+    first = C.investigate_offline(B.load(out / "bundle"))
+    again = C.investigate_offline(B.load(out / "bundle"))
+    if first.result_bytes != again.result_bytes:
+        fail("the offline investigation is not deterministic")
+    outcome = first.result["outcome"]
+    intervals = conversion.report.get("intervals") or {}
+    print(f"intervals: requested {intervals.get('requested_incident_window_ms')} verified "
+          f"{intervals.get('verified_interval_ms')} narrowed={intervals.get('narrowed')} "
+          f"refused={intervals.get('narrowing_refused')} unclean={intervals.get('acquisitions_with_unclean_batches')}")
+    if args.expect == "value_invalid":
+        if changes or "configmap_value_invalid" not in report["gaps"]:
+            fail(f"a projection value naming a Secret must be an invalid-value gap, never a change: {report}")
+        if outcome["status"] == "resolved":
+            fail("resolved despite an invalid projection value")
+        print(f"live B4: the value naming the canary Secret is an invalid-value gap; no change; outcome "
+              f"{outcome['status']}; no Secret value or canary written")
+        return
+    if len(changes) != 1 or report["gaps"]:
+        fail(f"expected exactly one configmap_change and no ConfigMap gap: {report}")
+    change = changes[0]
+    attrs = change["attributes"]
+    if (attrs["data_key"], attrs["before_value"], attrs["after_value"]) != ("pool.maxConnections", "16", "4"):
+        fail(f"unexpected change {attrs['before_value']} -> {attrs['after_value']}")
+    bracket = _bracket(change)
+    if bracket is None or bracket[1] <= 1 or "actor" in change:
+        fail("the change carries no collector bracket, a receipt point, or an actor")
+    logs = [o for b in conversion.batch_records if b["query_id"] == W.LOG_QUERY for o in b["observations"]]
+    reloads = [o for o in logs if o["attributes"]["template"] == "CONFIG_RELOADED"]
+    symptoms = [o for o in logs if o["attributes"]["template"] == "POOL_EXHAUSTED"]
+    print(f"change: {change['source_ref']} {attrs['before_value']} -> {attrs['after_value']} (sha256 "
+          f"{attrs['after_value_sha256'][:12]}...), observed bracket start {bracket[0]} width {bracket[1]} ns")
+    for o in reloads:
+        print(f"reload: {o['source_ref']} fields {o['attributes']['fields']} bracket {_bracket(o)}")
+    print(f"symptoms: {len(symptoms)} POOL_EXHAUSTED lines; first bracket {symptoms and _bracket(symptoms[0])}")
+    print(f"batches: {[(b['query_id'], b['outcome'], b['reason']) for b in conversion.batch_records]}")
+    if [b["outcome"] for b in batches] != ["complete"]:
+        fail(f"the ConfigMap batch is not complete: {[b['outcome'] for b in batches]}")
+    if outcome["status"] != "resolved" or outcome["mechanism"] != "config_limit_reduction":
+        fail(f"the live R2 investigation is {outcome['status']} {outcome.get('mechanism')} "
+             f"({', '.join(outcome.get('reasons') or [])})")
+    cited = {e["evidence_id"]: e for e in first.result["timeline"]["entries"]}
+    kinds = sorted({cited[i]["observation_kind"] for i in outcome["evidence_ids"] if i in cited})
+    print(f"RESOLVED: mechanism {outcome['mechanism']}; {len(outcome['evidence_ids'])} cited evidence ({kinds}); "
+          f"rule profile {first.result['rule_versions']['timeline-rules']}; result {first.result['result_digest']}; "
+          "offline twice byte-identical; replay byte-identical; no planted value, canary or token written")
+
+
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="command", required=True)
@@ -194,8 +291,12 @@ def main():
     p = sub.add_parser("audit")
     p.add_argument("--log", required=True)
     p.add_argument("--requests", required=True)
+    p = sub.add_parser("live")
+    p.add_argument("--out", required=True)
+    p.add_argument("--token-file", required=True)
+    p.add_argument("--expect", required=True, choices=("resolved", "value_invalid"))
     args = parser.parse_args()
-    {"rbac": rbac, "audit": audit}[args.command](args)
+    {"rbac": rbac, "audit": audit, "live": live}[args.command](args)
 
 
 if __name__ == "__main__":

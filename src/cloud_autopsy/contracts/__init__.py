@@ -11,7 +11,7 @@ from .acquisition import BATCH_VERSION, BATCH_VERSION_V2, BATCH_VERSION_V3
 from .canonical import CANON_VERSION, DIGEST_ALGORITHM
 from .evidence import (CONTENT_ALGORITHM, EVIDENCE_VERSION, ID_ALGORITHM, KIND_REGISTRY_VERSION,
                        KIND_REGISTRY_VERSION_V2, KIND_REGISTRY_VERSION_V3, KIND_REGISTRY_VERSION_V4,
-                       OBSERVATION_VERSION)
+                       KIND_REGISTRY_VERSION_V5, OBSERVATION_VERSION)
 from .frozen_input import FROZEN_INPUT_VERSION, GAP_POLICY_VERSION, MANIFEST_ALGORITHM
 from .plan import RUN_PLAN_VERSION
 from .sources import SOURCE_REGISTRY_VERSION
@@ -47,9 +47,12 @@ CONTRACT_PROFILES = (
     # CA-P2-002e: profile 4 pins observation kinds 0.4 (pod logs from the Kubernetes API) and acquisition
     # batch 0.3 (M11: the log_sequence_continuity basis).
     {**CONTRACT_VERSIONS, "observation-kinds": KIND_REGISTRY_VERSION_V4, "acquisition-batch": BATCH_VERSION_V3},
+    # CA-P2-007c R2 (D13): profile 5 is profile 4 with observation kinds 0.5 (an optional collector bracket on
+    # configmap_change). Acquisition batch 0.3 is unchanged. Profiles 1-4 are unchanged.
+    {**CONTRACT_VERSIONS, "observation-kinds": KIND_REGISTRY_VERSION_V5, "acquisition-batch": BATCH_VERSION_V3},
 )
-# Versions a database must list as additionally supported (migrations 0006, 0008 and 0009), per contract.
+# Versions a database must list as additionally supported (migrations 0006, 0008, 0009 and 0010), per contract.
 ADDITIONAL_CONTRACT_VERSIONS = {"observation-kinds": (KIND_REGISTRY_VERSION_V2, KIND_REGISTRY_VERSION_V3,
-                                                       KIND_REGISTRY_VERSION_V4),
+                                                       KIND_REGISTRY_VERSION_V4, KIND_REGISTRY_VERSION_V5),
                                 "acquisition-batch": (BATCH_VERSION_V2, BATCH_VERSION_V3)}
 CONTRACT_STATUS ="provisional: unreviewed; not RFC 8785 conformance evidence"

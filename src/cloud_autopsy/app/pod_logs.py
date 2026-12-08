@@ -28,7 +28,15 @@ from dataclasses import dataclass, field
 
 STREAM_MODES = ("history", "rotation", "drain")
 TAIL_MODES = ("rotation", "drain")
-EVIDENCE_TEMPLATES = ("CONFIG_LOADED", "POOL_EXHAUSTED")   # what becomes log_line evidence
+EVIDENCE_TEMPLATES = ("CONFIG_LOADED", "POOL_EXHAUSTED")   # what becomes log_line evidence (catalog 0.1)
+# CA-P2-007c R2 (D13): under log template catalog 0.2 a configuration reload is evidence too. Its typed fields
+# (config_key, value, value_sha256) were checked by the sanitizer, the digest bound to the value.
+EVIDENCE_TEMPLATES_V2 = ("CONFIG_LOADED", "CONFIG_RELOADED", "POOL_EXHAUSTED")
+
+
+def evidence_templates(catalog_version):
+    from ..collector import logline
+    return EVIDENCE_TEMPLATES_V2 if catalog_version == logline.CATALOG_VERSION_V2 else EVIDENCE_TEMPLATES
 
 
 @dataclass
@@ -98,7 +106,7 @@ def _recheck(stream, deleted):
     return "recheck_mismatch"
 
 
-def derive(entries, pods, names, p_end_ns):
+def derive(entries, pods, names, p_end_ns, templates=EVIDENCE_TEMPLATES):
     """``entries``: the recorded pod-log entries (absolute ns). ``pods``: {uid: {"name", "containers",
     "created_lower_ns" | None, "restarts_first", "restarts_max", "deleted"}} for every pod the watch saw
     in the window. ``names``: {name: [(received_ns, uid, "ADDED" | "MODIFIED" | "DELETED" | "LISTED")]},
@@ -235,7 +243,7 @@ def derive(entries, pods, names, p_end_ns):
         out.instances[f"{uid}/{container}/{boot}"] = info
         for q in seqs:
             line = copies[q]["line"]
-            if line["template"] in EVIDENCE_TEMPLATES:
+            if line["template"] in templates:
                 low, up = copies[q]["bracket"]
                 out.lines.append({"uid": uid, "pod": pods[uid]["name"], "container": container, "boot": boot,
                                   "seq": q, "ts": line["ts"], "template": line["template"],
@@ -274,8 +282,9 @@ class LogEntryError(ValueError):
     pass
 
 
-def check_line(line):
-    """A recorded sanitized line must be exactly what ``logline.sanitize`` can produce: nothing more."""
+def check_line(line, catalog_version=None):
+    """A recorded sanitized line must be exactly what ``logline.sanitize`` can produce under the recording's
+    template catalog (0.1 unless given): nothing more."""
     from ..collector import logline
     import re
     if not isinstance(line, dict):
@@ -304,13 +313,16 @@ def check_line(line):
         if fields:
             raise LogEntryError("an unmatched line carries no fields")
         return
-    spec = logline._COMPILED.get(template)
+    version = catalog_version or logline.CATALOG_VERSION
+    spec = logline.compiled(version).get(template)
     if spec is None or set(fields) != {k for k, _ in spec} \
             or not all(isinstance(fields[k], str) and p.fullmatch(fields[k]) for k, p in spec):
         raise LogEntryError("a matched line carries exactly its template's typed fields")
+    if not logline.digest_consistent(template, fields, version):
+        raise LogEntryError("a configuration line's value_sha256 is the digest of its value")
 
 
-def check_entries(entries):
+def check_entries(entries, catalog_version=None):
     """Validate the recorded ``pod_logs`` stream: shapes, numbering, one open/close per stream, order."""
     from ..collector import client as cl, podlogs
     streams = {}
@@ -337,7 +349,7 @@ def check_entries(entries):
         elif kind == "log_line":
             if s["close"]:
                 raise LogEntryError("no line after a stream's close")
-            check_line(e["line"])
+            check_line(e["line"], catalog_version)
         elif kind == "log_close":
             if s["close"] or e["code"] not in podlogs.CLOSE_CODES:
                 raise LogEntryError("a stream closes once, with a known code")

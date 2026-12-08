@@ -51,6 +51,7 @@ KIND_REGISTRY_VERSION = "ca-observation-kinds/0.1-provisional"      # the baseli
 KIND_REGISTRY_VERSION_V2 = "ca-observation-kinds/0.2-provisional"   # CA-P2-004d: 0.1 plus two Kubernetes kinds
 KIND_REGISTRY_VERSION_V3 = "ca-observation-kinds/0.3-provisional"   # CA-P2-004f: observed times, deletions
 KIND_REGISTRY_VERSION_V4 = "ca-observation-kinds/0.4-provisional"   # CA-P2-002e: pod logs from the Kubernetes API
+KIND_REGISTRY_VERSION_V5 = "ca-observation-kinds/0.5-provisional"   # CA-P2-007c R2 (D13): ConfigMap change brackets
 ID_ALGORITHM = "ca-evidence-id-sha256/0.1-provisional"
 CONTENT_ALGORITHM = "ca-evidence-content-sha256/0.1-provisional"
 ORIGIN_OBSERVED = "observed"
@@ -306,11 +307,22 @@ LOG_LINE_V4 = KindSpec("log_line", "LOG", ("loki", "kubernetes_api"), "Pod", ("e
     "message": (MESSAGE, False), "container": (CONTAINER, False), "boot": (BOOT, False),
     "seq": (_Int(1, 1_000_000_000), False)}), since=KIND_REGISTRY_VERSION_V4)
 _ENVELOPE_ATTRIBUTES = ("container", "boot", "seq")
+# ``ca-observation-kinds/0.5-provisional`` (CA-P2-007c R2, decision D13): every 0.4 kind and field, unchanged,
+# with one addition: ``configmap_change`` may carry the optional ``observed`` time (the same collector-clock
+# bracket meaning as 0.3). Only the recording 0.8 converter produces one, from a declared projection ConfigMap
+# watched continuously: the change committed after the send time of the latest consistent read below its
+# resourceVersion and before its receipt (never a receipt time alone). Labelling is unchanged in principle: a
+# ``configmap_change`` without ``observed`` keeps its 0.1 label and its bytes; with ``observed`` it is labelled
+# 0.5 and refused under every earlier plan. No other kind changes, so every 0.1-0.4 record is byte-identical
+# under a 0.5 plan.
+OBSERVED_TIME_KINDS_V5 = frozenset({"configmap_change"})
 KIND_REGISTRIES = {KIND_REGISTRY_VERSION: KINDS, KIND_REGISTRY_VERSION_V2: {**KINDS, **KINDS_ADDED_IN_V2},
                    KIND_REGISTRY_VERSION_V3: {**KINDS, **KINDS_ADDED_IN_V2, **KINDS_ADDED_IN_V3},
                    KIND_REGISTRY_VERSION_V4: {**KINDS, **KINDS_ADDED_IN_V2, **KINDS_ADDED_IN_V3,
+                                              "log_line": LOG_LINE_V4},
+                   KIND_REGISTRY_VERSION_V5: {**KINDS, **KINDS_ADDED_IN_V2, **KINDS_ADDED_IN_V3,
                                               "log_line": LOG_LINE_V4}}
-_OBSERVED_TIME_VERSIONS = (KIND_REGISTRY_VERSION_V3, KIND_REGISTRY_VERSION_V4)
+_OBSERVED_TIME_VERSIONS = (KIND_REGISTRY_VERSION_V3, KIND_REGISTRY_VERSION_V4, KIND_REGISTRY_VERSION_V5)
 
 
 def source_kinds_of(spec):
@@ -573,6 +585,8 @@ def _extra_times(spec, kind_registry_version):
     """Timestamp kinds a later registry version adds to an existing kind (only under that version)."""
     if kind_registry_version in _OBSERVED_TIME_VERSIONS and spec.observation_kind in OBSERVED_TIME_KINDS:
         return (OBSERVED_TIME,)
+    if kind_registry_version == KIND_REGISTRY_VERSION_V5 and spec.observation_kind in OBSERVED_TIME_KINDS_V5:
+        return (OBSERVED_TIME,)
     return ()
 
 
@@ -598,6 +612,8 @@ def _label(spec, timestamp_kinds, source_kind, attributes):
         return KINDS["log_line"].since if shaped_as_0_1 else KIND_REGISTRY_VERSION_V4
     if spec.observation_kind in OBSERVED_TIME_KINDS and OBSERVED_TIME in timestamp_kinds:
         return KIND_REGISTRY_VERSION_V3
+    if spec.observation_kind in OBSERVED_TIME_KINDS_V5 and OBSERVED_TIME in timestamp_kinds:
+        return KIND_REGISTRY_VERSION_V5
     return spec.since
 
 

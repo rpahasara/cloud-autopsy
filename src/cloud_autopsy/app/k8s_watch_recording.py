@@ -106,7 +106,7 @@ END_CODES = ("expired", "denied", "unavailable", "timeout", "rate_limited", "inv
              "rv_invalid", "rv_regression", "namespace_mismatch", "reconnects_exhausted", "relists_exhausted",
              "event_limit", "buffer_limit", "session_end", "signal", "list_failed", "list_truncated",
              "reader_failed", "reader_stalled")
-_PART = re.compile(r"streams/(pods|replicasets|deployments|events|pod_logs)-[0-9]{4}\.json", re.ASCII)
+_PART = re.compile(r"streams/(pods|replicasets|deployments|events|pod_logs|configmaps-[1-8])-[0-9]{4}\.json", re.ASCII)
 # CA-P2-004g, recording 0.5: the 0.4 manifest plus ``pod_logs`` and a fifth stream, ``pod_logs``.
 RECORDING_VERSION_V5 = K.RECORDING_VERSION_V5
 # CA-P2-004g, recording 0.6: 0.5 plus the M12a-c completeness classification (app/completeness.py) and a
@@ -121,15 +121,32 @@ RECORDING_VERSION_V6 = K.RECORDING_VERSION_V6
 # gap -- and the verified interval is computed over the acquisitions actually declared for the run. No mechanism
 # in catalog 0.1 reads ``k8s_event``. Recordings 0.4-0.6 keep the Events acquisition and convert unchanged.
 RECORDING_VERSION_V7 = K.RECORDING_VERSION_V7
-LOG_VERSIONS = (RECORDING_VERSION_V5, RECORDING_VERSION_V6, RECORDING_VERSION_V7)
-WINDOW_VERSIONS = (RECORDING_VERSION_V6, RECORDING_VERSION_V7)
+# Recording 0.8 (CA-P2-007c R2, decisions D8 and D13): 0.7 plus declared projection ConfigMaps. The manifest adds a
+# ``configmaps`` section -- the validated declaration, its digest and the declared object names -- and one stream
+# ``configmaps-<n>`` per declared object (n: its 1-based position in ``objects``), with exactly the 0.4 entry
+# types. Each event and list object is the collector's in-memory projection (``collector/configmaps.py``): metadata
+# name, namespace, UID and resourceVersion, the declared numeric values, the invalid keys and a refusal code, and
+# nothing else. Pod logs are sanitized under log template catalog 0.2, and the plan pins observation kinds 0.5
+# (contract profile 5). See ``_configmap_acquisition`` for what a ``configmap_change`` needs. 0.4-0.7 are unchanged.
+RECORDING_VERSION_V8 = K.RECORDING_VERSION_V8
+LOG_VERSIONS = (RECORDING_VERSION_V5, RECORDING_VERSION_V6, RECORDING_VERSION_V7, RECORDING_VERSION_V8)
+WINDOW_VERSIONS = (RECORDING_VERSION_V6, RECORDING_VERSION_V7, RECORDING_VERSION_V8)
+NO_EVENTS_VERSIONS = (RECORDING_VERSION_V7, RECORDING_VERSION_V8)
 EVENTS_EXCLUSION = {"query_id": "k8s.events",
                     "reason": "no_bookmarks_cannot_prove_quiet_periods; product-owner decision, CA-P2 synthetic rollout milestone only"}
+CONFIGMAP_QUERY = "k8s.configmaps"
+CONFIGMAP_RESOURCE_TYPE = "v1/configmaps"
+CONFIGMAP_STREAM = re.compile(r"configmaps-[1-8]", re.ASCII)
+# Why a ConfigMap acquisition has a gap (reported per acquisition; each makes its batch partial, so the engine treats
+# it as a limiting gap and can never confirm a ConfigMap cause across it).
+CONFIGMAP_GAP_REASONS = ("configmap_continuity_lost", "configmap_recreated", "configmap_value_invalid",
+                         "configmap_history_incomplete", "configmap_projection_refused", "configmap_multiple_objects")
 
 
 def run_queries(manifest):
-    """The acquisitions declared for this recording: all four Kubernetes queries, except under 0.7 (no Events)."""
-    if manifest.get("contract_version") == RECORDING_VERSION_V7:
+    """The acquisitions declared for this recording: all four Kubernetes queries, except under 0.7 and 0.8 (no
+    Events). ConfigMaps (0.8) and pod logs (0.5+) are separate acquisitions, derived separately."""
+    if manifest.get("contract_version") in NO_EVENTS_VERSIONS:
         return {q: r for q, r in QUERIES.items() if q != "k8s.events"}
     return dict(QUERIES)
 LOG_QUERY = "k8s.pods.log"
@@ -172,7 +189,8 @@ def _manifest(manifest):
     version = manifest.get("contract_version") if isinstance(manifest, dict) else None
     v5 = version in LOG_VERSIONS
     keys = _MANIFEST_KEYS | ({"pod_logs"} if v5 else set()) | ({"incident_window"} if version in WINDOW_VERSIONS else set()) \
-        | ({"not_collected"} if version == RECORDING_VERSION_V7 else set())
+        | ({"not_collected"} if version in NO_EVENTS_VERSIONS else set()) \
+        | ({"configmaps"} if version == RECORDING_VERSION_V8 else set())
     if not isinstance(manifest, dict) or set(manifest) != keys:
         raise K.RecordingError("recording_manifest_invalid", "the manifest must have exactly the documented fields")
     if manifest["data_classification"] != "synthetic":
@@ -208,14 +226,16 @@ def _manifest(manifest):
         raise K.RecordingError("recording_manifest_invalid", "anchor_wall must be RFC 3339 UTC with nine fraction digits")
     _int(collector["max_drift_ms"], "clocks.collector.max_drift_ms", 0, 10 ** 12)
     streams = manifest["streams"]
-    if version == RECORDING_VERSION_V7 and manifest["not_collected"] != [EVENTS_EXCLUSION]:
-        raise K.RecordingError("recording_manifest_invalid", "a 0.7 recording declares exactly the Events exclusion")
-    expected = sorted(list(run_queries(manifest).values()) + (["pod_logs"] if v5 else []))
+    if version in NO_EVENTS_VERSIONS and manifest["not_collected"] != [EVENTS_EXCLUSION]:
+        raise K.RecordingError("recording_manifest_invalid", "a 0.7 or 0.8 recording declares exactly the Events exclusion")
+    objects = _configmap_manifest(manifest["configmaps"])[1] if version == RECORDING_VERSION_V8 else ()
+    expected = sorted(list(run_queries(manifest).values()) + (["pod_logs"] if v5 else [])
+                      + [f"configmaps-{n}" for n in range(1, len(objects) + 1)])
     if not isinstance(streams, list) or sorted(s.get("resource") if isinstance(s, dict) else None
                                                for s in streams) != expected:
         raise K.RecordingError("recording_manifest_invalid", "streams must list each resource once")
     if v5:
-        _pod_log_manifest(manifest["pod_logs"])
+        _pod_log_manifest(manifest["pod_logs"], log_catalog(version))
     if version in WINDOW_VERSIONS:
         _incident_window(manifest["incident_window"])
     files = []
@@ -233,13 +253,39 @@ def _manifest(manifest):
     return files, parsed.epoch_ns
 
 
-def _pod_log_manifest(section):
+def log_catalog(version):
+    """The log template catalog a recording version pins: 0.2 for recording 0.8, 0.1 for 0.5-0.7."""
+    from ..collector import logline
+    return logline.CATALOG_VERSION_V2 if version == RECORDING_VERSION_V8 else logline.CATALOG_VERSION
+
+
+def _configmap_manifest(section):
+    """The 0.8 ``configmaps`` section: (validated declaration, object names). Refuses anything else."""
+    from ..collector import configmaps as CMD
+    if not isinstance(section, dict) or set(section) != {"declaration", "declaration_digest", "objects"}:
+        raise K.RecordingError("recording_manifest_invalid", "configmaps has exactly the documented fields")
+    record = section["declaration"]
+    if not isinstance(record, dict) or set(record) != {"version", "entries"} \
+            or record["version"] != CMD.DECLARATION_VERSION:
+        raise K.RecordingError("recording_manifest_invalid", "configmaps names another declaration version")
+    try:
+        declaration = CMD.check_declaration(record["entries"])
+    except CMD.ConfigMapError as exc:
+        raise K.RecordingError("recording_manifest_invalid", exc.code) from None
+    if CMD.declaration_record(declaration) != record or section["declaration_digest"] != CMD.declaration_digest(declaration) \
+            or section["objects"] != list(CMD.names(declaration)):
+        raise K.RecordingError("recording_manifest_invalid", "the ConfigMap declaration, digest or objects disagree")
+    return declaration, tuple(section["objects"])
+
+
+def _pod_log_manifest(section, catalog_version=None):
     """The 0.5 ``pod_logs`` section: the pinned template catalog, the envelope and the declared limits."""
     from ..collector import limits as LIM
     from ..collector import logline
+    catalog_version = catalog_version or logline.CATALOG_VERSION
     if not isinstance(section, dict) or set(section) != {"catalog", "envelope", "declared_limits", "runtime_clock"}:
         raise K.RecordingError("recording_manifest_invalid", "pod_logs has exactly the documented fields")
-    if section["catalog"] != {"version": logline.CATALOG_VERSION, "digest": logline.catalog_digest()}:
+    if section["catalog"] != {"version": catalog_version, "digest": logline.catalog_digest(catalog_version)}:
         raise K.RecordingError("recording_manifest_invalid", "pod_logs names another template catalog")
     if section["envelope"] != ENVELOPE or section["runtime_clock"] != {"clock_domain_id": RUNTIME_DOMAIN}:
         raise K.RecordingError("recording_manifest_invalid", "pod_logs names another envelope or runtime clock")
@@ -284,7 +330,7 @@ def _check_layout(root, files):
         raise K.RecordingError(exc.code.replace("bundle_", "recording_"), str(exc)) from None
 
 
-def _entries(root, stream):
+def _entries(root, stream, catalog_version=None):
     entries = []
     for n, part in enumerate(stream["parts"], 1):
         try:
@@ -301,7 +347,7 @@ def _entries(root, stream):
     if stream["resource"] == "pod_logs":
         from . import pod_logs as PL
         try:
-            PL.check_entries(entries)
+            PL.check_entries(entries, catalog_version)
         except PL.LogEntryError as exc:
             raise _bad(f"pod_logs: {exc}") from None
         return entries
@@ -334,13 +380,15 @@ class _Segment:
         self.delivered = []        # (rv, entry) of events and bookmarks, in delivery order
         self.events = []           # event entries
         self.probes = []           # 200 probes with a resourceVersion
+        self.order = []            # event and disconnect entries, in stream order (recording 0.8 ConfigMaps)
         self.end = None
         self.disconnects = 0
         self.bound = None
 
 
-def _segments(entries, resource, namespace):
-    """Validate the stream's structure and causality; return its segments in order."""
+def _segments(entries, resource, namespace, configmap=None):
+    """Validate the stream's structure and causality; return its segments in order. ``configmap``: (object name,
+    declared data keys) of a recording 0.8 ``configmaps-<n>`` stream."""
     segments, current, last_delivered, last_receipt = [], None, None, None
     for e in entries:
         kind = e["type"]
@@ -366,8 +414,10 @@ def _segments(entries, resource, namespace):
                     rv.check(e["collection_resource_version"])
                 except rv.ResourceVersionError as exc:
                     raise _bad(f"list resourceVersion: {exc.code}") from None
+                if configmap is not None and len(e["items"]) > 1:
+                    raise _bad("a field-selected ConfigMap list holds at most one object")
                 for item in e["items"]:
-                    _object(item, resource, namespace)
+                    _object(item, resource, namespace, configmap)
             elif e["items"] or e["collection_resource_version"] is not None:
                 raise _bad("a failed list has no items or resourceVersion")
             current = _Segment(e["segment"], e)
@@ -423,15 +473,17 @@ def _segments(entries, resource, namespace):
                 else:
                     if e["withheld"] is not None:
                         raise _bad("a kept event is not withheld")
-                    meta = _object(e["object"], resource, namespace)
+                    meta = _object(e["object"], resource, namespace, configmap)
                     if meta.get("resourceVersion") != value:
                         raise _bad("an event object carries its entry's resourceVersion")
                 current.events.append(e)
+                current.order.append(e)
         elif kind == "disconnect":
             _int(e["at_ns"], "disconnect.at_ns")
             if not isinstance(e["code"], str) or not _CODE.fullmatch(e["code"]):
                 raise _bad("a disconnect names a code")
             current.disconnects += 1
+            current.order.append(e)
         elif kind == "end":
             _int(e["at_ns"], "end.at_ns")
             if e["code"] not in END_CODES:
@@ -442,7 +494,9 @@ def _segments(entries, resource, namespace):
     return segments
 
 
-def _object(item, resource, namespace):
+def _object(item, resource, namespace, configmap=None):
+    if configmap is not None:
+        return _configmap_object(item, namespace, *configmap)
     if not isinstance(item, dict) or not isinstance(item.get("metadata"), dict):
         raise _bad("an object has metadata")
     K._refuse_secrets(item)
@@ -451,6 +505,34 @@ def _object(item, resource, namespace):
         raise K.RecordingError("recording_namespace_mismatch", "a recorded object is outside the recording's namespace")
     if item.get("kind", ENTITY[resource]) != ENTITY[resource]:
         raise _bad("an object is of its stream's kind")
+    return meta
+
+
+def _configmap_object(item, namespace, name, keys):
+    """A recorded ConfigMap object must be exactly what ``configmaps.project`` can produce for this declared object."""
+    from ..collector import configmaps as CMD
+    if not isinstance(item, dict) or set(item) != {"metadata", "values", "invalid", "refused"}:
+        raise _bad("a ConfigMap object is a projection: metadata, values, invalid and refused only")
+    meta = item["metadata"]
+    if not isinstance(meta, dict) or not set(meta) <= {"name", "namespace", "uid", "resourceVersion"} \
+            or not all(isinstance(v, str) and 0 < len(v) <= 253 for v in meta.values()):
+        raise _bad("a ConfigMap projection has bounded metadata text only")
+    refused, values, invalid = item["refused"], item["values"], item["invalid"]
+    if refused is not None:
+        if refused not in CMD.REFUSALS or values != {} or invalid != []:
+            raise _bad("a refused ConfigMap projection carries a known code and no values")
+        return meta
+    if set(meta) != {"name", "namespace", "uid", "resourceVersion"}:
+        raise _bad("a kept ConfigMap projection has its full metadata")
+    if meta["namespace"] != namespace:
+        raise K.RecordingError("recording_namespace_mismatch", "a recorded object is outside the recording's namespace")
+    if meta["name"] != name:
+        raise _bad("a ConfigMap stream holds its declared object only")
+    if not isinstance(values, dict) or sorted(values) != sorted(keys) \
+            or not all(v is None or (isinstance(v, str) and CMD.VALUE.fullmatch(v)) for v in values.values()):
+        raise _bad("a ConfigMap projection holds each declared key once, a canonical integer or null")
+    if invalid != sorted(k for k, v in values.items() if v is None):
+        raise _bad("a ConfigMap projection lists exactly its invalid keys")
     return meta
 
 
@@ -592,9 +674,12 @@ def convert(root, manifest, manifest_sha, rule_profile=1, _incident_window_ms=No
     _check_layout(root, files)
     v5 = manifest["contract_version"] in LOG_VERSIONS
     v6 = manifest["contract_version"] in WINDOW_VERSIONS
-    v7 = manifest["contract_version"] == RECORDING_VERSION_V7
+    v7 = manifest["contract_version"] in NO_EVENTS_VERSIONS
+    v8 = manifest["contract_version"] == RECORDING_VERSION_V8
     queries_run = run_queries(manifest)
-    kinds = ev.KIND_REGISTRY_VERSION_V4 if v5 else ev.KIND_REGISTRY_VERSION_V3
+    kinds = ev.KIND_REGISTRY_VERSION_V5 if v8 else ev.KIND_REGISTRY_VERSION_V4 if v5 else ev.KIND_REGISTRY_VERSION_V3
+    declaration, objects = _configmap_manifest(manifest["configmaps"]) if v8 else ((), ())
+    catalog_version = log_catalog(manifest["contract_version"])
     collector, server = manifest["clocks"]["collector"], manifest["clocks"]["api_server"]
     domain, server_domain = collector["clock_domain_id"], server["clock_domain_id"]
     ctx = {"namespace": manifest["namespace"], "source_id": manifest["source_id"], "clock": server_domain,
@@ -602,14 +687,20 @@ def convert(root, manifest, manifest_sha, rule_profile=1, _incident_window_ms=No
     if not isinstance(ctx["namespace"], str):
         raise K.RecordingError("recording_manifest_invalid", "namespace must be a string")
     if v5:
-        ctx["declared_limits"] = _pod_log_manifest(manifest["pod_logs"])
+        ctx["declared_limits"] = _pod_log_manifest(manifest["pod_logs"], catalog_version)
+    ctx["catalog_version"] = catalog_version
     ctx["v6"] = v6
     log_entries = None
     streams = {}
+    configmap_streams = {f"configmaps-{n}": name for n, name in enumerate(objects, 1)}
     for s in manifest["streams"]:
-        entries = _absolute(_entries(root, s), anchor_ns)
+        entries = _absolute(_entries(root, s, catalog_version), anchor_ns)
         if s["resource"] == "pod_logs":
             log_entries = entries
+        elif s["resource"] in configmap_streams:
+            name = configmap_streams[s["resource"]]
+            keys = sorted(d for c, d, _ in declaration if c == name)
+            streams[s["resource"]] = _segments(entries, s["resource"], ctx["namespace"], (name, keys))
         else:
             streams[s["resource"]] = _segments(entries, s["resource"], ctx["namespace"])
 
@@ -637,6 +728,8 @@ def convert(root, manifest, manifest_sha, rule_profile=1, _incident_window_ms=No
             clock_records.append(ti.clock_domain(RUNTIME_DOMAIN, ti.UNKNOWN).to_record())
             domains.append(RUNTIME_DOMAIN)
             queries = sorted(queries + [LOG_QUERY])
+        if v8:
+            queries = sorted(queries + [CONFIGMAP_QUERY])
         clock_records.sort(key=lambda c: c["clock_domain_id"])
         registry_record = {"contract_version": SOURCE_REGISTRY_VERSION,
                            "registry_id": f"{recording_id}-src-noevents" if v7 else f"{recording_id}-sources",
@@ -691,6 +784,25 @@ def convert(root, manifest, manifest_sha, rule_profile=1, _incident_window_ms=No
                            kind_registry_version=kinds)
         acquisitions.append(entry)
         batches += records
+    configmap_report = None
+    if v8:
+        entry, records = _configmap_acquisition(plan, ctx, domain, manifest["session_id"], configmap_streams,
+                                                {s: streams[s] for s in configmap_streams}, declaration)
+        for record in records:
+            for observation in record["observations"]:
+                ev.observe(observation, source_id=ctx["source_id"], registry=registry,
+                           delivery={"query_id": CONFIGMAP_QUERY, "batch_id": "check", "attempt": 1},
+                           kind_registry_version=kinds)
+        acquisitions.append(entry)
+        batches += records
+        configmap_report = {"declaration_digest": manifest["configmaps"]["declaration_digest"],
+                            "objects": list(objects), "changes": entry["changes"], "gaps": entry["gaps"],
+                            "note": ("A configmap_change is derived only from two consecutive states of one ConfigMap UID "
+                                     "in one continuous watch segment, each with a valid declared value, that differ; "
+                                     "its observed bracket runs from the send time of the latest consistent read below "
+                                     "its resourceVersion to its receipt. A relist, a re-creation, an invalid or refused "
+                                     "value, or a state without known history is a gap, never a change. resourceVersions "
+                                     "are compared for order only; no arithmetic. No actor is recorded.")}
     for record in batches:
         try:
             acq.decode_batch(record, plan, registry)
@@ -712,6 +824,8 @@ def convert(root, manifest, manifest_sha, rule_profile=1, _incident_window_ms=No
                        "(changes_withheld). Every other period is a gap.")}
     if log_report is not None:
         report["pod_logs"] = log_report
+    if configmap_report is not None:
+        report["configmaps"] = configmap_report
     if v7:
         report["not_collected"] = [dict(EVENTS_EXCLUSION, statement="Kubernetes Events: Not collected")]
     if v6:
@@ -1091,7 +1205,8 @@ def _log_acquisition(plan, ctx, domain, session_id, pod_segments, log_entries, w
         else (None, None)
     if probe is not None:
         p_end = probe["sent_ns"]   # the end anchor the basis states
-    derived = PL.derive(log_entries, pods, names, p_end if p_end is not None else MAX_NS)
+    derived = PL.derive(log_entries, pods, names, p_end if p_end is not None else MAX_NS,
+                        PL.evidence_templates(ctx.get("catalog_version")))
     if ctx.get("v6"):
         # Recording 0.6: init containers are never followed, so a pod with any has unproven logs; and a symptom
         # line whose write time has no protocol lower bound could precede the change unseen (it cannot be
@@ -1158,6 +1273,175 @@ def _log_acquisition(plan, ctx, domain, session_id, pod_segments, log_entries, w
     return entry, records, report
 
 
+def _configmap_change(ctx, name, key, before, after, uid, event_rv, previous_rv, observed):
+    """One ``configmap_change`` (observation kinds 0.5). Its ``event`` time is the same collector bracket as its
+    ``observed`` time: a ConfigMap carries no time of change, and a receipt alone is never presented as one."""
+    namespace = ctx["namespace"]
+    return K._observation(
+        "configmap_change", f"k8s:configmap/{namespace}/{name}@{event_rv}#{key}", uid, event_rv, "ConfigMap", namespace,
+        name, [{**observed, "timestamp_kind": "event"}, observed],
+        {"data_key": key, "before_value": before, "after_value": after,
+         "before_value_sha256": hashlib.sha256(before.encode("ascii")).hexdigest(),
+         "after_value_sha256": hashlib.sha256(after.encode("ascii")).hexdigest(),
+         "previous_resource_version": previous_rv})
+
+
+def _configmap_transitions(segment, keys, domain, ctx, name, proving):
+    """(proven observations, tail observations, gap reasons with in-proof flags) of one collected segment.
+
+    The segment's list item is the baseline state (never a change). Then, per entry in stream order:
+    - a disconnect (any reconnect, even a resume from the last delivered resourceVersion): no transition is ever
+      inferred across it. The next object of the same UID with the same values continues quietly (the resume
+      delivered every later event, F3); with any different value it is ``configmap_continuity_lost`` (a change
+      may have crossed the reconnect), never a change. Reconnects are counted in the report either way;
+    - DELETED, or a refused projection: the state is lost (``configmap_recreated`` / ``configmap_projection_refused``);
+    - an object whose UID differs from the known state, or with no known state: no transition
+      (``configmap_recreated`` when a state existed or was deleted, else ``configmap_history_incomplete``);
+    - the same UID: for each declared key whose value differs, a ``configmap_change`` when both values are valid,
+      else ``configmap_value_invalid``. Equal values (an unrelated update) are neither a change nor a gap.
+    A baseline with an invalid or refused value is a gap too. resourceVersions are only compared for order."""
+    gaps = []          # (reason, in_proof)
+    proven, tail = [], []
+    state, deleted, broken, before_break = None, False, False, None
+    items = segment.listing["items"]
+    if items:
+        item = items[0]
+        if item["refused"] is not None:
+            gaps.append(("configmap_projection_refused", True))
+        else:
+            meta = item["metadata"]
+            state = (meta["uid"], meta["resourceVersion"], item["values"])
+            if item["invalid"]:
+                gaps.append(("configmap_value_invalid", True))
+    for event in segment.order:
+        if event["type"] == "disconnect":
+            if state is not None:
+                before_break = state
+            state, broken = None, True
+            continue
+        obj, event_rv = event["object"], event["resource_version"]
+        in_proof = proving is not None and rv.compare(event_rv, proving) <= 0
+        reasons, out = [], []
+        if event["event"] == "DELETED":
+            reasons.append("configmap_recreated")
+            state, deleted = None, True
+        elif obj["refused"] is not None:
+            reasons.append("configmap_projection_refused")
+            state = None
+        else:
+            meta, values = obj["metadata"], obj["values"]
+            resumed = state is None and broken and before_break is not None and before_break[0] == meta["uid"]                 and before_break[2] == values
+            if resumed:
+                pass   # the same UID and values after a reconnect: continuity of the value, no transition
+            elif state is None or state[0] != meta["uid"]:
+                reasons.append("configmap_recreated" if deleted or state is not None else
+                               "configmap_continuity_lost" if broken else "configmap_history_incomplete")
+                if obj["invalid"]:
+                    reasons.append("configmap_value_invalid")
+            else:
+                observed = None
+                for key in keys:
+                    before, after = state[2].get(key), values.get(key)
+                    if before == after:
+                        continue
+                    if before is None or after is None:
+                        reasons.append("configmap_value_invalid")
+                    elif not ev.DIGITS.pattern.fullmatch(state[1]):
+                        reasons.append("configmap_history_incomplete")   # not representable; never truncated
+                    else:
+                        observed = observed or _observed(_lower_bound(segment, event_rv), event["received_ns"], domain)
+                        out.append(_configmap_change(ctx, meta["name"], key, before, after, meta["uid"], event_rv,
+                                                     state[1], observed))
+            state, broken, before_break = (meta["uid"], event_rv, values), False, None
+        for reason in sorted(set(reasons)):
+            gaps.append((reason, in_proof))
+        (proven if in_proof else tail).extend(out)
+    return proven, tail, gaps
+
+
+def _configmap_acquisition(plan, ctx, domain, session_id, configmap_streams, segments_by_stream, declaration):
+    """The ``k8s.configmaps`` acquisition (recording 0.8). Per declared object, exactly the 0.6 segment logic: a
+    consistent list plus a proven watch (a probe the watch reached) gives a complete (or empty) batch with a
+    ``watch_continuity`` basis over ``v1/configmaps``; changes after the proof, an unproven segment or a failed list
+    are partial. Any gap reason inside the proof makes that batch partial (``changes_withheld``). With more than
+    one declared object every batch is partial (``configmap_multiple_objects``): one acquisition cannot state a
+    coverage that holds for every object, so none is claimed."""
+    entry = {"query_id": CONFIGMAP_QUERY, "resource": "configmaps", "segments": [], "verified_coverage_ms": 0,
+             "observations": 0, "withheld": {}, "unconverted": {}, "outcomes": [], "changes": 0, "gaps": {}}
+    multi = len(configmap_streams) > 1
+
+    def gap(reason):
+        entry["gaps"][reason] = entry["gaps"].get(reason, 0) + 1
+
+    if multi:
+        gap("configmap_multiple_objects")
+    plans = []
+    for stream in sorted(configmap_streams, key=lambda s: int(s.split("-")[1])):
+        name = configmap_streams[stream]
+        keys = sorted(d for c, d, _ in declaration if c == name)
+        segments = segments_by_stream[stream]
+        first = segments[0] if segments else None
+        if first is None or first.listing["outcome"] not in ("consistent", "truncated"):
+            code = first.listing["outcome"] if first else "invalid"
+            outcome, reason = K._V3_FAILURES.get(code, (acq.FAILED, "source_unavailable"))
+            plans.append((outcome, reason, None, [], None, None, False))
+            entry["segments"].append({"object": name, "segment": 1, "list": code, "proven": False})
+            gap("configmap_continuity_lost")
+            continue
+        for segment in segments:
+            listing = segment.listing
+            info = {"object": name, "segment": segment.number, "list": listing["outcome"],
+                    "reconnects": segment.disconnects, "end": segment.end["code"], "proven": False,
+                    "probes": len(segment.probes)}
+            entry["segments"].append(info)
+            if segment.number > 1:
+                gap("configmap_continuity_lost")   # a relist: a new baseline; nothing is inferred across it
+            if listing["outcome"] != "consistent":
+                continue
+            probe, proving = _proof(segment)
+            proven, tail, gaps = _configmap_transitions(segment, keys, domain, ctx, name, proving)
+            missing = 0
+            for reason, in_proof in gaps:
+                gap(reason)
+                missing += 1 if in_proof else 0
+            entry["changes"] += len(proven) + len(tail)
+            entry["reconnects"] = entry.get("reconnects", 0) + segment.disconnects
+            last_ns = max([segment.end["at_ns"]] + [e["received_ns"] for e in segment.events])
+            if probe is not None:
+                start_ms, end_ms = _ceil_ms(listing["first_page_ns"]), probe["sent_ns"] // NS_PER_MS
+                if missing or multi:
+                    plans.append((acq.PARTIAL, "changes_withheld" if missing else "continuity_unproven",
+                                  (start_ms, end_ms), proven, None, None, False))
+                else:
+                    basis = {"kind": acq.WATCH_CONTINUITY, "resource_type": CONFIGMAP_RESOURCE_TYPE,
+                             "session_id": session_id, "clock_domain_id": domain, "rv_comparison": rv.RV_COMPARISON,
+                             "start_anchor": {"kind": "list_first_page_received", "at": K._ms_text(start_ms),
+                                              "resource_version": listing["collection_resource_version"]},
+                             "end_anchor": {"kind": "probe_sent", "at": K._ms_text(end_ms),
+                                            "resource_version": probe["resource_version"],
+                                            "proven_by_resource_version": proving}}
+                    plans.append((acq.COMPLETE, None, (start_ms, end_ms), proven, basis, f"rv:{proving}", False))
+                    info["proven"] = True
+                    entry["verified_coverage_ms"] += end_ms - start_ms
+                tail_start = end_ms
+            else:
+                plans.append((acq.PARTIAL, "continuity_lost",
+                              (listing["sent_ns"] // NS_PER_MS, _ceil_ms(listing["first_page_ns"]) + 1), [], None,
+                              None, False))
+                tail_start = _ceil_ms(listing["first_page_ns"])
+                tail = proven + tail
+            limited = segment.end["code"] in ("event_limit", "buffer_limit")
+            if tail or limited or probe is None:
+                tail_end = max(_ceil_ms(last_ns) + 1, tail_start + 1)
+                plans.append((acq.PARTIAL, "event_limit" if limited else "continuity_unproven",
+                              (tail_start, tail_end), tail, None, None, limited))
+    records = _records(plan, ctx, CONFIGMAP_QUERY, "configmaps", plans)
+    entry["outcomes"] = sorted({r["outcome"] for r in records})
+    entry["observations"] = sum(len(r["observations"]) for r in records)
+    entry["gaps"] = dict(sorted(entry["gaps"].items()))
+    return entry, records
+
+
 def _records(plan, ctx, query, stem, plans):
     per_batch = LIMITS["max_observations_per_batch"]
     records, before, n = [], None, 0
@@ -1208,8 +1492,9 @@ def verify_bundle(recording_dir, bundle_dir):
         manifest = canonical.loads(B._read(Path(recording_dir) / K.MANIFEST, K.MAX_MANIFEST_BYTES))
     except (B.BundleError, ContractError):
         raise K.RecordingError("replay_mismatch", "the recording has no readable manifest") from None
-    kinds = ev.KIND_REGISTRY_VERSION_V4 if isinstance(manifest, dict) and \
-        manifest.get("contract_version") in LOG_VERSIONS else ev.KIND_REGISTRY_VERSION_V3
+    version = manifest.get("contract_version") if isinstance(manifest, dict) else None
+    kinds = ev.KIND_REGISTRY_VERSION_V5 if version == RECORDING_VERSION_V8 else \
+        ev.KIND_REGISTRY_VERSION_V4 if version in LOG_VERSIONS else ev.KIND_REGISTRY_VERSION_V3
     conversion = K.convert(recording_dir, kinds, rule_profile=bundle_rule_profile(bundle_dir))
     import tempfile
     with tempfile.TemporaryDirectory(prefix="ca-replay-") as tmp:

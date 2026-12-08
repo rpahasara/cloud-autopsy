@@ -52,6 +52,7 @@ Where this document is more specific, it governs CA-P2-007c only. The documents 
 | D10 | Phase 2 closeout (2026-12-07): **authenticated custody** with SSH signatures, approved for implementation in PR #52 (§11.3) | Addresses findings F6 and F7. Independent mode stays unavailable until authentic appointments, signatures and every other prerequisite exist |
 | D11 | Phase 2 closeout (2026-12-07): the F2 and F12 remediation evidence is **accepted for internal toolkit validation** (§11.4) | Not an independent security certification and not production readiness. Security specialist acceptance remains pending; F11 stays open |
 | D12 | Phase 2 final integration (2026-12-07): **independent-mode lock**. Independent sealing, execution, truth release and scoring are refused in code while D9 trusted database provisioning or S2 specialist acceptance is unresolved (§11.5) | Valid appointments and signatures alone never unlock it. No configuration or environment override. Internal validation, signature verification and synthetic custody tests stay available |
+| D13 | R2 Option A (2026-12-08): **versioned evidence contract extension** for R2. Observation kinds 0.5, contract profile 5, recording 0.8, log template catalog 0.2 and migration 0010 are registered explicitly; the engine's rule-profile gate accepts kinds 0.5 (§11.6) | Rule profile 3 and every causal safeguard are unchanged; `mechanisms.py` is unchanged. Older versions keep their labels, bytes and replay. CA-DEC-006 stays **Proposed**; no threshold changes |
 
 ## <a id="independence"></a>3. Independence requirements (unresolved)
 
@@ -311,3 +312,32 @@ D10 makes custody verifiable, but valid appointments and signatures alone must n
   - in both cases, the product owner's recorded decision in this section.
 
   Removing every entry does not by itself authorize an independent evaluation: appointments (D1), authentic custody material (D10), held-out families and a separate GO are still required.
+
+### <a id="d13"></a>11.6 D13: versioned evidence contract extension for R2 (Option A)
+
+Approved by the product owner on 2026-12-08 ("GO — R2 Option A"). It amends the engine-file restriction of the R2 implementation GO **only** for the compatibility gate below. It does not accept CA-DEC-006 and changes no evaluation threshold; T1–T7, S1–S2 and D12 are unchanged.
+
+**Why.** Under rule profile 3 a `config_limit_reduction` prerequisite must carry an **observed** bracket inside the plan window. Observation kinds 0.4 allowed an observed bracket on `pod`, `deployment_rollout` and `log_line` only, so a collected `configmap_change` could never be in scope, and R2 could never attribute a cause. Option A adds that bracket as a new, explicitly versioned contract instead of relaxing any rule.
+
+**Versions registered (all explicit; nothing is matched by range):**
+
+| Contract | New version | What changes | What stays |
+|---|---|---|---|
+| Observation kinds | `ca-observation-kinds/0.5-provisional` | `configmap_change` may carry the collector `observed` bracket. A record carrying it is labelled 0.5 (earliest-compatible rule) | Every kind, field, validation and digest rule of 0.4. A 0.1–0.4-valid record keeps its label and canonical bytes. Plans pinned to 0.1–0.4 refuse 0.5 records; unknown versions (0.6, …) are refused. Mixed clock domains are refused as before |
+| Contract profile | 5 = profile 4 with kinds 0.5 (batch 0.3) | — | Profiles 1–4 unchanged |
+| Recording | `ca-k8s-recording/0.8-provisional` | 0.7 plus a `configmaps` section (declaration record, its digest, the declared objects) and one `configmaps-<n>` stream per object. Kinds 0.5 is used with, and only with, recording 0.8 | Recordings 0.1–0.7 convert byte-identically |
+| Log template catalog | `ca-log-templates/0.2-provisional` | `CONFIG_LOADED` and `CONFIG_RELOADED` carry `config_key` (catalog keys only), `value` (canonical integer) and `value_sha256` (64 lowercase hex), in that order; a line whose digest is not the SHA-256 of its `value` text, or with any missing, extra, repeated, reordered or malformed field, keeps its envelope only (no template, no fields). `CONFIG_RELOADED` is an evidence template | Catalog 0.1 (`CONFIG_LOADED key=… value=…`) unchanged and still the default. Raw text never reaches reasoning: only typed fields do |
+| Database | migration `0010_configmap_change_brackets.sql` | One row: `observation-kinds` = 0.5 in `ca.contract_version_supported` | Migrations 0001–0009 byte-identical; no stored row changes |
+| Engine | `engine/inputs.py` only | The rule-profile 2/3 gate accepts kinds 0.3, 0.4 **or 0.5** (an explicit tuple), with its message and documentation | `mechanisms.py`, causal rules, plan-window and observed-bracket requirements, contradiction and abstention handling: unchanged. No fallback to rule profile 1 or 2 |
+
+**The bracket is never fabricated.** A `configmap_change` is derived only from two consecutive states of one ConfigMap UID in one continuous watch segment, each with a valid declared value, that differ. Its `observed` bracket runs from the send time of the latest consistent read (list or proven probe) whose `resourceVersion` is below the event's, to the event's receipt: the whole interval in which the change can have happened, given continuous collection. A receipt time alone is never presented as the change time; its `event` time states the same bracket, not a point. No actor is recorded.
+
+**Continuity (D8) as implemented.** A relist (`410 Gone`, expiry, any new segment), a delete and re-creation, an invalid or refused value, or a state whose history the collector did not see is a gap, never a change. A watch reconnect resets the known state: no transition is inferred across it. If the same UID resumes with the **same** declared values, nothing is recorded; if the values differ, or another UID appears, it is a `configmap_continuity_lost` gap. `resourceVersion` values are compared for order only. An update that changes no declared value (for example a label) is neither a change nor a gap; neither are non-contiguous `resourceVersion` values.
+
+**Gap reasons.** No new acquisition-batch version is introduced. The ConfigMap-specific reasons (`configmap_continuity_lost`, `configmap_recreated`, `configmap_value_invalid`, `configmap_projection_refused`, `configmap_history_incomplete`, `configmap_multiple_objects`) are stated in the conversion report. In the bundle they make the ConfigMap batches **partial**, with the existing reasons (`changes_withheld`, `continuity_unproven`), so the engine's existing limiting-gap rule applies. Several declared objects never claim coverage: every ConfigMap batch is partial.
+
+**Evidence identity.** A `configmap_change` is identified by (source, ConfigMap UID, `resourceVersion`). To keep that identity unambiguous, a declaration may hold **one key per ConfigMap** (`declaration_identity_conflict` otherwise), and the data key must be its catalog key (`declaration_key_mismatch`). One update therefore yields at most one `configmap_change`, and two changes always have different `resourceVersion` values. No conflicting identities can arise, so the identity contract is unchanged.
+
+**Engine finding R2-E1 (reported, not fixed).** R2 proposal B13 requires that ambiguous consumption, meaning two pods that mount the projection reporting different values in force after the change, is never confirmed. The unchanged `config_limit_reduction` mechanism is satisfied by one pod's complete chain and does not consider a second mounting pod that reports another value, so that case **resolves**. Fixing it is a causal-rule change, which D13 does not authorize. It is held as an expected-failure test (`tests/engine/test_configmap_engine.py::test_b13_ambiguous_consumption_two_pods_reloading_different_values`) and needs a separate owner decision. The R2 workload runs one replica, so the live control does not exercise it.
+
+**Not authorized by D13:** any change to `mechanisms.py` or causal rules; any evaluator appointment, held-out family or independent evaluation; requalification K1–K4; accepting CA-DEC-006.

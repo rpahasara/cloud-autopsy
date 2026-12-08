@@ -5,9 +5,12 @@ other resource is unchanged.
 
 **Declaration.** At most eight entries ``(configmap, data_key, config_key)``, for example
 ``("checkout-api-limits", "pool.maxConnections", "pool.maxConnections")``. Names are validated; ``config_key``
-must be a catalog key a mechanism maps (``pool.maxConnections``); credential-like names are refused; a data key
-is declared at most once per ConfigMap. The declaration's digest (``declaration_digest``) is written into the
-recording header, so a recording names exactly what it was allowed to read.
+must be a catalog key a mechanism maps (``pool.maxConnections``); credential-like names are refused. Since
+decision D13 a data key must *be* its catalog key (the engine maps a ``configmap_change`` by its ``data_key``), and
+a ConfigMap declares at most one key: a ``configmap_change``'s evidence identity is (source, ConfigMap UID,
+resourceVersion), so two declared keys of one ConfigMap changed by one update would share an identity and be
+quarantined as a conflict. The declaration's digest (``declaration_digest``) is written into the recording
+header, so a recording names exactly what it was allowed to read.
 
 **Dedicated projection only.** A declared ConfigMap must be a projection: its ``data`` holds only declared keys,
 and it has no ``binaryData``. A general application ConfigMap (for example the workload's script) fails this and
@@ -74,11 +77,15 @@ def check_declaration(entries):
             raise ConfigMapError("declaration_name_invalid")
         if config_key not in CATALOG_KEYS:
             raise ConfigMapError("declaration_key_not_in_catalog")
+        if data_key != config_key:
+            raise ConfigMapError("declaration_key_mismatch")
         if _CREDENTIAL_KEY.search(configmap) or _CREDENTIAL_KEY.search(data_key):
             raise ConfigMapError("declaration_credential_like")
         out.add((configmap, data_key, config_key))
     if len({(c, d) for c, d, _ in out}) != len(out) or len(out) != len(entries):
         raise ConfigMapError("declaration_duplicate")
+    if len({c for c, _, _ in out}) != len(out):
+        raise ConfigMapError("declaration_identity_conflict")   # one declared key per ConfigMap (D13)
     return tuple(sorted(out))
 
 

@@ -24,6 +24,14 @@ dropped, so a recorded probe always belongs to its segment.
 Shutdown (end of session, a signal or ``stop()``): each prober sends a final probe; readers keep
 reading until the watch delivers that resourceVersion or ``final_wait_s`` passes, then end with
 ``session_end`` or ``signal``. Every connection is closed. Nothing raw is kept.
+
+CA-P2-007c R2 (decisions D8, D13): with a validated ConfigMap declaration (``configmaps.check_declaration``),
+one more reader and prober per declared projection ConfigMap, recorded as the stream ``configmaps-<n>`` (n is the
+1-based position of the name in the sorted declaration). Exactly the same list / watch / probe / relist / resume
+logic as every other resource, with three differences only: every request is field-selected to the declared name
+(``client.build_configmap_path`` / ``build_configmap_watch_path``); every received object is reduced in memory
+by ``configmaps.project`` (declared numeric values only); and a watch line is bounded by
+``client.MAX_CONFIGMAP_BYTES``. ``RESOURCES`` is unchanged.
 """
 
 import threading
@@ -34,6 +42,7 @@ from ..contracts import canonical
 from ..contracts import resourceversion as rv
 from ..contracts.errors import ContractError
 from . import client as cl
+from . import configmaps as CM
 from . import project
 
 RESOURCES = ("deployments", "events", "pods", "replicasets")
@@ -110,6 +119,19 @@ class _Resource:
         self.counts = {}
         self.on_object = None   # CA-P2-004g: the pod-log manager hears listed and watched Pods
         self.limits = ()        # CA-P2-004g: declared numeric limits (ReplicaSet projection only)
+
+    # ---------------------------------------------------------------- per-resource requests
+    def _watch_path(self, from_rv, timeout_s):
+        return cl.build_watch_path(self.name, self.namespace, from_rv, timeout_s)
+
+    def _probe_path(self):
+        return cl.build_path(self.name, self.namespace, 1)
+
+    def _project(self, obj):
+        return project.project(self.name, obj, self.counts, self.limits)
+
+    def _line_limit(self):
+        return self.shared.config.max_line_bytes
 
     # -------------------------------------------------------------------------- entries
     def _append(self, entry):
@@ -196,7 +218,7 @@ class _Resource:
                 return "done"
             # While finishing, size timeoutSeconds to the final deadline, not the passed session deadline.
             deadline = self.shared.final_deadline if self.shared.finishing.is_set() and self.shared.final_deadline                 else self.shared.deadline
-            path = cl.build_watch_path(self.name, self.namespace, self.last_rv, self._remaining_s(deadline))
+            path = self._watch_path(self.last_rv, self._remaining_s(deadline))
             sent = self.clock.offset_ns()
             try:
                 status, stream = self.transport.open_stream(path, cfg.idle_timeout_s)
@@ -257,7 +279,7 @@ class _Resource:
                     self._end(self.shared.reason)
                     return "done"
                 try:
-                    line = stream.readline(cfg.max_line_bytes + 1)
+                    line = stream.readline(self._line_limit() + 1)
                 except cl.CollectorError as exc:
                     if self.shared.finishing.is_set():
                         self._end(self.shared.reason)
@@ -265,7 +287,7 @@ class _Resource:
                     return "idle_timeout" if exc.code == "timeout" else "stream_closed"
                 if not line:
                     return "end_of_stream"
-                if len(line) > cfg.max_line_bytes:
+                if len(line) > self._line_limit():
                     self._end("line_too_large")
                     return "done"
                 received = self.clock.offset_ns()
@@ -280,7 +302,7 @@ class _Resource:
         """Handle one watch line; returns None to continue, or 'relist' / 'done'."""
         cfg = self.shared.config
         try:
-            doc = canonical.loads(line.strip(), canonical.Limits(max_bytes=cfg.max_line_bytes))
+            doc = canonical.loads(line.strip(), canonical.Limits(max_bytes=self._line_limit()))
         except ContractError:
             self._end("invalid_line")
             return "done"
@@ -312,7 +334,7 @@ class _Resource:
         if meta.get("namespace") != self.namespace:
             self._end("namespace_mismatch")
             return "done"
-        projected = project.project(self.name, obj, self.counts, self.limits)
+        projected = self._project(obj)
         size = len(canonical.canonical_bytes(projected)) if projected is not None else 0
         with self.shared.lock:
             self.shared.buffer_bytes += size
@@ -341,7 +363,7 @@ class _Resource:
         sent = self.clock.offset_ns()
         self.clock.check_drift()
         try:
-            status, body = self.transport.get(cl.build_path(self.name, self.namespace, 1))
+            status, body = self.transport.get(self._probe_path())
             error = None
         except cl.CollectorError as exc:
             status, body, error = None, b"", exc.code
@@ -375,13 +397,76 @@ class _Resource:
         self.final_sent.set()
 
 
+class _Listing:
+    def __init__(self, outcome, collection_resource_version):
+        self.outcome, self.collection_resource_version = outcome, collection_resource_version
+
+
+class _ConfigMapResource(_Resource):
+    """One declared projection ConfigMap (CA-P2-007c R2): field-selected list, watch and probe; projected values."""
+
+    def __init__(self, stream, object_name, declaration, shared, transport, namespace, clock):
+        super().__init__(stream, shared, transport, namespace, clock)
+        self.object_name, self.declaration = object_name, declaration
+        cl.build_configmap_path(namespace, object_name)   # refuses an invalid name before any request
+
+    def _watch_path(self, from_rv, timeout_s):
+        return cl.build_configmap_watch_path(self.namespace, self.object_name, from_rv, timeout_s)
+
+    def _probe_path(self):
+        return cl.build_configmap_path(self.namespace, self.object_name)
+
+    def _project(self, obj):
+        return CM.project(obj, self.declaration, self.namespace, self.counts)
+
+    def _line_limit(self):
+        return min(self.shared.config.max_line_bytes, cl.MAX_CONFIGMAP_BYTES)
+
+    def _list(self):
+        """One field-selected list (one object at most); the body is reduced in memory and dropped."""
+        sent = self.clock.offset_ns()
+        outcome, error, status, collection_rv, items = "consistent", None, None, None, []
+        try:
+            status, body = self.transport.get(cl.build_configmap_path(self.namespace, self.object_name))
+        except cl.CollectorError as exc:
+            outcome, error, body = ("timeout" if exc.code == "timeout" else "unavailable"), exc.code, b""
+        received = self.clock.offset_ns()
+        if error is None and status != 200:
+            outcome, error = cl._failure(status), f"http_{status}"
+        elif error is None:
+            try:
+                collection_rv, items = CM.parse_list(body, self.declaration, self.namespace, self.counts)
+            except CM.ConfigMapError as exc:
+                outcome, error = "invalid", exc.code
+        del body
+        ok = outcome == "consistent"
+        if not ok:
+            collection_rv, items = None, []
+        with self.shared.lock:
+            self.segment += 1
+            self.segment_open = ok
+            entry = {"segment": self.segment, "type": "list", "sent_ns": sent,
+                     "first_page_ns": received if ok else None, "last_page_ns": received, "outcome": outcome,
+                     "http_status": status, "error": error, "collection_resource_version": collection_rv,
+                     "pages": 1 if ok else 0, "restarts": 0, "items": items, "withheld": 0}
+            entry["seq"] = len(self.entries) + 1
+            self.entries.append(entry)
+        return _Listing(outcome, collection_rv)
+
+
+def configmap_streams(declaration):
+    """{stream name: ConfigMap name} for a validated declaration: ``configmaps-1`` ... in sorted name order."""
+    return {f"configmaps-{n}": name for n, name in enumerate(CM.names(declaration), 1)}
+
+
 def run_session(transport, namespace, config, clock=None, stop=None, on_signal=None, pod_logs=None, limits=(),
-                resources=RESOURCES):
+                resources=RESOURCES, configmaps=()):
     """Run one session. Returns (entries by resource, clock, counts). ``stop`` is an Event that ends
     the session early (``on_signal()`` True marks the end as a signal).
 
     CA-P2-004g: ``pod_logs`` (a ``podlogs.LogConfig``) also records the pods' logs; the entries are
-    returned under ``"pod_logs"``. ``limits``: validated declared numeric limits (``limits.py``)."""
+    returned under ``"pod_logs"``. ``limits``: validated declared numeric limits (``limits.py``).
+    ``configmaps``: a validated ConfigMap declaration (CA-P2-007c R2); empty (the default) reads none."""
     config.check()
     clock = clock or SessionClock()
     shared = _Shared(config)
@@ -391,6 +476,11 @@ def run_session(transport, namespace, config, clock=None, stop=None, on_signal=N
         raise cl.CollectorError("resources_invalid")   # only Events may be left out (recording 0.7)
     resources = {name: _Resource(name, shared, transport, namespace, clock) for name in sorted(resources)}
     resources["replicasets"].limits = tuple(limits)
+    if configmaps:
+        declaration = CM.check_declaration(list(configmaps))
+        for stream, object_name in configmap_streams(declaration).items():
+            resources[stream] = _ConfigMapResource(stream, object_name, declaration, shared, transport, namespace,
+                                                   clock)
     logs = None
     if pod_logs is not None:
         from . import podlogs

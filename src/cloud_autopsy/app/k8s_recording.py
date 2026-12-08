@@ -102,6 +102,7 @@ RECORDING_VERSION_V4 = "ca-k8s-recording/0.4-provisional"   # collector list + w
 RECORDING_VERSION_V5 = "ca-k8s-recording/0.5-provisional"   # 0.4 plus pod logs (CA-P2-004g)
 RECORDING_VERSION_V6 = "ca-k8s-recording/0.6-provisional"   # 0.5 plus M12a-c completeness, incident window
 RECORDING_VERSION_V7 = "ca-k8s-recording/0.7-provisional"   # 0.6 with Events explicitly not collected
+RECORDING_VERSION_V8 = "ca-k8s-recording/0.8-provisional"   # 0.7 plus declared projection ConfigMaps (D13)
 RESOURCES = {  # resource -> (accepted apiVersions, list kind, item kind)
     "pods": (("v1",), "PodList", "Pod"),
     "replicasets": (("apps/v1",), "ReplicaSetList", "ReplicaSet"),
@@ -842,7 +843,8 @@ def convert(directory, kind_registry_version=ev.KIND_REGISTRY_VERSION, rule_prof
     root = Path(os.path.abspath(directory))
     manifest, manifest_sha = _read_manifest(root)
     version = manifest.get("contract_version") if isinstance(manifest, dict) else None
-    watch = version in (RECORDING_VERSION_V4, RECORDING_VERSION_V5, RECORDING_VERSION_V6, RECORDING_VERSION_V7)
+    watch = version in (RECORDING_VERSION_V4, RECORDING_VERSION_V5, RECORDING_VERSION_V6, RECORDING_VERSION_V7,
+                        RECORDING_VERSION_V8)
     if (kind_registry_version == ev.KIND_REGISTRY_VERSION_V3) != (version == RECORDING_VERSION_V4):
         raise RecordingError("recording_kinds_unsupported", "observation kinds 0.3 is used with, and only with, a "
                                                             "ca-k8s-recording/0.4-provisional (watch) recording")
@@ -850,6 +852,9 @@ def convert(directory, kind_registry_version=ev.KIND_REGISTRY_VERSION, rule_prof
                                                                                RECORDING_VERSION_V7)):
         raise RecordingError("recording_kinds_unsupported", "observation kinds 0.4 is used with, and only with, a "
                                                             "ca-k8s-recording/0.5-provisional (pod logs) recording")
+    if (kind_registry_version == ev.KIND_REGISTRY_VERSION_V5) != (version == RECORDING_VERSION_V8):
+        raise RecordingError("recording_kinds_unsupported", "observation kinds 0.5 is used with, and only with, a "
+                                                            "ca-k8s-recording/0.8-provisional (ConfigMap) recording")
     if watch:  # CA-P2-004f: list + watch recordings have their own converter
         from . import k8s_watch_recording
         return k8s_watch_recording.convert(root, manifest, manifest_sha, rule_profile)

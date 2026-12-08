@@ -53,13 +53,15 @@ class Declaration(unittest.TestCase):
     def test_refusals(self):
         good = ("checkout-api-limits", "pool.maxConnections", "pool.maxConnections")
         cases = {
-            "declaration_size_invalid": [[], [good] * 0, [("c%d" % i, "k", "pool.maxConnections") for i in range(9)]],
+            "declaration_size_invalid": [[], [good] * 0, [("c%d" % i, "pool.maxConnections", "pool.maxConnections")
+                                                          for i in range(9)]],
             "declaration_name_invalid": [[("Checkout", "k", "pool.maxConnections")], [("c", "bad key", "pool.maxConnections")],
                                          [("c/..", "k", "pool.maxConnections")]],
             "declaration_key_not_in_catalog": [[("c", "k", "pool.minConnections")], [("c", "k", "anything")]],
-            "declaration_credential_like": [[("db-password", "k", "pool.maxConnections")],
-                                            [("c", "api_key", "pool.maxConnections")],
-                                            [("c", "token", "pool.maxConnections")]],
+            "declaration_key_mismatch": [[("c", "maxConnections", "pool.maxConnections")]],
+            "declaration_credential_like": [[("db-password", "pool.maxConnections", "pool.maxConnections")],
+                                            [("token-c", "pool.maxConnections", "pool.maxConnections")],
+                                            [("c-api-key", "pool.maxConnections", "pool.maxConnections")]],
             "declaration_duplicate": [[good, good], [good, ("checkout-api-limits", "pool.maxConnections",
                                                              "pool.maxConnections")]],
             "declaration_entry_invalid": [[("a", "b")], [{"configmap": "a"}], [None], [{"configmap": "c", "data_key": "k",
@@ -72,8 +74,20 @@ class Declaration(unittest.TestCase):
                     CM.check_declaration(entries)
                 self.assertEqual(ctx.exception.code, code)
 
+    def test_one_declared_key_per_configmap(self):
+        """D13 identity safeguard: two keys of one ConfigMap would share (UID, resourceVersion) identities."""
+        saved = CM.CATALOG_KEYS
+        CM.CATALOG_KEYS = ("pool.maxConnections", "pool.minIdle")
+        try:
+            with self.assertRaises(CM.ConfigMapError) as ctx:
+                CM.check_declaration([("c", "pool.maxConnections", "pool.maxConnections"),
+                                      ("c", "pool.minIdle", "pool.minIdle")])
+            self.assertEqual(ctx.exception.code, "declaration_identity_conflict")
+        finally:
+            CM.CATALOG_KEYS = saved
+
     def test_eight_entries_allowed(self):
-        entries = [(f"limits-{i}", "pool.maxConnections", "pool.maxConnections") for i in range(8)]
+        entries = [(f"limits-{i}", "pool.maxConnections", "pool.maxConnections") for i in range(8)]   # one key each
         self.assertEqual(len(CM.check_declaration(entries)), 8)
 
 

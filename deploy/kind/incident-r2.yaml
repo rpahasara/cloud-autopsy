@@ -1,0 +1,73 @@
+# Workload catalog entry checkout-api-incident/0.2 (CA-P2-007c R2, decisions D8 and D13; all values invented).
+# The 0.1 entry (deploy/kind/incident.yaml, incident_workload.py) is unchanged. Differences from 0.1 only:
+# - the dedicated projection ConfigMap `checkout-api-limits`: its `data` holds only `pool.maxConnections`, a
+#   canonical integer. It is the only ConfigMap the opt-in Role deploy/kind/rbac-incident-config.yaml lets the
+#   collector read (field-selected list and watch);
+# - it is mounted read-only at /etc/ca-limits; the workload (deploy/kind/incident_workload_r2.py, via the
+#   ConfigMap `ca-incident-workload`, which the collector can never read) takes its pool size from that file only
+#   and reloads a changed value (CONFIG_LOADED / CONFIG_RELOADED, log template catalog 0.2);
+# - one replica and a steady demand of 8: no symptom while the limit is 16.
+# Planted values (PLANTED-*) must never appear in anything the collector writes.
+# hostPath: read-only, the node's pod-log directory only, so the workload can confirm that each line it
+# wrote reached its own node log file (the write-after-append handshake, plan section 4.9). Disposable
+# kind cluster only; the collector has no such access.
+apiVersion: v1
+kind: Namespace
+metadata: {name: ca-incident}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: checkout-api-limits, namespace: ca-incident}
+data:
+  pool.maxConnections: "16"
+---
+apiVersion: v1
+kind: Secret
+metadata: {name: checkout-db, namespace: ca-incident}
+type: Opaque
+stringData:
+  password: PLANTED-SECRET-VALUE-d17
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: checkout-api
+  namespace: ca-incident
+  annotations: {ca.synthetic/planted: PLANTED-ANNOTATION-91d}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: checkout-api}}
+  strategy: {type: RollingUpdate, rollingUpdate: {maxSurge: 1, maxUnavailable: 0}}
+  template:
+    metadata: {labels: {app: checkout-api}}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 20
+      containers:
+        - name: checkout-api
+          image: docker.io/library/python:3.13.9-slim-trixie@sha256:326df678c20c78d465db501563f3492d17c42a4afe33a1f2bf5406a1d56b0e86
+          command: [python, -I, -u, /opt/ca/incident_workload.py]
+          env:
+            - {name: CONFIG_FILE, value: /etc/ca-limits/pool.maxConnections}
+            - {name: DEMAND, value: "steady:8"}
+            - {name: PLANTED, value: "1"}
+            - {name: API_KEY, value: PLANTED-ENV-VALUE-7c1}
+            - name: DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: checkout-db, key: password}}
+            - name: POD_UID
+              valueFrom: {fieldRef: {fieldPath: metadata.uid}}
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+            - name: POD_NAMESPACE
+              valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
+          volumeMounts:
+            - {name: workload, mountPath: /opt/ca, readOnly: true}
+            - {name: limits, mountPath: /etc/ca-limits, readOnly: true}
+            - {name: pod-logs, mountPath: /var/log/pods, readOnly: true}
+      volumes:
+        - name: workload
+          configMap: {name: ca-incident-workload}
+        - name: limits
+          configMap: {name: checkout-api-limits}
+        - name: pod-logs
+          hostPath: {path: /var/log/pods, type: Directory}
