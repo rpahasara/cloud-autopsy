@@ -668,8 +668,11 @@ def convert(root, manifest, manifest_sha, rule_profile=1, _incident_window_ms=No
 
     Recording 0.6 (M12d): when ``_window_decision`` allows it, the conversion is derived a second time with the
     plan window set to the incident window declared before collection (``_incident_window_ms``, internal)."""
-    if rule_profile not in (1, 2, 3):
-        raise K.RecordingError("recording_rules_unsupported", "rule profile must be 1, 2 or 3")
+    if rule_profile not in (1, 2, 3, 4):
+        raise K.RecordingError("recording_rules_unsupported", "rule profile must be 1, 2, 3 or 4")
+    if rule_profile == 4 and manifest.get("contract_version") != RECORDING_VERSION_V8:
+        # D14: rule profile 4 needs contract profile 5, which only recording 0.8 produces.
+        raise K.RecordingError("recording_rules_unsupported", "rule profile 4 needs recording 0.8")
     files, anchor_ns = _manifest(manifest)
     _check_layout(root, files)
     v5 = manifest["contract_version"] in LOG_VERSIONS
@@ -1473,7 +1476,7 @@ def _records(plan, ctx, query, stem, plans):
 
 
 def bundle_rule_profile(bundle_dir):
-    """The rule profile a bundle's plan pins (1 or 2), read from its plan file; never guessed."""
+    """The rule profile a bundle's plan pins (1-4), read from its plan file; never guessed."""
     from ..engine import rule_profile
     try:
         plan = canonical.loads(B._read(Path(bundle_dir) / "plan.json", K.MAX_MANIFEST_BYTES))

@@ -1,12 +1,14 @@
 # CA-P2-007c: R2 implementation, exact changed-component plan (implemented in a draft PR, under review)
 
-**Status: IMPLEMENTED IN A DRAFT PR, AWAITING OWNER REVIEW.** Authorized under the narrowed D8 scope ([protocol §11.1](ca-p2-007c-protocol.md#d8)) and the R2 implementation GO. P1, P4 and P5 landed first, at the B2 stop point (`5ee5f0c`). The rest followed under decision D13 ([protocol §11.6](ca-p2-007c-protocol.md#d13), "R2 Option A"), which registers observation kinds 0.5, contract profile 5, recording 0.8, log catalog 0.2 and migration 0010, and lets the engine's rule-profile gate accept kinds 0.5. Nothing is merged; requalification (K1–K4) has not started.
+**Status: IMPLEMENTED IN A DRAFT PR, AWAITING OWNER REVIEW.** Authorized under the narrowed D8 scope ([protocol §11.1](ca-p2-007c-protocol.md#d8)) and the R2 implementation GO. Rule profile 4 is authorized by D14 ([protocol §11.7](ca-p2-007c-protocol.md#d14)). P1, P4 and P5 landed first, at the B2 stop point (`5ee5f0c`). The rest followed under decision D13 ([protocol §11.6](ca-p2-007c-protocol.md#d13), "R2 Option A"), which registers observation kinds 0.5, contract profile 5, recording 0.8, log catalog 0.2 and migration 0010, and lets the engine's rule-profile gate accept kinds 0.5. Nothing is merged; requalification (K1–K4) has not started.
 
 **Deviations from the plan below (all within D8/D13, reported for review):**
 - **P2, P3:** the 0.2 workload is in new files, `deploy/kind/incident-r2.yaml` and `deploy/kind/incident_workload_r2.py`, so the 0.1 entry stays byte-identical by construction. The 0.2 log lines use `config_key=` (log catalog 0.2) rather than `key=`.
 - **P7:** catalog 0.2 is a new catalog version, not an optional field in 0.1. `value_sha256` is required there and must be the SHA-256 of `value`.
 - **P9:** no new batch contract. ConfigMap gap reasons are in the conversion report and make the ConfigMap batches partial with the existing reasons (D13). `sources.py`, `plan.py` and `versioning.py` needed no change; kinds 0.5 and profile 5 are registered in `evidence.py` and `contracts/__init__.py`.
 - **P10:** one engine change, which D13 authorizes: the rule-profile 2/3 gate in `engine/inputs.py`. `mechanisms.py` is unchanged. B13 (ambiguous consumption) is reported as **engine finding R2-E1** and held as an expected-failure test.
+- **P10, D14 ([protocol §11.7](ca-p2-007c-protocol.md#d14)):** R2-E1 is resolved by a new, versioned rule profile 4 (mechanism catalog 0.2, prerequisite `consumption_consistent`); profiles 1–3 are unchanged. The live R2 job collects with `--causal-rules 0.2`; the checker also re-derives the recording under profile 3 for comparison.
+- **P13, live lifecycle:** the Deployment is never touched during the session (scaling it caused a partial Deployment batch in run 48021315196), and the R2 workload reports `POOL_EXHAUSTED` only after 15 s of saturation, at most three times.
 - **P11:** migration 0010 registers observation kinds 0.5.
 - **Declarations:** one key per ConfigMap, with the data key equal to its catalog key, so evidence identities cannot conflict (D13).
 

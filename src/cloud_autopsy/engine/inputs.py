@@ -30,6 +30,10 @@ MAX_EVIDENCE = 5_000            # PROVISIONAL engine bound (unreviewed)
 # The observation-kind registry versions whose records may carry ``observed`` brackets, which rule profiles 2
 # and 3 need. Exact identifiers only.
 OBSERVED_KIND_REGISTRY_VERSIONS = (KIND_REGISTRY_VERSION_V3, KIND_REGISTRY_VERSION_V4, KIND_REGISTRY_VERSION_V5)
+# Rule profile 4 (D14) judges configuration consumption, which only kinds 0.5 can scope (a bracketed
+# ``configmap_change``): it is accepted with contract profile 5 and nothing else.
+CONSUMPTION_KIND_REGISTRY_VERSIONS = (KIND_REGISTRY_VERSION_V5,)
+OBSERVED_PROFILES = (2, 3, 4)
 
 
 class InputError(RuntimeError):
@@ -58,6 +62,11 @@ class InvestigationInput:
     clock_domains: dict     # clock_domain_id -> ti.ClockDomain
     clock_domain_records: tuple
     clock_declaration: ClockDeclaration
+
+    @property
+    def mechanism_catalog(self):
+        """The mechanism-catalog version the plan pins (it selects the causal rules, D14)."""
+        return dict(self.plan.rule_versions)["mechanism-catalog"]
 
     @property
     def timeline_rules(self):
@@ -94,6 +103,8 @@ def build_input(frozen, plan, registry, evidence_records, clock_declaration, exp
     if profile in (2, 3) and plan.kind_registry_version not in OBSERVED_KIND_REGISTRY_VERSIONS:
         raise InputError("rule_profile_unsupported",
                          "rule profiles 2 and 3 need contract profile 3, 4 or 5 (observation kinds 0.3, 0.4 or 0.5)")
+    if profile == 4 and plan.kind_registry_version not in CONSUMPTION_KIND_REGISTRY_VERSIONS:
+        raise InputError("rule_profile_unsupported", "rule profile 4 needs contract profile 5 (observation kinds 0.5)")
     root, pages = frozen.root(), frozen.pages()
     fi.verify_full(root, pages, plan, registry, expected_manifest_digest)
 
@@ -124,7 +135,7 @@ def build_input(frozen, plan, registry, evidence_records, clock_declaration, exp
     except ClockDeclarationError as exc:
         raise InputError(exc.code, "clock declaration refused") from None
 
-    if profile in (2, 3):
+    if profile in OBSERVED_PROFILES:
         # One collection session = one collector clock: observed brackets from different sessions
         # are anchored to different wall readings and are never compared (R1, CA-P2-005b E6).
         observed = {t.clock_domain_id for m in members.values() for t in m.evidence.times

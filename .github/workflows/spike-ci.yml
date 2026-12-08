@@ -852,9 +852,12 @@ jobs:
 
       # Live R2 (G11, B14): the collector records the declared projection, the pod and its logs while the
       # projection is lowered 16 -> 4. The workload reloads the value the kubelet projects (CONFIG_RELOADED) and
-      # its pool then runs out (POOL_EXHAUSTED). The Deployment is scaled to 0 inside the incident window so the
-      # pod's log ends (STOPPED) before the final probe: every batch is clean and the window can be narrowed.
-      - name: "Live R2: lower the projection 16 -> 4 while the collector records it (recording 0.8, profile 5)"
+      # its pool then runs out: after 15 s of saturation under 4 it reports POOL_EXHAUSTED three times, 5 s apart,
+      # and keeps logging HEARTBEAT. Nothing touches the Deployment or the pod during the session: a Deployment
+      # update without a new revision is a withheld change (a partial batch), as run 48021315196 showed when the
+      # first version of this step scaled the Deployment to 0. Rule profile 4 (D14, causal rules 0.2); the checker
+      # also re-derives the same recording under rule profile 3.
+      - name: "Live R2: lower the projection 16 -> 4 while the collector records it (recording 0.8, profile 5, rules 4)"
         if: steps.paths.outputs.run == 'true'
         run: |
           set -eu
@@ -863,22 +866,22 @@ jobs:
           start=$(date +%s)
           python -I tools/collect_k8s.py --server "$SERVER" --ca-file "$CRED/ca.crt" --token-file "$CRED/token" \
             --namespace ca-incident --cluster-id ca-kind-synthetic --recording-id ca-r2-live --out "$RUNNER_TEMP/cfg-live" \
-            --watch-seconds 210 --probe-interval 5 --final-wait 60 --ordering-rules 0.3 --pod-logs \
+            --watch-seconds 210 --probe-interval 5 --final-wait 60 --ordering-rules 0.3 --causal-rules 0.2 --pod-logs \
             --incident-window 20:200 --no-events --configmap-declaration "$RUNNER_TEMP/cfg-declaration.json" &
           pid=$!
           sleep 35
           "$KUBECTL" -n ca-incident patch configmap checkout-api-limits --type merge -p '{"data":{"pool.maxConnections":"4"}}'
           echo "projection patched to 4 at +$(( $(date +%s) - start )) s"
           until "$KUBECTL" -n ca-incident logs deployment/checkout-api | grep -q 'CONFIG_RELOADED config_key=pool.maxConnections value=4 '; do
-            if [ $(( $(date +%s) - start )) -ge 170 ]; then echo "FAIL: no reload of 4 by +170 s"; kill "$pid" || true; exit 1; fi
+            if [ $(( $(date +%s) - start )) -ge 150 ]; then echo "FAIL: no reload of 4 by +150 s"; kill "$pid" || true; exit 1; fi
             sleep 2
           done
           echo "reload of 4 logged by +$(( $(date +%s) - start )) s"
-          sleep 10
-          "$KUBECTL" -n ca-incident logs deployment/checkout-api | grep -c 'POOL_EXHAUSTED' || true
-          "$KUBECTL" -n ca-incident scale deployment/checkout-api --replicas=0
-          "$KUBECTL" -n ca-incident wait --for=delete pod -l app=checkout-api --timeout=60s
-          echo "workload stopped by +$(( $(date +%s) - start )) s (incident window ends at +200 s)"
+          until [ "$("$KUBECTL" -n ca-incident logs deployment/checkout-api | grep -c 'POOL_EXHAUSTED' || true)" -ge 3 ]; do
+            if [ $(( $(date +%s) - start )) -ge 190 ]; then echo "FAIL: the symptom episode did not end by +190 s"; kill "$pid" || true; exit 1; fi
+            sleep 2
+          done
+          echo "three POOL_EXHAUSTED reports logged by +$(( $(date +%s) - start )) s (incident window ends at +200 s)"
           wait "$pid"
           python -I tests/kind/configmap_checks.py live --out "$RUNNER_TEMP/cfg-live" --token-file "$CRED/token" --expect resolved
           python -I tools/create_investigation.py --offline "$RUNNER_TEMP/cfg-live/bundle"

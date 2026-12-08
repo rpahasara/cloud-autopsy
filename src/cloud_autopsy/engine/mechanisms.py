@@ -33,6 +33,32 @@ Rules:
   ``template`` and ``fields`` are.
 Status precedence: contradicted, then unresolved (limiting gap or unknown order), then
 supported (all satisfied), else not_supported.
+
+Mechanism catalog 0.2 (CA-P2-007c R2, decision D14; pinned only by rule profile 4) adds one
+``config_limit_reduction`` prerequisite, ``consumption_consistent``, evaluated after the 0.1 ones and
+changing none of them. Relevant consumption is a ``CONFIG_LOADED``/``CONFIG_RELOADED`` line for the
+change's key on a pod that mounts the ConfigMap, in the change's scope, that is not provably before the
+change (earlier lines are history). A relevant line whose ``value_sha256`` is not the new value's is
+*conflicting*. A *chain* is a (load of the new value, symptom) pair that already satisfies
+``symptom_after_load``.
+- On the chain's own pod, a conflicting line strictly between the load and the symptom means another value
+  was in force at the symptom: that chain does not count. One that cannot be ordered against the load or the
+  symptom leaves the chain unknown (``consumption_order_unknown``).
+- On any other trusted mounting pod, a conflicting line that is not superseded (a later, strictly ordered load
+  of the new value on that pod) is mixed consumption: the incident-level conclusion is ambiguous, so the
+  prerequisite is ``unknown`` (``mixed_configuration_consumption``) and cites that evidence. It is never a
+  contradiction: another pod's value does not disprove a chain.
+- A conflicting line on a mounting pod whose identity is ambiguous is ``unknown`` (``pod_identity_ambiguous``).
+- Lines for other keys, on pods that do not mount the ConfigMap, or in another scope are not relevant.
+- Ordering inside this prerequisite: two log lines of one container instance (same source, pod UID, container
+  and boot, both carrying the sequence envelope) are ordered by ``seq``, basis ``same_instance_sequence``: the
+  instance's append order, verified by the pod-log derivation (a sequence gap, duplicate conflict or
+  out-of-order delivery is a gap that limits the hypothesis). So a value loaded at start-up and later replaced
+  on the same instance is history even when it was written before collection and has no ``observed`` time.
+  Every other pair is ordered by ``timeinterval.compare`` exactly as in 0.1; the change itself is never
+  sequence-ordered.
+Satisfied only when a chain counts and nothing above applies; plan-window scope, clock domains, citations,
+contradictions and limiting gaps are exactly as in 0.1.
 """
 
 from decimal import Decimal, InvalidOperation
@@ -40,7 +66,7 @@ from decimal import Decimal, InvalidOperation
 from ..contracts import canonical
 from ..contracts import timeinterval as ti
 from ..contracts.evidence import kinds_for, source_kinds_of
-from . import CATALOG_VERSION, SCOPED_TIMELINE_RULES
+from . import CATALOG_VERSION, CATALOG_VERSION_V2, CONSUMPTION_CONSISTENCY_CATALOGS, SCOPED_TIMELINE_RULES
 from .timeline import event_order
 
 SATISFIED, UNSATISFIED, CONTRADICTED, UNKNOWN, BLOCKED = (
@@ -59,6 +85,22 @@ CATALOG = {"version": CATALOG_VERSION, "symptom_by_config_key": SYMPTOM_BY_CONFI
            "consumption_templates": list(CONSUMPTION_TEMPLATES),
            "mechanisms": {name: {"change_kind": m["change_kind"], "needs_kinds": list(m["needs_kinds"])}
                           for name, m in MECHANISMS.items()}}
+# D14: the 0.2 record states the one added prerequisite; the 0.1 record is unchanged.
+CATALOG_V2 = {**CATALOG, "version": CATALOG_VERSION_V2,
+              "added_prerequisites": {"config_limit_reduction": ["consumption_consistent"]}}
+CATALOGS = {CATALOG_VERSION: CATALOG, CATALOG_VERSION_V2: CATALOG_V2}
+# Abstention reasons lifted from prerequisites into the outcome. The last two occur only under catalog 0.2.
+LIFTED_REASONS = ("ordering_unknown", "pod_identity_ambiguous", "mixed_configuration_consumption",
+                  "consumption_order_unknown")
+
+
+# The ordering basis of two lines of one container instance compared by sequence number (catalog 0.2 only).
+SEQUENCE_BASIS = "same_instance_sequence"
+
+
+def catalog_record(version):
+    """The catalog record a result embeds for the catalog its plan pins."""
+    return CATALOGS[version]
 
 
 def _decimal(text):
@@ -80,6 +122,9 @@ def _pod_key(evidence, name):
 class _Context:
     def __init__(self, inp):
         self.inp = inp
+        self.catalog = dict(inp.plan.rule_versions)["mechanism-catalog"]   # as pinned by the plan
+        if self.catalog not in CATALOGS:
+            raise ValueError("unknown mechanism catalog")
         self.domains = inp.clock_domains
         self.by_kind = {}
         for member in inp.members:
@@ -190,9 +235,9 @@ def _status(prereqs, contradictions, limiting):
     return NOT_SUPPORTED
 
 
-def _hypothesis(mechanism, change, prereqs, contradictions, limiting):
+def _hypothesis(mechanism, change, prereqs, contradictions, limiting, catalog=CATALOG_VERSION):
     change_id = None if change is None else change.evidence_id
-    hypothesis_id = canonical.digest({"catalog": CATALOG_VERSION, "mechanism": mechanism, "change": change_id})
+    hypothesis_id = canonical.digest({"catalog": catalog, "mechanism": mechanism, "change": change_id})
     return {"hypothesis_id": hypothesis_id, "mechanism": mechanism, "change_evidence_id": change_id,
             "entity": None if change is None else dict(change.entity),
             "status": _status(prereqs, contradictions, limiting), "prerequisites": prereqs,
@@ -258,11 +303,11 @@ def evaluate_config_change(ctx, change):
                              extra=[p for k in loaded_keys for p in ctx.pods_by_key[k]],
                              ambiguous=_with_pods(ctx, _not_before(ctx, change, loads_on(mounting_ambiguous))))
 
-    symptoms = []
+    symptoms, pairs_ok = [], []
     if template is None:
         symptom = _prereq("symptom_after_load", UNSATISFIED, reason="no_mapped_symptom")
     else:
-        pairs_ok, pairs_unknown = [], []
+        pairs_unknown = []
         for _, load, load_order in consumed_ordered + consumed_unknown:
             for sym in ctx.scoped(ctx.logs(_pod_key(load, load.attributes["pod"]), (template,))):
                 o = ctx.order(load, sym)
@@ -284,7 +329,100 @@ def evaluate_config_change(ctx, change):
                                    "orderings": [_ordering(sym, change, o)]})
     observed = _prereq("change_observed", SATISFIED, [change]) if ctx.in_scope(change) else         _prereq("change_observed", UNSATISFIED, [change], reason="outside_plan_window")
     prereqs = [observed, mapped, consumed, symptom]
-    return _hypothesis(mechanism, change, prereqs, contradictions, ctx.limiting_gaps(mechanism))
+    if ctx.catalog in CONSUMPTION_CONSISTENCY_CATALOGS:
+        prereqs.append(_consumption_consistency(ctx, change, key, mounting, mounting_ambiguous, pairs_ok))
+    return _hypothesis(mechanism, change, prereqs, contradictions, ctx.limiting_gaps(mechanism), ctx.catalog)
+
+
+def _instance(log):
+    """(source, pod UID, container, boot) of a log line carrying the sequence envelope, else None."""
+    a = log.attributes
+    if log.observation_kind != "log_line" or not all(k in a for k in ("container", "boot", "seq")):
+        return None
+    return (log.source_id, log.source_uid, a["container"], a["boot"])
+
+
+def _line_order(ctx, a, b):
+    """Catalog 0.2 (D14): two lines of one container instance are ordered by their sequence numbers (the
+    instance's append order, which the pod-log derivation verifies and whose breaks are limiting gaps);
+    anything else by ``ctx.order`` exactly as in 0.1."""
+    same = _instance(a)
+    if same is not None and same == _instance(b) and a.attributes["seq"] != b.attributes["seq"]:
+        return ti.Ordering(ti.BEFORE if a.attributes["seq"] < b.attributes["seq"] else ti.AFTER, SEQUENCE_BASIS)
+    return ctx.order(a, b)
+
+
+def _consumption_consistency(ctx, change, key, mounting, mounting_ambiguous, chains):
+    """Catalog 0.2 (D14): ``consumption_consistent`` (see the module docstring)."""
+    name = "consumption_consistent"
+    new = change.attributes["after_value_sha256"]
+
+    def relevant(keys):
+        loads = [log for k in keys for log in ctx.logs(k, CONSUMPTION_TEMPLATES)
+                 if log.attributes["fields"].get("config_key") == key]
+        return _not_before(ctx, change, loads)   # a line provably before the change is history
+
+    def conflicting(logs):
+        return [log for log in logs if log.attributes["fields"].get("value_sha256") != new]
+
+    if not chains:
+        return _prereq(name, UNSATISFIED, [change], reason="no_consumption_chain")
+    counted, broken, unknown = [], [], []
+    for load, sym, chain_order in chains:
+        pod = _pod_key(load, load.attributes["pod"])
+        strict, possible = [], []
+        for other in conflicting(relevant([pod])):
+            before_load, after_load = _line_order(ctx, other, load), _line_order(ctx, load, other)
+            before_sym, after_sym = _line_order(ctx, other, sym), _line_order(ctx, sym, other)
+            if before_load.order == ti.BEFORE or after_sym.order == ti.BEFORE:
+                continue                    # superseded by this load, or after this symptom
+            if after_load.order == ti.BEFORE and before_sym.order == ti.BEFORE:
+                strict.append((other, [_ordering(load, other, after_load), _ordering(other, sym, before_sym)]))
+            else:
+                possible.append((other, [_ordering(other, load, before_load), _ordering(other, sym, before_sym)]))
+        if strict:
+            broken.append((load, sym, chain_order, strict))
+        elif possible:
+            unknown.append((load, sym, chain_order, possible))
+        else:
+            counted.append((load, sym, chain_order))
+
+    def cite(items):
+        evidence, orderings = [change], []
+        for load, sym, chain_order, *rest in items:
+            evidence += [load, sym]
+            orderings.append(_ordering(load, sym, chain_order))
+            for other, other_orderings in (rest[0] if rest else ()):
+                evidence.append(other)
+                orderings += other_orderings
+        return evidence, orderings
+
+    if not counted:
+        if unknown:
+            evidence, orderings = cite(unknown)
+            return _prereq(name, UNKNOWN, evidence, reason="consumption_order_unknown", orderings=orderings)
+        evidence, orderings = cite(broken)
+        return _prereq(name, UNSATISFIED, evidence, reason="value_superseded_before_symptom", orderings=orderings)
+
+    chain_pods = {_pod_key(load, load.attributes["pod"]) for load, _, _ in counted}
+    mixed = []
+    for pod in mounting:
+        if pod in chain_pods:
+            continue
+        loads = relevant([pod])
+        renewed = [log for log in loads if log.attributes["fields"].get("value_sha256") == new]
+        for other in conflicting(loads):
+            if not any(_line_order(ctx, other, later).order == ti.BEFORE for later in renewed):
+                mixed.append(other)        # this pod may still run another value: not superseded
+    supporting, orderings = cite(counted)
+    if mixed:
+        return _prereq(name, UNKNOWN, supporting + _with_pods(ctx, mixed),
+                       reason="mixed_configuration_consumption", orderings=orderings)
+    ambiguous = conflicting(relevant(mounting_ambiguous))
+    if ambiguous:
+        return _prereq(name, UNKNOWN, supporting + _with_pods(ctx, ambiguous), reason="pod_identity_ambiguous",
+                       orderings=orderings)
+    return _prereq(name, SATISFIED, supporting, orderings=orderings)
 
 
 def evaluate_rollout(ctx, rollout):
@@ -314,12 +452,12 @@ def evaluate_rollout(ctx, rollout):
     observed = _prereq("rollout_observed", SATISFIED, [rollout]) if ctx.in_scope(rollout) else \
         _prereq("rollout_observed", UNSATISFIED, [rollout], reason="outside_plan_window")
     prereqs = [observed, mapped, symptom]
-    return _hypothesis(mechanism, rollout, prereqs, contradictions, ctx.limiting_gaps(mechanism))
+    return _hypothesis(mechanism, rollout, prereqs, contradictions, ctx.limiting_gaps(mechanism), ctx.catalog)
 
 
 def _unobserved(ctx, mechanism, limiting):
     prereq = _prereq("change_observed", BLOCKED, reason="change_evidence_may_be_missing", gap_ids=limiting)
-    return _hypothesis(mechanism, None, [prereq], [], limiting)
+    return _hypothesis(mechanism, None, [prereq], [], limiting, ctx.catalog)
 
 
 def evaluate(inp):
@@ -350,7 +488,7 @@ def evaluate(inp):
                 "unresolved_competing_hypotheses" if supported else "no_supported_hypothesis")
     if unresolved:
         reasons.add("unresolved_hypotheses_present")
-    for reason in ("ordering_unknown", "pod_identity_ambiguous"):
+    for reason in LIFTED_REASONS:
         if any(p["reason"] == reason for h in hypotheses for p in h["prerequisites"]):
             reasons.add(reason)
     if any(h["contradictions"] for h in hypotheses):

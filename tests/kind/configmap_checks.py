@@ -226,8 +226,10 @@ def live(args):
             found += [f"{path.name}:{n.decode()[:12]}..." for n in needles if n in data]
     if found:
         fail(f"planted or canary values written: {found}")
-    W.verify_bundle(out / "recording", out / "bundle")
-    conversion = K.convert(out / "recording", "ca-observation-kinds/0.5-provisional", rule_profile=3)
+    conversion = W.verify_bundle(out / "recording", out / "bundle")   # re-derived under the profile it pins
+    profile = W.bundle_rule_profile(out / "bundle")
+    if args.expect == "resolved" and profile != 4:
+        fail(f"the live R2 bundle pins rule profile {profile}, expected 4 (D14: --causal-rules 0.2)")
     report = conversion.report["configmaps"]
     batches = [b for b in conversion.batch_records if b["query_id"] == W.CONFIGMAP_QUERY]
     changes = [o for b in batches for o in b["observations"] if o["observation_kind"] == "configmap_change"]
@@ -273,11 +275,29 @@ def live(args):
     if outcome["status"] != "resolved" or outcome["mechanism"] != "config_limit_reduction":
         fail(f"the live R2 investigation is {outcome['status']} {outcome.get('mechanism')} "
              f"({', '.join(outcome.get('reasons') or [])})")
+    if first.result["mechanism_catalog"]["version"] != "ca-mechanism-catalog/0.2-provisional":
+        fail("the live R2 result does not pin mechanism catalog 0.2")
+    hypothesis = next(h for h in first.result["hypotheses"] if h["hypothesis_id"] == outcome["hypothesis_id"])
+    consistency = next(p for p in hypothesis["prerequisites"] if p["key"] == "consumption_consistent")
+    print(f"consumption_consistent: {consistency['result']} reason {consistency['reason']}; "
+          f"{len(consistency['evidence_ids'])} cited; orderings "
+          f"{sorted({(o['order'], o['basis']) for o in consistency['orderings']})}")
+    if consistency["result"] != "satisfied":
+        fail("consumption consistency is not satisfied")
     cited = {e["evidence_id"]: e for e in first.result["timeline"]["entries"]}
     kinds = sorted({cited[i]["observation_kind"] for i in outcome["evidence_ids"] if i in cited})
     print(f"RESOLVED: mechanism {outcome['mechanism']}; {len(outcome['evidence_ids'])} cited evidence ({kinds}); "
-          f"rule profile {first.result['rule_versions']['timeline-rules']}; result {first.result['result_digest']}; "
+          f"rule profile 4 ({first.result['rule_versions']['timeline-rules']}, "
+          f"{first.result['rule_versions']['mechanism-catalog']}); result {first.result['result_digest']}; "
           "offline twice byte-identical; replay byte-identical; no planted value, canary or token written")
+    # For comparison only (not a pass condition): the same recording re-derived under rule profile 3.
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="ca-r2-p3-") as tmp:
+        K.convert(out / "recording", "ca-observation-kinds/0.5-provisional", rule_profile=3).write_bundle(
+            Path(tmp) / "bundle")
+        p3 = C.investigate_offline(B.load(Path(tmp) / "bundle")).result["outcome"]
+    print(f"same recording under rule profile 3 (information): {p3['status']} {p3.get('mechanism')} "
+          f"{p3.get('reasons')}")
 
 
 def main():

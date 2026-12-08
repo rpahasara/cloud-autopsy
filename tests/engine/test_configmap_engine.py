@@ -327,21 +327,20 @@ class NoConfirmation(Base5):
         self.assertEqual(outcome["status"], "abstained")
         self.assertIn("limiting_evidence_gaps", outcome["reasons"])
 
-    @unittest.expectedFailure
     def test_b13_ambiguous_consumption_two_pods_reloading_different_values(self):
         """Pod a consumed the changed value and then exhausted its pool; pod b, which mounts the same projection,
         reported a different value in force after the change. R2 proposal B13: the engine must not confirm the cause.
 
-        ENGINE FINDING R2-E1 (reported, not fixed). The unchanged ``config_limit_reduction`` mechanism
-        (``engine/mechanisms.py``) is satisfied by pod a's chain alone and never considers a mounting pod that
-        reports a different value in force, so this case resolves. Changing that is a causal-rule change, which
-        decision D13 does not authorize; it needs a separate owner decision. This test states the requirement
-        and is expected to fail until then."""
+        Formerly ENGINE FINDING R2-E1 (an expected failure under rule profile 3). Decision D14 resolves it under
+        rule profile 4 (mechanism catalog 0.2, ``consumption_consistent``): the hypothesis stays unresolved with
+        ``mixed_configuration_consumption``. Rule profile 3 is unchanged and keeps resolving this case
+        (``test_consumption_consistency.C10HistoricalProfiles``)."""
         other = "checkout-api-r2-b"
         pods = [mounting_pod(), mounting_pod(name=other, uid="uid-pod-b")]
         logs = [reload_(), symptom(), reload_(seq=31, pod=other, uid="uid-pod-b", value="8", boot="0b1c2d3e")]
-        inv = self.run_case(spec5(pods=pods, logs=logs))
+        inv = self.run_case(spec5(pods=pods, logs=logs), rule_profile=4)
         self.assert_not_confirmed(inv)
+        self.assertIn("mixed_configuration_consumption", inv.result["outcome"]["reasons"])
 
 
 if __name__ == "__main__":

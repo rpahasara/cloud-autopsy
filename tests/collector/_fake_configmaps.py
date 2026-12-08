@@ -188,10 +188,11 @@ def run_timed(steps):
     return thread, errors
 
 
-def record_positive(tmp, name="out"):
+def record_positive(tmp, name="out", rule_profile=3, cm_uid="0c0c0c0c-0000-4000-8000-00000000c001"):
     """Collects the positive R2 scenario against a fake API into ``tmp/name`` (recording 0.8 and its profile-5
-    bundle): ConfigMap 16 -> 4 at +1.6 s, CONFIG_RELOADED 4 at +2.4 s, POOL_EXHAUSTED from +2.8 s, the workload
-    stopped at +3.3 s, incident window 1-4 s of a 4 s session. Returns (out_dir, conversion)."""
+    bundle): ConfigMap 16 -> 4 at +1.6 s, CONFIG_RELOADED 4 at +2.4 s, a bounded POOL_EXHAUSTED episode from +2.8 s
+    to +3.1 s, HEARTBEAT throughout (nothing touches the pod or Deployment, as in the live job), incident window
+    1-4 s of a 4 s session. Returns (out_dir, conversion)."""
     from cloud_autopsy.collector import collect as co
     from cloud_autopsy.collector import logline
     from cloud_autopsy.collector import podlogs as PLC
@@ -200,20 +201,21 @@ def record_positive(tmp, name="out"):
     cluster = ConfigMapCluster()
     try:
         drop_competing_replicaset(cluster)
-        cluster.create_cm(value="16")
+        cluster.create_cm(value="16", uid=cm_uid)
         workload = cluster.spawn(POD, POD_UID)
         workload.write(config_line("CONFIG_LOADED", "16"))
         thread, errors = run_timed([
             (1.6, lambda: cluster.set_data(value="4")),
             (2.4, lambda: workload.write(config_line("CONFIG_RELOADED", "4"))),
             (2.8, lambda: setattr(workload, "symptom", True)),
-            (3.3, lambda: cluster.stop(POD_UID, delete=False))])
+            (3.1, lambda: setattr(workload, "symptom", False))])
         cfg = co.CollectorConfig(server="https://127.0.0.1:6443", ca_file=tmp / "ca", token_file=tmp / "token",
                                  namespace=F.NAMESPACE, cluster_id="ca-kind-synthetic", recording_id="ca-configmaps")
         watch = wt.WatchConfig(session_seconds=4.0, probe_interval_s=0.2, idle_timeout_s=0.5, final_wait_s=1.5)
         logs = PLC.LogConfig(rotation_s=0.25, drain_wait_s=1.0, idle_timeout_s=1.0,
                              catalog_version=logline.CATALOG_VERSION_V2)
-        _, conversion, _ = co.run_watch(cfg, watch, tmp / name, transport=cluster, rule_profile=3, pod_logs=logs,
+        _, conversion, _ = co.run_watch(cfg, watch, tmp / name, transport=cluster, rule_profile=rule_profile,
+                                        pod_logs=logs,
                                         incident_window=(1, 4), no_events=True, configmap_declaration=DECLARATION)
         thread.join(5)
         if errors:

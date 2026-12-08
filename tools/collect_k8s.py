@@ -54,6 +54,9 @@ def main(argv=None):
                              "before collection and recorded (recording 0.7). Scoped to the CA-P2 synthetic milestone")
     parser.add_argument("--ordering-rules", choices=("0.1", "0.2", "0.3"), default="0.1",
                         help="timeline rules the plan pins: 0.1 (event ordering, default) or 0.2 (observed-first, CA-P2-005b)")
+    parser.add_argument("--causal-rules", choices=("0.1", "0.2"), default="0.1",
+                        help="mechanism catalog the plan pins: 0.1 (default) or 0.2 (D14, rule profile 4: consumption "
+                             "consistency); 0.2 needs --ordering-rules 0.3 and --configmap-declaration")
     parser.add_argument("--pod-logs", action="store_true",
                         help="also follow the namespace's pod logs (CA-P2-004g; recording 0.5, observation kinds 0.4)")
     parser.add_argument("--log-rotation", type=float, default=5.0, help="seconds between overlapping log streams")
@@ -121,6 +124,14 @@ def _watch(args, config):
                                      catalog_version=logline.CATALOG_VERSION_V2 if configmaps is not None
                                      else logline.CATALOG_VERSION)
     declared = [tuple(d.split(":")) for d in args.declare_limit]
+    profile = {"0.1": 1, "0.2": 2, "0.3": 3}[args.ordering_rules]
+    if args.causal_rules == "0.2":
+        # D14: rule profile 4 = timeline rules 0.3 with mechanism catalog 0.2, on contract profile 5 only.
+        if args.ordering_rules != "0.3" or configmaps is None:
+            print(json.dumps({"status": "refused", "code": "causal_rules_need_profile_5"}) if args.json
+                  else "REFUSED: causal_rules_need_profile_5")
+            return 1
+        profile = 4
     window = None
     if args.incident_window is not None:
         try:
@@ -129,7 +140,7 @@ def _watch(args, config):
             window = ("invalid",)
     try:
         _, conversion, report = co.run_watch(config, wconfig, args.out, stop=stop, on_signal=lambda: bool(signalled),
-                                             rule_profile={"0.1": 1, "0.2": 2, "0.3": 3}[args.ordering_rules],
+                                             rule_profile=profile,
                                              pod_logs=pod_logs, declared_limits=declared, incident_window=window,
                                              no_events=args.no_events, configmap_declaration=configmaps)
     except (cl.CollectorError, K.RecordingError) as exc:  # codes only; never a response body

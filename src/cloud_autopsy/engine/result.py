@@ -45,7 +45,7 @@ def build(inp):
         "result_algorithm": RESULT_DIGEST_ALGORITHM,
         "engine_version": ENGINE_VERSION,
         "rule_versions": dict(plan.rule_versions),
-        "mechanism_catalog": mechanisms.CATALOG,
+        "mechanism_catalog": mechanisms.catalog_record(inp.mechanism_catalog),
         "inputs": {
             "plan_id": plan.plan_id, "plan_digest": plan.digest,
             "registry_id": inp.registry.registry_id, "registry_digest": inp.registry.digest,

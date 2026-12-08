@@ -10,7 +10,15 @@ from the environment. The value must be a canonical non-negative integer of at m
 Every ``CONFIG_POLL_S`` it re-reads the file; when the file holds a different valid value it applies it and logs
 ``CONFIG_RELOADED`` with the same three fields, for exactly the value now in force. An unreadable or invalid file
 changes nothing and logs nothing (the previous value stays in force): no reload is ever claimed that did not
-happen, and no copy of the value exists outside the mounted file. Every line it writes
+happen, and no copy of the value exists outside the mounted file.
+
+**Symptom reporting (an alerting policy, PR #53 live review).** The pool is checked every ``INTERVAL_S``. It is
+*saturated* while demand exceeds the pool size in force. ``POOL_EXHAUSTED`` is reported only once saturation has
+lasted ``SATURATION_S`` seconds under the value in force (a reload starts a new measurement), and at most
+``SYMPTOM_REPORTS`` times per saturation episode, ``REPORT_EVERY_S`` apart; a later episode reports again. Between
+reports the workload keeps logging ``HEARTBEAT`` / ``REQUEST_OK``, so its log stays live to the end of collection.
+The report is therefore written, genuinely, at least ``SATURATION_S`` after the reload; nothing about the timing is
+claimed in the line itself. Every line it writes
 to stdout carries the sequence envelope (plan section 4.2)::
 
   CA1 boot=<8 hex> seq=<n> [synced=<n-1> lag_ms=<n>] <TEMPLATE> [key=value ...]
@@ -47,13 +55,17 @@ DEMAND = os.environ.get("DEMAND", "steady:2")
 INTERVAL_S = float(os.environ.get("INTERVAL_S", "1"))
 PLANTED = os.environ.get("PLANTED") == "1"
 HANDSHAKE_TIMEOUT_S = float(os.environ.get("HANDSHAKE_TIMEOUT_S", "5"))
+SATURATION_S = float(os.environ.get("SATURATION_S", "15"))
+SYMPTOM_REPORTS = int(os.environ.get("SYMPTOM_REPORTS", "3"))
+REPORT_EVERY_S = float(os.environ.get("REPORT_EVERY_S", "5"))
 LOG_DIR = f"/var/log/pods/{NAMESPACE}_{POD_NAME}_{POD_UID}/{CONTAINER}"
 PLANTED_TEXT = ("password=PLANTED-LOG-PASSWORD-1d2", "authorization=Bearer_PLANTED-LOG-TOKEN-8e1",
                 "user=PLANTED-LOG-EMAIL@example.com", "jwt=eyJhbGciOiJIUzI1NiJ9.PLANTED-LOG-JWT.sig")
 
 BOOT = secrets.token_hex(4)
 START = time.monotonic()
-state = {"seq": 0, "synced": False, "lag_ms": 0, "file": None, "offset": 0, "stop": False, "pool": None}
+state = {"seq": 0, "synced": False, "lag_ms": 0, "file": None, "offset": 0, "stop": False, "pool": None,
+         "saturated_since": None, "reports": 0, "last_report": None}
 VALUE = re.compile(r"(0|[1-9][0-9]{0,5})", re.ASCII)
 
 
@@ -142,14 +154,24 @@ def main():
             value = read_limit()
             if value is not None and value != state["pool"]:
                 state["pool"] = value      # applied first, then reported: the line states the value in force
+                state["saturated_since"], state["reports"], state["last_report"] = None, 0, None
                 emit(config_line("CONFIG_RELOADED", value))
                 continue
         n += 1
         if PLANTED and n % 4 == 0:
             emit("DEBUG_DUMP " + PLANTED_TEXT[(n // 4) % len(PLANTED_TEXT)])
         pool = int(state["pool"])
-        in_use = demand(time.monotonic() - START)
-        if in_use > pool:
+        now = time.monotonic()
+        in_use = demand(now - START)
+        if in_use <= pool:
+            state["saturated_since"], state["reports"], state["last_report"] = None, 0, None   # episode over
+        elif state["saturated_since"] is None:
+            state["saturated_since"] = now
+        if in_use > pool and now - state["saturated_since"] >= SATURATION_S \
+                and state["reports"] < SYMPTOM_REPORTS \
+                and (state["last_report"] is None or now - state["last_report"] >= REPORT_EVERY_S):
+            state["reports"] += 1
+            state["last_report"] = now
             emit(f"POOL_EXHAUSTED pool=checkout-db in_use={in_use} max={pool}")
         elif n % 5 == 0:
             emit("REQUEST_OK")

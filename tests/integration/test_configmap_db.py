@@ -25,6 +25,7 @@ if _db.AVAILABLE:
     from cloud_autopsy.app import create as C
     from cloud_autopsy.app import k8s_watch_recording as W
     from cloud_autopsy.contracts import evidence as ev
+    from cloud_autopsy.db import results
     from test_bundles import FixtureDatabase
 
 
@@ -33,37 +34,51 @@ class ConfigMapProfile5DatabaseTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = Path(tempfile.mkdtemp(prefix="ca-configmap-it-"))
-        cls.out, _ = FC.record_positive(cls.tmp)
-        cls.loaded = B.load(cls.out / "bundle")
-        cls.offline = C.investigate_offline(cls.loaded)
         cls.fx = _db.Fixture()
         cls.db = FixtureDatabase(cls.fx)
-        cls.first = C.create_in_database(cls.db.roles, cls.loaded, verify_db=cls.fx.connect("ca_engine"))
+        cls.runs = {}
+        for profile in (3, 4):    # rule profile 3 (D13) and rule profile 4 (D14), from the same scenario
+            out, _ = FC.record_positive(cls.tmp, name=f"p{profile}", rule_profile=profile,
+                                       cm_uid=f"0c0c0c0c-0000-4000-8000-00000000c00{profile}")
+            loaded = B.load(out / "bundle")
+            offline = C.investigate_offline(loaded)
+            created = C.create_in_database(cls.db.roles, loaded, verify_db=cls.fx.connect("ca_engine"))
+            cls.runs[profile] = (out, loaded, offline, created)
 
     @classmethod
     def tearDownClass(cls):
         cls.fx.close()
         shutil.rmtree(cls.tmp, True)
 
-    def test_the_bundle_is_contract_profile_5(self):
-        self.assertEqual(self.loaded.plan.kind_registry_version, ev.KIND_REGISTRY_VERSION_V5)
+    def test_the_bundles_are_contract_profile_5(self):
+        for profile, (_, loaded, _, _) in self.runs.items():
+            self.assertEqual(loaded.plan.kind_registry_version, ev.KIND_REGISTRY_VERSION_V5)
+            self.assertEqual(dict(loaded.plan.rule_versions)["mechanism-catalog"],
+                             "ca-mechanism-catalog/0.2-provisional" if profile == 4 else
+                             "ca-mechanism-catalog/0.1-provisional")
         self.assertIn("0010_configmap_change_brackets.sql", self.fx.applied)
 
     def test_offline_resolves_deterministically(self):
-        outcome = self.offline.result["outcome"]
-        self.assertEqual((outcome["status"], outcome["mechanism"]), ("resolved", "config_limit_reduction"))
-        self.assertEqual(C.investigate_offline(B.load(self.out / "bundle")).result_bytes, self.offline.result_bytes)
-        W.verify_bundle(self.out / "recording", self.out / "bundle")
+        for profile, (out, _, offline, _) in self.runs.items():
+            with self.subTest(rule_profile=profile):
+                outcome = offline.result["outcome"]
+                self.assertEqual((outcome["status"], outcome["mechanism"]), ("resolved", "config_limit_reduction"))
+                self.assertEqual(C.investigate_offline(B.load(out / "bundle")).result_bytes, offline.result_bytes)
+                W.verify_bundle(out / "recording", out / "bundle")
 
     def test_the_database_result_equals_offline(self):
-        self.assertEqual(self.first.result_bytes, self.offline.result_bytes)
-        self.assertEqual(self.first.result_digest, self.offline.result["result_digest"])
+        for profile, (_, _, offline, created) in self.runs.items():
+            with self.subTest(rule_profile=profile):
+                self.assertEqual(created.result_bytes, offline.result_bytes)
+                self.assertEqual(created.result_digest, offline.result["result_digest"])
+                self.assertEqual(created.result_digest, results.load_verified_result(
+                    self.fx.connect("ca_engine"), created.run_id).result_digest)
 
     def test_configmap_evidence_is_stored_once(self):
         admin = _db.superuser(self.fx.name)
         self.addCleanup(admin.close)
         rows = admin.run("SELECT count(*) FROM ca.evidence_identity WHERE observation_kind = 'configmap_change'")
-        self.assertEqual(rows[0][0], 1)
+        self.assertEqual(rows[0][0], 2)   # one change per recording (each recording has its own ConfigMap UID)
 
 
 if __name__ == "__main__":

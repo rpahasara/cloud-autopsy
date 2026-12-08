@@ -39,6 +39,8 @@ from cloud_autopsy.collector import podlogs as PLC
 from cloud_autopsy.collector import watch as wt
 from cloud_autopsy.contracts.canonical import canonical_bytes
 
+REPO_RECORDINGS = Path(__file__).resolve().parents[2] / "examples" / "k8s-recordings"
+
 POD = "checkout-api-7c9f8-c1"
 POD_UID = "0b8e7c1e-0000-4000-8000-0000000c0001"
 CM_UID2 = "0c0c0c0c-0000-4000-8000-00000000c002"
@@ -176,6 +178,26 @@ class Positive(Base):
                               if "%3D" in path else path.replace("metadata.name=", "metadata.name%3D"))
             self.assertNotIn("secrets", path)
         self.assertEqual(self.cluster.cm_denied, [])
+
+
+    def test_c12_rule_profile_4_resolves_and_replays(self):
+        """D14: the same scenario under rule profile 4 (mechanism catalog 0.2) resolves, with consumption
+        consistency satisfied; the bundle pins profile 4 and replays byte-identically; offline is deterministic."""
+        out, conversion = FC.record_positive(self.tmp, name="p4", rule_profile=4)
+        plan = json.loads((out / "bundle" / "plan.json").read_bytes())
+        self.assertEqual(plan["rule_versions"]["mechanism-catalog"], "ca-mechanism-catalog/0.2-provisional")
+        W.verify_bundle(out / "recording", out / "bundle")
+        first = C.investigate_offline(B.load(out / "bundle"))
+        self.assertEqual(first.result_bytes, C.investigate_offline(B.load(out / "bundle")).result_bytes)
+        outcome = first.result["outcome"]
+        self.assertEqual((outcome["status"], outcome["mechanism"]), ("resolved", "config_limit_reduction"))
+        hypothesis = next(h for h in first.result["hypotheses"] if h["hypothesis_id"] == outcome["hypothesis_id"])
+        consistency = next(p for p in hypothesis["prerequisites"] if p["key"] == "consumption_consistent")
+        self.assertEqual(consistency["result"], "satisfied")
+
+    def test_rule_profile_4_needs_recording_0_8(self):
+        with self.assertRaises(K.RecordingError):
+            K.convert(REPO_RECORDINGS / "snapshot-complete", "ca-observation-kinds/0.4-provisional", rule_profile=4)
 
 
 class Faults(Base):

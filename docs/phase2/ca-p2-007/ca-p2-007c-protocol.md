@@ -53,6 +53,7 @@ Where this document is more specific, it governs CA-P2-007c only. The documents 
 | D11 | Phase 2 closeout (2026-12-07): the F2 and F12 remediation evidence is **accepted for internal toolkit validation** (§11.4) | Not an independent security certification and not production readiness. Security specialist acceptance remains pending; F11 stays open |
 | D12 | Phase 2 final integration (2026-12-07): **independent-mode lock**. Independent sealing, execution, truth release and scoring are refused in code while D9 trusted database provisioning or S2 specialist acceptance is unresolved (§11.5) | Valid appointments and signatures alone never unlock it. No configuration or environment override. Internal validation, signature verification and synthetic custody tests stay available |
 | D13 | R2 Option A (2026-12-08): **versioned evidence contract extension** for R2. Observation kinds 0.5, contract profile 5, recording 0.8, log template catalog 0.2 and migration 0010 are registered explicitly; the engine's rule-profile gate accepts kinds 0.5 (§11.6) | Rule profile 3 and every causal safeguard are unchanged; `mechanisms.py` is unchanged. Older versions keep their labels, bytes and replay. CA-DEC-006 stays **Proposed**; no threshold changes |
+| D14 | PR #53 live review (2026-12-08): **rule profile 4**, causal rules for mixed configuration consumption. Mechanism catalog `ca-mechanism-catalog/0.2-provisional` adds one `config_limit_reduction` prerequisite, `consumption_consistent`; profile 4 = profile 3 with catalog 0.2, accepted only with contract profile 5 (§11.7) | Rule profiles 1–3, their results and replay are byte-identical. No new result schema. Ambiguity is never a contradiction and is never confirmed. CA-DEC-006 stays **Proposed** |
 
 ## <a id="independence"></a>3. Independence requirements (unresolved)
 
@@ -338,6 +339,61 @@ Approved by the product owner on 2026-12-08 ("GO — R2 Option A"). It amends th
 
 **Evidence identity.** A `configmap_change` is identified by (source, ConfigMap UID, `resourceVersion`). To keep that identity unambiguous, a declaration may hold **one key per ConfigMap** (`declaration_identity_conflict` otherwise), and the data key must be its catalog key (`declaration_key_mismatch`). One update therefore yields at most one `configmap_change`, and two changes always have different `resourceVersion` values. No conflicting identities can arise, so the identity contract is unchanged.
 
-**Engine finding R2-E1 (reported, not fixed).** R2 proposal B13 requires that ambiguous consumption, meaning two pods that mount the projection reporting different values in force after the change, is never confirmed. The unchanged `config_limit_reduction` mechanism is satisfied by one pod's complete chain and does not consider a second mounting pod that reports another value, so that case **resolves**. Fixing it is a causal-rule change, which D13 does not authorize. It is held as an expected-failure test (`tests/engine/test_configmap_engine.py::test_b13_ambiguous_consumption_two_pods_reloading_different_values`) and needs a separate owner decision. The R2 workload runs one replica, so the live control does not exercise it.
+**Engine finding R2-E1 (reported under D13; resolved under rule profile 4 by D14, §11.7).** R2 proposal B13 requires that ambiguous consumption, meaning two pods that mount the projection reporting different values in force after the change, is never confirmed. The unchanged `config_limit_reduction` mechanism is satisfied by one pod's complete chain and does not consider a second mounting pod that reports another value, so that case **resolves**. Fixing it is a causal-rule change, which D13 does not authorize. It is held as an expected-failure test (`tests/engine/test_configmap_engine.py::test_b13_ambiguous_consumption_two_pods_reloading_different_values`) and needs a separate owner decision. The R2 workload runs one replica, so the live control does not exercise it. *D14 update:* under rule profile 4 this case is ambiguous (`mixed_configuration_consumption`), never confirmed; the expected-failure test is replaced by a passing regression test. Under rule profiles 1–3 it still resolves, unchanged, so historical results replay.
 
 **Not authorized by D13:** any change to `mechanisms.py` or causal rules; any evaluator appointment, held-out family or independent evaluation; requalification K1–K4; accepting CA-DEC-006.
+
+### <a id="d14"></a>11.7 D14: rule profile 4, consumption consistency (resolves R2-E1)
+
+Approved by the product owner on 2026-12-08 ("GO — PR #53 R2 live verification and causal ambiguity resolution", section B). It authorizes one new, explicitly versioned set of causal rules. It does not accept CA-DEC-006, changes no evaluation threshold, and leaves T1–T7, S1–S2 and D12 unchanged. No new result schema and no broader engine redesign were needed.
+
+**Versions.**
+
+| Identifier | Value | Notes |
+|---|---|---|
+| Rule profile | 4 | `{timeline-rules: 0.3, mechanism-catalog: ca-mechanism-catalog/0.2-provisional}`, every other rule version as in profile 3 |
+| Mechanism catalog | `ca-mechanism-catalog/0.2-provisional` | Catalog 0.1 plus one `config_limit_reduction` prerequisite. Its embedded record adds `added_prerequisites: {config_limit_reduction: [consumption_consistent]}`; the 0.1 record is unchanged |
+| Hypothesis identity | digest of (catalog, mechanism, change) | The catalog in the digest is the plan's, so a 0.1 and a 0.2 hypothesis are never confused; 0.1 identities are unchanged |
+| Collector | `tools/collect_k8s.py --causal-rules 0.2` | Needs `--ordering-rules 0.3` and `--configmap-declaration` (refused otherwise, `causal_rules_need_profile_5`). Default `0.1`: unchanged behaviour |
+
+Unknown profiles (5, …), unknown catalogs and any mixture that is not exactly one profile are refused (`required_rule_versions`, `rule_profile`, the engine context). Profile 4 with a contract profile other than 5 is refused (`rule_profile_unsupported`); a recording other than 0.8 converted under profile 4 is refused (`recording_rules_unsupported`). The database checks that a result's rule versions equal its plan's; it keeps no catalog allow-list, so no migration is needed.
+
+**Causal-rule specification (`consumption_consistent`, catalog 0.2 only).** It is evaluated after the four 0.1 prerequisites of `config_limit_reduction`, which are unchanged.
+1. *Relevant consumption:* a `CONFIG_LOADED` or `CONFIG_RELOADED` line whose typed `config_key` is the change's key, on a pod that mounts the changed ConfigMap, in the change's cluster and namespace, and **not provably before the change**. A line provably before the change is history. Lines for another key, or on pods that do not mount the projection, are never relevant.
+2. *Conflicting:* a relevant line whose `value_sha256` differs from the change's `after_value_sha256`. Values are compared only by digest.
+3. *Chain:* a (load of the new value, symptom) pair that already satisfies `symptom_after_load`. With no chain: `unsatisfied` (`no_consumption_chain`).
+4. *The chain's own pod:* a conflicting line strictly after the load and strictly before the symptom breaks that chain, because another value was in force at the symptom. A conflicting line before the load is superseded; one after the symptom does not matter. One that cannot be ordered against the load or the symptom leaves the chain unknown.
+5. If no chain counts: `unknown` (`consumption_order_unknown`) when some chain is unknown, else `unsatisfied` (`value_superseded_before_symptom`).
+6. *Other trusted mounting pods:* a conflicting line that is not superseded (followed, in strict order, by a load of the new value on the same pod) is mixed consumption. The prerequisite is `unknown` (`mixed_configuration_consumption`) and cites the supporting chain, the conflicting lines and the pod records they are bound to. Another pod's old value never contradicts the chain, and never confirms it.
+7. *Ambiguous pod identity:* a conflicting line on a mounting pod whose name maps to more than one pod instance, or whose logs are bound to another UID, gives `unknown` (`pod_identity_ambiguous`).
+8. Otherwise `satisfied`, citing the change, the counted loads and symptoms, and their orderings.
+
+*Ordering inside this prerequisite:* two log lines of **one container instance** (same source, pod UID, container and boot, both carrying the sequence envelope) are ordered by `seq`, with basis `same_instance_sequence`. That is the instance's append order, which the pod-log derivation already verifies: a sequence gap, a conflicting duplicate or out-of-order delivery is a pod-log gap, which limits the hypothesis. Every other pair, and the change itself, is ordered by `timeinterval.compare` exactly as in 0.1. This is needed so that a value loaded at start-up, before collection began (a line with no `observed` time), and later replaced on the same instance is history rather than an unordered conflict. Lines of another boot of the same pod are never sequence-ordered against the chain.
+
+`unknown` makes the hypothesis `unresolved` and the outcome abstains, with the reason lifted into the outcome reasons. Plan-window scope, clock domains, citations, contradictions and limiting gaps are exactly the 0.1 rules.
+
+**Result schema.** Unchanged in structure. Under profile 4 only, results may carry new values in existing fields:
+- the prerequisite key `consumption_consistent`;
+- the reasons `no_consumption_chain`, `value_superseded_before_symptom`, `consumption_order_unknown` and `mixed_configuration_consumption`;
+- the ordering basis `same_instance_sequence`;
+- the catalog record's `added_prerequisites`.
+
+**Compatibility matrix.**
+
+| Rule profile | Timeline rules | Mechanism catalog | Contract profiles accepted | `consumption_consistent` | R2-E1 (two pods, different values) | Replay of existing bundles |
+|---|---|---|---|---|---|---|
+| 1 | 0.1 | 0.1 | unchanged | not evaluated | resolves (unchanged) | byte-identical (pinned digests) |
+| 2 | 0.2 | 0.1 | 3, 4, 5 | not evaluated | resolves (unchanged) | byte-identical (pinned digests) |
+| 3 | 0.3 | 0.1 | 3, 4, 5 | not evaluated | resolves (unchanged) | byte-identical (pinned digests) |
+| 4 | 0.3 | 0.2 | 5 only | evaluated | abstains, `mixed_configuration_consumption` | new; deterministic offline and in PostgreSQL |
+
+**Live R2 lifecycle (GO section A).** CI run 48021315196 failed `collector-configmap-kind` for two reasons, both in the developer-authored test lifecycle and workload, not in the rules:
+1. The lifecycle scaled the Deployment to zero at the end of the session. A Deployment update without a new revision is a withheld change, so the Deployment batch was partial (`changes_withheld`). Window narrowing then refused (`unclean_batches`), and the limiting gap made the hypothesis unresolved.
+2. The workload logged `POOL_EXHAUSTED` on the tick right after the reload, within one log-stream rotation, so the reload and symptom brackets overlapped.
+
+The fix:
+- The Deployment and pod are never touched during the session.
+- The workload reports exhaustion as an alerting policy: only after `SATURATION_S` (15 s) of saturation under the value in force, at most three times per episode, 5 s apart, while `HEARTBEAT` continues.
+- The completeness rules, the deployment-watch rule and the causal rules are unchanged; no evidence is discarded and no timestamp is synthesized.
+
+**Not authorized by D14:** changing rule profiles 1–3 or their results; any evaluator appointment, held-out family or independent evaluation; requalification K1–K4; accepting CA-DEC-006; integrating PR #53.

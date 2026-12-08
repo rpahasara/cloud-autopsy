@@ -6,7 +6,10 @@
 # - it is mounted read-only at /etc/ca-limits; the workload (deploy/kind/incident_workload_r2.py, via the
 #   ConfigMap `ca-incident-workload`, which the collector can never read) takes its pool size from that file only
 #   and reloads a changed value (CONFIG_LOADED / CONFIG_RELOADED, log template catalog 0.2);
-# - one replica and a steady demand of 8: no symptom while the limit is 16.
+# - one replica and a steady demand of 8: no symptom while the limit is 16;
+# - POOL_EXHAUSTED is reported after 15 s of saturation under the value in force, at most 3 times per episode,
+#   5 s apart; HEARTBEAT continues (PR #53 live review: a symptom written within one log rotation of the reload
+#   cannot be ordered after it, and evidence lines after the final probe make the log batch partial).
 # Planted values (PLANTED-*) must never appear in anything the collector writes.
 # hostPath: read-only, the node's pod-log directory only, so the workload can confirm that each line it
 # wrote reached its own node log file (the write-after-append handshake, plan section 4.9). Disposable
@@ -50,6 +53,9 @@ spec:
           env:
             - {name: CONFIG_FILE, value: /etc/ca-limits/pool.maxConnections}
             - {name: DEMAND, value: "steady:8"}
+            - {name: SATURATION_S, value: "15"}
+            - {name: SYMPTOM_REPORTS, value: "3"}
+            - {name: REPORT_EVERY_S, value: "5"}
             - {name: PLANTED, value: "1"}
             - {name: API_KEY, value: PLANTED-ENV-VALUE-7c1}
             - name: DB_PASSWORD
