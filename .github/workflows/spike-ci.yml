@@ -816,7 +816,7 @@ jobs:
           "$KUBECTL" -n ca-incident rollout status deployment/checkout-api --timeout=180s
           "$KUBECTL" -n ca-incident get configmaps,secrets,pods
 
-      - name: Collector identity (incident Role plus the opt-in projection Role) and a 30-minute token outside Git
+      - name: Collector identity (incident Role plus the opt-in projection Role) and a 45-minute token outside Git
         if: steps.paths.outputs.run == 'true'
         run: |
           set -eu
@@ -824,7 +824,7 @@ jobs:
           dir="$(mktemp -d "$RUNNER_TEMP/ca-collector-cred.XXXXXX")"
           "$KUBECTL" apply -f deploy/kind/rbac-incident.yaml
           "$KUBECTL" apply -f deploy/kind/rbac-incident-config.yaml
-          "$KUBECTL" create token ca-collector -n ca-collector --duration=30m > "$dir/token"
+          "$KUBECTL" create token ca-collector -n ca-collector --duration=45m > "$dir/token"
           echo "::add-mask::$(cat "$dir/token")"
           "$KUBECTL" config view --raw -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d > "$dir/ca.crt"
           echo "CRED=$dir" >> "$GITHUB_ENV"
@@ -885,6 +885,58 @@ jobs:
           wait "$pid"
           python -I tests/kind/configmap_checks.py live --out "$RUNNER_TEMP/cfg-live" --token-file "$CRED/token" --expect resolved
           python -I tools/create_investigation.py --offline "$RUNNER_TEMP/cfg-live/bundle"
+
+      # Live mixed consumption (D14 amendment): a second consumer, checkout-api-pinned, mounts the same projection
+      # through subPath, which Kubernetes never updates. The projection is restored to 16 (checkout-api reloads
+      # it), the pinned pod starts on 16, and only then is a fresh session recorded in which the projection is
+      # lowered to 4: checkout-api reloads 4 and reports the symptom while the pinned pod keeps 16. Nothing is
+      # injected; the expected result is "not confirmed", with the chain intact and the pinned pod cited.
+      - name: "Live mixed consumption: a subPath consumer keeps 16 while checkout-api reloads 4 (rules 4, never confirmed)"
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          set -eu
+          count() { "$KUBECTL" -n ca-incident logs "deployment/$1" | grep -c "$2" || true; }
+          t0=$(date +%s)
+          before16=$(count checkout-api 'CONFIG_RELOADED config_key=pool.maxConnections value=16 ')
+          "$KUBECTL" -n ca-incident patch configmap checkout-api-limits --type merge -p '{"data":{"pool.maxConnections":"16"}}'
+          until [ "$(count checkout-api 'CONFIG_RELOADED config_key=pool.maxConnections value=16 ')" -gt "$before16" ]; do
+            if [ $(( $(date +%s) - t0 )) -ge 150 ]; then echo "FAIL: checkout-api did not reload 16 by +150 s"; exit 1; fi
+            sleep 2
+          done
+          "$KUBECTL" apply -f deploy/kind/incident-r2-pinned.yaml
+          "$KUBECTL" -n ca-incident rollout status deployment/checkout-api-pinned --timeout=180s
+          until [ "$(count checkout-api-pinned 'CONFIG_LOADED config_key=pool.maxConnections value=16 ')" -ge 1 ]; do
+            if [ $(( $(date +%s) - t0 )) -ge 300 ]; then echo "FAIL: the pinned pod did not load 16"; exit 1; fi
+            sleep 2
+          done
+          echo "projection back at 16, checkout-api reloaded it, checkout-api-pinned started on 16 (+$(( $(date +%s) - t0 )) s)"
+          reloads4=$(count checkout-api 'CONFIG_RELOADED config_key=pool.maxConnections value=4 ')
+          symptoms=$(count checkout-api 'POOL_EXHAUSTED')
+          start=$(date +%s)
+          python -I tools/collect_k8s.py --server "$SERVER" --ca-file "$CRED/ca.crt" --token-file "$CRED/token" \
+            --namespace ca-incident --cluster-id ca-kind-synthetic --recording-id ca-r2-mixed --out "$RUNNER_TEMP/cfg-mixed" \
+            --watch-seconds 210 --probe-interval 5 --final-wait 60 --ordering-rules 0.3 --causal-rules 0.2 --pod-logs \
+            --incident-window 20:200 --no-events --configmap-declaration "$RUNNER_TEMP/cfg-declaration.json" &
+          pid=$!
+          sleep 35
+          "$KUBECTL" -n ca-incident patch configmap checkout-api-limits --type merge -p '{"data":{"pool.maxConnections":"4"}}'
+          echo "projection patched to 4 at +$(( $(date +%s) - start )) s"
+          until [ "$(count checkout-api 'CONFIG_RELOADED config_key=pool.maxConnections value=4 ')" -gt "$reloads4" ]; do
+            if [ $(( $(date +%s) - start )) -ge 150 ]; then echo "FAIL: no reload of 4 by +150 s"; kill "$pid" || true; exit 1; fi
+            sleep 2
+          done
+          echo "checkout-api reloaded 4 by +$(( $(date +%s) - start )) s"
+          until [ "$(count checkout-api 'POOL_EXHAUSTED')" -ge $(( symptoms + 3 )) ]; do
+            if [ $(( $(date +%s) - start )) -ge 190 ]; then echo "FAIL: the symptom episode did not end by +190 s"; kill "$pid" || true; exit 1; fi
+            sleep 2
+          done
+          echo "three POOL_EXHAUSTED reports by +$(( $(date +%s) - start )) s"
+          wait "$pid"
+          if [ "$(count checkout-api-pinned 'CONFIG_RELOADED')" -ne 0 ]; then echo "FAIL: the subPath consumer reloaded"; exit 1; fi
+          echo "checkout-api-pinned never reloaded: 16 stayed in force there (subPath)"
+          python -I tests/kind/configmap_checks.py live --out "$RUNNER_TEMP/cfg-mixed" --token-file "$CRED/token" --expect mixed
+          "$KUBECTL" -n ca-incident delete deployment checkout-api-pinned --cascade=foreground --wait=true
+          "$KUBECTL" -n ca-incident wait --for=delete pod -l app=checkout-api-pinned --timeout=120s || true
 
       # Live B4: a projection value that names the canary Secret. Kubernetes authorization does not inspect
       # ConfigMap contents, so the write succeeds; the collector must treat it as an invalid value (a gap, never a

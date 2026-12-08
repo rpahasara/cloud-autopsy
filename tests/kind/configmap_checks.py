@@ -14,7 +14,7 @@
       the collector's service account: every refused request above appears with code 403, every permitted
       one with 200; no Secret was ever served to it; no ConfigMap other than the declared projection was
       served to it; no write verb succeeded; and the log carries no request or response bodies.
-  configmap_checks.py live --out DIR --token-file TOKEN --expect resolved|value_invalid
+  configmap_checks.py live --out DIR --token-file TOKEN --expect resolved|value_invalid|mixed
       A live R2 collector session (recording 0.8, decision D13) against the declared projection. Checks: the
       recording header names exactly the declared object and declaration digest; the bundle replays
       byte-identically from the recording; no planted value, live canary annotation or label, log secret or
@@ -228,7 +228,7 @@ def live(args):
         fail(f"planted or canary values written: {found}")
     conversion = W.verify_bundle(out / "recording", out / "bundle")   # re-derived under the profile it pins
     profile = W.bundle_rule_profile(out / "bundle")
-    if args.expect == "resolved" and profile != 4:
+    if args.expect in ("resolved", "mixed") and profile != 4:
         fail(f"the live R2 bundle pins rule profile {profile}, expected 4 (D14: --causal-rules 0.2)")
     report = conversion.report["configmaps"]
     batches = [b for b in conversion.batch_records if b["query_id"] == W.CONFIGMAP_QUERY]
@@ -272,6 +272,9 @@ def live(args):
     print(f"batches: {[(b['query_id'], b['outcome'], b['reason']) for b in conversion.batch_records]}")
     if [b["outcome"] for b in batches] != ["complete"]:
         fail(f"the ConfigMap batch is not complete: {[b['outcome'] for b in batches]}")
+    if args.expect == "mixed":
+        _mixed(first, conversion, outcome)
+        return
     if outcome["status"] != "resolved" or outcome["mechanism"] != "config_limit_reduction":
         fail(f"the live R2 investigation is {outcome['status']} {outcome.get('mechanism')} "
              f"({', '.join(outcome.get('reasons') or [])})")
@@ -300,6 +303,45 @@ def live(args):
           f"{p3.get('reasons')}")
 
 
+PINNED_POD = "checkout-api-pinned-"
+
+
+def _mixed(inv, conversion, outcome):
+    """D14 amendment, live: checkout-api reloads 4 and reports the symptom while checkout-api-pinned, mounting the
+    same projection through subPath (never updated by Kubernetes), keeps 16. Never confirmed; the chain itself
+    still holds; the pinned pod's value and pod record are cited by consumption_consistent."""
+    if outcome["status"] == "resolved":
+        fail(f"mixed consumption was confirmed: {outcome}")
+    hypothesis = next(h for h in inv.result["hypotheses"]
+                      if h["mechanism"] == "config_limit_reduction" and h["change_evidence_id"])
+    prereqs = {p["key"]: p for p in hypothesis["prerequisites"]}
+    for key in ("change_observed", "limit_reduced", "loaded_by_mounting_pod_after_change", "symptom_after_load"):
+        if prereqs[key]["result"] != "satisfied":
+            fail(f"the checkout-api chain does not hold ({key} {prereqs[key]['result']}): not a mixed-consumption case")
+    consistency = prereqs["consumption_consistent"]
+    if consistency["result"] != "unknown" or consistency["reason"] not in ("mixed_configuration_consumption",
+                                                                           "consumption_order_unknown"):
+        fail(f"consumption_consistent is {consistency['result']} {consistency['reason']}, expected unknown")
+    if hypothesis["contradictions"]:
+        fail("another pod's value became a contradiction")
+    entries = {e["evidence_id"]: e for e in inv.result["timeline"]["entries"]}
+    cited = {(entries[i]["observation_kind"], entries[i]["entity"]["name"]) for i in consistency["evidence_ids"]
+             if i in entries}
+    pinned = sorted(name for kind, name in cited if name.startswith(PINNED_POD))
+    if not {("log_line", n) for n in pinned} or not {("pod", n) for n in pinned} & cited:
+        fail(f"the pinned pod's value and pod record are not cited: {sorted(cited)}")
+    pods = [o for b in conversion.batch_records for o in b["observations"]
+            if o["observation_kind"] == "pod" and o["entity"]["name"].startswith(PINNED_POD)]
+    if not pods or not all(any(v["configmap"] == "checkout-api-limits" and v["sub_path"]
+                               for v in o["attributes"]["configmap_volumes"]) for o in pods):
+        fail("the pinned pod is not recorded as mounting the projection through subPath")
+    print(f"MIXED (live): outcome {outcome['status']} {outcome['reasons']}; consumption_consistent "
+          f"{consistency['result']} {consistency['reason']}; {len(consistency['evidence_ids'])} cited, including "
+          f"{pinned[0]} (subPath mount, value 16 in force); orderings "
+          f"{sorted({(o['order'], o['basis']) for o in consistency['orderings']})}; chain prerequisites satisfied; "
+          f"no contradiction")
+
+
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="command", required=True)
@@ -314,7 +356,7 @@ def main():
     p = sub.add_parser("live")
     p.add_argument("--out", required=True)
     p.add_argument("--token-file", required=True)
-    p.add_argument("--expect", required=True, choices=("resolved", "value_invalid"))
+    p.add_argument("--expect", required=True, choices=("resolved", "value_invalid", "mixed"))
     args = parser.parse_args()
     {"rbac": rbac, "audit": audit, "live": live}[args.command](args)
 

@@ -158,6 +158,7 @@ class ConfigMapCluster(FL.LogCluster):
 # ------------------------------------------------------------------ the positive R2 scenario (shared, test-only)
 POD = "checkout-api-7c9f8-c1"
 POD_UID = "0b8e7c1e-0000-4000-8000-0000000c0001"
+PINNED_POD, PINNED_UID = "checkout-api-7c9f8-c2", "0b8e7c1e-0000-4000-8000-0000000c0002"
 DECLARATION = [("checkout-api-limits", "pool.maxConnections", "pool.maxConnections")]
 
 
@@ -188,7 +189,18 @@ def run_timed(steps):
     return thread, errors
 
 
-def record_positive(tmp, name="out", rule_profile=3, cm_uid="0c0c0c0c-0000-4000-8000-00000000c001"):
+def forge_duplicate_reload(workload, value="16"):
+    """D14 amendment: a second, conflicting copy of the latest line's sequence number (a forged or corrupted
+    duplicate claiming the old value was reloaded at the same position)."""
+    with workload.cluster.cond:
+        seq = workload.seq
+        workload.lines.append(f"{FL._ts()} CA1 boot={workload.boot} seq={seq} synced={seq - 1} lag_ms=0 "
+                              f"{config_line('CONFIG_RELOADED', value)}\n".encode())
+        workload.cluster.cond.notify_all()
+
+
+def record_positive(tmp, name="out", rule_profile=3, cm_uid="0c0c0c0c-0000-4000-8000-00000000c001",
+                    log_faults=None, duplicate_reload=False, pinned=False):
     """Collects the positive R2 scenario against a fake API into ``tmp/name`` (recording 0.8 and its profile-5
     bundle): ConfigMap 16 -> 4 at +1.6 s, CONFIG_RELOADED 4 at +2.4 s, a bounded POOL_EXHAUSTED episode from +2.8 s
     to +3.1 s, HEARTBEAT throughout (nothing touches the pod or Deployment, as in the live job), incident window
@@ -198,15 +210,18 @@ def record_positive(tmp, name="out", rule_profile=3, cm_uid="0c0c0c0c-0000-4000-
     from cloud_autopsy.collector import podlogs as PLC
     from cloud_autopsy.collector import watch as wt
     F.write_token(tmp)
-    cluster = ConfigMapCluster()
+    cluster = ConfigMapCluster(log_faults=log_faults)
     try:
         drop_competing_replicaset(cluster)
         cluster.create_cm(value="16", uid=cm_uid)
         workload = cluster.spawn(POD, POD_UID)
         workload.write(config_line("CONFIG_LOADED", "16"))
+        if pinned:   # D14 amendment: a second consumer that keeps 16 (as a subPath mount does) and never reloads
+            cluster.spawn(PINNED_POD, PINNED_UID).write(config_line("CONFIG_LOADED", "16"))
         thread, errors = run_timed([
             (1.6, lambda: cluster.set_data(value="4")),
             (2.4, lambda: workload.write(config_line("CONFIG_RELOADED", "4"))),
+            *([(2.5, lambda: forge_duplicate_reload(workload))] if duplicate_reload else []),
             (2.8, lambda: setattr(workload, "symptom", True)),
             (3.1, lambda: setattr(workload, "symptom", False))])
         cfg = co.CollectorConfig(server="https://127.0.0.1:6443", ca_file=tmp / "ca", token_file=tmp / "token",

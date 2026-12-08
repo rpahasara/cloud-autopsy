@@ -195,6 +195,50 @@ class Positive(Base):
         consistency = next(p for p in hypothesis["prerequisites"] if p["key"] == "consumption_consistent")
         self.assertEqual(consistency["result"], "satisfied")
 
+    def profile_4_faulted(self, name, **fault):
+        """D14 amendment, through the complete profile-4 pipeline (fake API, collector, recording 0.8, conversion,
+        replay, engine): a pod-log continuity fault is a limiting gap, so the cause is never confirmed."""
+        out, conversion = FC.record_positive(self.tmp, name=name, rule_profile=4, **fault)
+        W.verify_bundle(out / "recording", out / "bundle")
+        inv = C.investigate_offline(B.load(out / "bundle"))
+        self.assertEqual(inv.result_bytes, C.investigate_offline(B.load(out / "bundle")).result_bytes)
+        outcome = inv.result["outcome"]
+        self.assertEqual(outcome["status"], "abstained")
+        self.assertIn("limiting_evidence_gaps", outcome["reasons"])
+        log_batches = [b for b in conversion.batch_records if b["query_id"] == W.LOG_QUERY]
+        self.assertIn("partial", {b["outcome"] for b in log_batches})
+        return {g[2] for g in conversion.report["pod_logs"]["gaps"]}
+
+    def test_profile_4_sequence_gap_never_confirms(self):
+        self.assertIn("sequence_gap", self.profile_4_faulted("gap", log_faults={"drop_seq": 3}))
+
+    def test_profile_4_conflicting_duplicate_never_confirms(self):
+        """A forged second copy of the reload's sequence number claiming the old value: an identity conflict."""
+        self.assertIn("identity_conflict", self.profile_4_faulted("dup", duplicate_reload=True))
+
+    def test_profile_4_mixed_consumption_through_the_pipeline(self):
+        """D14 amendment: a second mounting pod keeps 16 and never reloads while the first reloads 4 and reports
+        the symptom. Never confirmed under profile 4 (the chain holds, consistency is unknown, the second pod is
+        cited); deterministic and replayable. Profile 3 keeps its historical (D13) behaviour on the same scenario."""
+        out, _ = FC.record_positive(self.tmp, name="mixed", rule_profile=4, pinned=True)
+        W.verify_bundle(out / "recording", out / "bundle")
+        inv = C.investigate_offline(B.load(out / "bundle"))
+        self.assertEqual(inv.result_bytes, C.investigate_offline(B.load(out / "bundle")).result_bytes)
+        self.assertEqual(inv.result["outcome"]["status"], "abstained")
+        hypothesis = next(h for h in inv.result["hypotheses"] if h["mechanism"] == "config_limit_reduction"
+                          and h["change_evidence_id"])
+        prereqs = {p["key"]: p for p in hypothesis["prerequisites"]}
+        for key in ("change_observed", "limit_reduced", "loaded_by_mounting_pod_after_change", "symptom_after_load"):
+            self.assertEqual(prereqs[key]["result"], "satisfied", key)
+        self.assertEqual(prereqs["consumption_consistent"]["result"], "unknown")
+        self.assertIn(prereqs["consumption_consistent"]["reason"],
+                      ("mixed_configuration_consumption", "consumption_order_unknown"))
+        names = {e["entity"]["name"] for e in inv.result["timeline"]["entries"]
+                 if e["evidence_id"] in prereqs["consumption_consistent"]["evidence_ids"]}
+        self.assertIn(FC.PINNED_POD, names)
+        p3, _ = FC.record_positive(self.tmp, name="mixed3", rule_profile=3, pinned=True)
+        self.assertEqual(C.investigate_offline(B.load(p3 / "bundle")).result["outcome"]["status"], "resolved")
+
     def test_rule_profile_4_needs_recording_0_8(self):
         with self.assertRaises(K.RecordingError):
             K.convert(REPO_RECORDINGS / "snapshot-complete", "ca-observation-kinds/0.4-provisional", rule_profile=4)

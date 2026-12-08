@@ -53,7 +53,7 @@ Where this document is more specific, it governs CA-P2-007c only. The documents 
 | D11 | Phase 2 closeout (2026-12-07): the F2 and F12 remediation evidence is **accepted for internal toolkit validation** (§11.4) | Not an independent security certification and not production readiness. Security specialist acceptance remains pending; F11 stays open |
 | D12 | Phase 2 final integration (2026-12-07): **independent-mode lock**. Independent sealing, execution, truth release and scoring are refused in code while D9 trusted database provisioning or S2 specialist acceptance is unresolved (§11.5) | Valid appointments and signatures alone never unlock it. No configuration or environment override. Internal validation, signature verification and synthetic custody tests stay available |
 | D13 | R2 Option A (2026-12-08): **versioned evidence contract extension** for R2. Observation kinds 0.5, contract profile 5, recording 0.8, log template catalog 0.2 and migration 0010 are registered explicitly; the engine's rule-profile gate accepts kinds 0.5 (§11.6) | Rule profile 3 and every causal safeguard are unchanged; `mechanisms.py` is unchanged. Older versions keep their labels, bytes and replay. CA-DEC-006 stays **Proposed**; no threshold changes |
-| D14 | PR #53 live review (2026-12-08): **rule profile 4**, causal rules for mixed configuration consumption. Mechanism catalog `ca-mechanism-catalog/0.2-provisional` adds one `config_limit_reduction` prerequisite, `consumption_consistent`; profile 4 = profile 3 with catalog 0.2, accepted only with contract profile 5 (§11.7) | Rule profiles 1–3, their results and replay are byte-identical. No new result schema. Ambiguity is never a contradiction and is never confirmed. CA-DEC-006 stays **Proposed** |
+| D14 | PR #53 live review (2026-12-08): **rule profile 4**, causal rules for mixed configuration consumption. Mechanism catalog `ca-mechanism-catalog/0.2-provisional` adds one `config_limit_reduction` prerequisite, `consumption_consistent`; profile 4 = profile 3 with catalog 0.2, accepted only with contract profile 5 (§11.7) | Rule profiles 1–3, their results and replay are byte-identical. No new result schema. Ambiguity is never a contradiction and is never confirmed. **Amended** (D14 amendment, §11.7): sequence/time conflicts are unknown; consistency is judged at each chain's symptom. CA-DEC-006 stays **Proposed** |
 
 ## <a id="independence"></a>3. Independence requirements (unresolved)
 
@@ -358,24 +358,49 @@ Approved by the product owner on 2026-12-08 ("GO — PR #53 R2 live verification
 
 Unknown profiles (5, …), unknown catalogs and any mixture that is not exactly one profile are refused (`required_rule_versions`, `rule_profile`, the engine context). Profile 4 with a contract profile other than 5 is refused (`rule_profile_unsupported`); a recording other than 0.8 converted under profile 4 is refused (`recording_rules_unsupported`). The database checks that a result's rule versions equal its plan's; it keeps no catalog allow-list, so no migration is needed.
 
-**Causal-rule specification (`consumption_consistent`, catalog 0.2 only).** It is evaluated after the four 0.1 prerequisites of `config_limit_reduction`, which are unchanged.
-1. *Relevant consumption:* a `CONFIG_LOADED` or `CONFIG_RELOADED` line whose typed `config_key` is the change's key, on a pod that mounts the changed ConfigMap, in the change's cluster and namespace, and **not provably before the change**. A line provably before the change is history. Lines for another key, or on pods that do not mount the projection, are never relevant.
-2. *Conflicting:* a relevant line whose `value_sha256` differs from the change's `after_value_sha256`. Values are compared only by digest.
-3. *Chain:* a (load of the new value, symptom) pair that already satisfies `symptom_after_load`. With no chain: `unsatisfied` (`no_consumption_chain`).
-4. *The chain's own pod:* a conflicting line strictly after the load and strictly before the symptom breaks that chain, because another value was in force at the symptom. A conflicting line before the load is superseded; one after the symptom does not matter. One that cannot be ordered against the load or the symptom leaves the chain unknown.
-5. If no chain counts: `unknown` (`consumption_order_unknown`) when some chain is unknown, else `unsatisfied` (`value_superseded_before_symptom`).
-6. *Other trusted mounting pods:* a conflicting line that is not superseded (followed, in strict order, by a load of the new value on the same pod) is mixed consumption. The prerequisite is `unknown` (`mixed_configuration_consumption`) and cites the supporting chain, the conflicting lines and the pod records they are bound to. Another pod's old value never contradicts the chain, and never confirms it.
-7. *Ambiguous pod identity:* a conflicting line on a mounting pod whose name maps to more than one pod instance, or whose logs are bound to another UID, gives `unknown` (`pod_identity_ambiguous`).
-8. Otherwise `satisfied`, citing the change, the counted loads and symptoms, and their orderings.
+**Causal-rule specification (`consumption_consistent`, catalog 0.2 only; as amended, see "D14 amendment" below).** It is evaluated after the four 0.1 prerequisites of `config_limit_reduction`, which are unchanged. Everything is judged **at each chain's symptom**.
+1. *Consumption lines:* `CONFIG_LOADED` or `CONFIG_RELOADED` lines whose typed `config_key` is the change's key, on pods that mount the changed ConfigMap, in the change's cluster and namespace. Lines for another key, or on pods that do not mount the projection, are never considered.
+2. *Conflicting:* a consumption line whose `value_sha256` differs from the change's `after_value_sha256`. Values are compared only by digest.
+3. *Chain:* a (load of the new value, symptom) pair that already satisfies `symptom_after_load`, so change < load < symptom strictly. With no chain: `unsatisfied` (`no_consumption_chain`).
+4. *Each chain, on its own pod.* Lines provably before the change are before the load, so they are history. For every other conflicting line:
+   - strictly before the load: superseded;
+   - strictly after the symptom: not in force at it;
+   - strictly between the load and the symptom: the chain is **broken**;
+   - otherwise (the order cannot be established, including a sequence/time conflict): the chain is **unknown**.
+5. *Each symptom:*
+   - **supported** when one of its chains counts;
+   - **unknown** when none counts and one is unknown;
+   - **broken** otherwise.
 
-*Ordering inside this prerequisite:* two log lines of **one container instance** (same source, pod UID, container and boot, both carrying the sequence envelope) are ordered by `seq`, with basis `same_instance_sequence`. That is the instance's append order, which the pod-log derivation already verifies: a sequence gap, a conflicting duplicate or out-of-order delivery is a pod-log gap, which limits the hypothesis. Every other pair, and the change itself, is ordered by `timeinterval.compare` exactly as in 0.1. This is needed so that a value loaded at start-up, before collection began (a line with no `observed` time), and later replaced on the same instance is history rather than an unordered conflict. Lines of another boot of the same pod are never sequence-ordered against the chain.
+   With no supported symptom: `unknown` (`consumption_order_unknown`) if any symptom is unknown or any conflict was found, else `unsatisfied` (`value_superseded_before_symptom`).
+6. *Every other trusted mounting pod, at each supported symptom.* This includes pods with complete chains of their own, and values loaded before the change.
+   - A conflicting line strictly after the symptom is not in force at it.
+   - Otherwise it is **superseded** only by a load of the new value on that pod that is strictly after it **and strictly before the symptom**. Convergence after the symptom supersedes nothing.
+   - A line not superseded that is strictly before the symptom (directly, or by being before the change), with no replacement that could precede the symptom, is **mixed**.
+   - Anything else (an overlapping or incomparable replacement or line) is **uncertain**.
+7. *Result, in this order:*
+   - any sequence/time conflict, unknown symptom or uncertain line → `unknown` (`consumption_order_unknown`);
+   - a broken symptom beside a supported one, or a mixed line → `unknown` (`mixed_configuration_consumption`);
+   - a conflicting line not provably before the change on a mounting pod whose identity is ambiguous → `unknown` (`pod_identity_ambiguous`);
+   - otherwise `satisfied`.
+
+   A clean chain never hides another chain's ambiguity, and another pod's value never contradicts or confirms a chain.
+8. *Citations:* every pair the rule compares is cited with the ordering that decided it. That covers chains, superseded lines and their replacements, lines after the symptom, and conflicting, mixed and uncertain lines, with the pod records they are bound to.
+
+*Ordering inside this prerequisite.*
+- Time first: `timeinterval.compare`, exactly as in 0.1.
+- For two log lines of **one container instance** (same source, pod UID, container and boot, both carrying the sequence envelope) with different `seq`:
+  - time cannot order them: `seq` does, with basis `same_instance_sequence`. That is the instance's append order, which the pod-log derivation verifies; a sequence gap or a conflicting duplicate is a pod-log gap, which limits the hypothesis.
+  - strict time order agrees with `seq`: time decides.
+  - strict time order **contradicts** `seq`: the pair is `unordered` with basis `sequence_time_conflict`, and neither is preferred. The conflict is checked before any filtering, so it is always cited and always yields `consumption_order_unknown`.
+- Sequence order establishes append order within one verified instance only. It never orders two instances, never orders the change, and says nothing about absolute event time or the authenticity of the telemetry.
 
 `unknown` makes the hypothesis `unresolved` and the outcome abstains, with the reason lifted into the outcome reasons. Plan-window scope, clock domains, citations, contradictions and limiting gaps are exactly the 0.1 rules.
 
 **Result schema.** Unchanged in structure. Under profile 4 only, results may carry new values in existing fields:
 - the prerequisite key `consumption_consistent`;
 - the reasons `no_consumption_chain`, `value_superseded_before_symptom`, `consumption_order_unknown` and `mixed_configuration_consumption`;
-- the ordering basis `same_instance_sequence`;
+- the ordering bases `same_instance_sequence` and `sequence_time_conflict`;
 - the catalog record's `added_prerequisites`.
 
 **Compatibility matrix.**
@@ -385,7 +410,9 @@ Unknown profiles (5, …), unknown catalogs and any mixture that is not exactly 
 | 1 | 0.1 | 0.1 | unchanged | not evaluated | resolves (unchanged) | byte-identical (pinned digests) |
 | 2 | 0.2 | 0.1 | 3, 4, 5 | not evaluated | resolves (unchanged) | byte-identical (pinned digests) |
 | 3 | 0.3 | 0.1 | 3, 4, 5 | not evaluated | resolves (unchanged) | byte-identical (pinned digests) |
-| 4 | 0.3 | 0.2 | 5 only | evaluated | abstains, `mixed_configuration_consumption` | new; deterministic offline and in PostgreSQL |
+| 4 | 0.3 | 0.2 | 5 only | evaluated (as amended) | abstains, `mixed_configuration_consumption` | new; deterministic offline and in PostgreSQL |
+
+Profile 4 and catalog 0.2 were unreleased when amended (nothing integrated, no stored result outside tests), so the amendment refines their specification in place under the same identifiers. Profiles 1–3 are unchanged (pinned digests).
 
 **Live R2 lifecycle (GO section A).** CI run 48021315196 failed `collector-configmap-kind` for two reasons, both in the developer-authored test lifecycle and workload, not in the rules:
 1. The lifecycle scaled the Deployment to zero at the end of the session. A Deployment update without a new revision is a withheld change, so the Deployment batch was partial (`changes_withheld`). Window narrowing then refused (`unclean_batches`), and the limiting gap made the hypothesis unresolved.
@@ -395,5 +422,47 @@ The fix:
 - The Deployment and pod are never touched during the session.
 - The workload reports exhaustion as an alerting policy: only after `SATURATION_S` (15 s) of saturation under the value in force, at most three times per episode, 5 s apart, while `HEARTBEAT` continues.
 - The completeness rules, the deployment-watch rule and the causal rules are unchanged; no evidence is discarded and no timestamp is synthesized.
+
+**D14 amendment: causal correctness closeout (product owner, 2026-12-08).** Approved by "GO — D14 amendment: causal correctness closeout" on PR #53, starting from `7d6accc`. The D14 acceptance review of `7d6accc` found two defects, reproduced by probes:
+
+1. **Sequence silently overrode time.** Within one instance, `seq` was used even when strict time brackets contradicted it:
+   - a conflicting line with a lower `seq` than the load, but strictly between the load and the symptom in time, **resolved**, uncited;
+   - the reverse case was rejected without reporting uncertainty.
+
+   Fixed by the `sequence_time_conflict` rule above: always unknown, always cited, and never filtered out by an "after the symptom" check or hidden by another clean chain.
+2. **Late convergence concealed mixed consumption.** Another pod counted as superseded if it loaded the new value at *any* later time, so a pod that ran another value through the symptom and converged afterwards **resolved**. Fixed by judging every other pod at each chain's symptom (item 6). The same principle now also covers:
+   - pods with chains of their own;
+   - values loaded before the change and never replaced, which the first version treated as history;
+   - several symptoms on one pod, where a value change between them is mixed (item 7).
+
+No 0.1 prerequisite, plan-window, clock-domain, contradiction or limiting-gap rule changed.
+
+*Regression tests* (all passing):
+- `tests/engine/test_consumption_consistency.py`:
+  - A1: both probes, a conflict on the chain itself, a conflict not hidden by the after-symptom filter or by another clean chain;
+  - A2: agreement, missing and overlapping brackets, another boot never sequence-ordered;
+  - B1: convergence before, during and after the symptom, moving away after it, start-up values replaced or not;
+  - B2: two symptoms on one pod, a later clean chain beside an earlier unknown one, another pod with its own chain, two clean pods;
+  - C7 (updated);
+  - citations of superseded, replacement and conflicting lines throughout.
+- `tests/collector/test_configmap_session.py`, through the complete profile-4 pipeline (fake API, collector, recording 0.8, conversion, replay, engine):
+  - a dropped line (`sequence_gap`) and a forged conflicting duplicate of the reload (`identity_conflict`) both abstain with limiting gaps;
+  - a second mounting pod that keeps 16 is never confirmed.
+- `tests/integration/test_configmap_db.py`: the mixed scenario's PostgreSQL result equals the offline result byte for byte.
+- C1 (single pod), C10 (profiles 1–3 pinned digests) and C12 are unchanged and pass.
+
+*Live mixed-consumption control.* The `collector-configmap-kind` job adds a second consumer, `checkout-api-pinned` (`deploy/kind/incident-r2-pinned.yaml`), mounting the same projection through `subPath`, which Kubernetes never updates. After the positive R2 session:
+1. the projection is restored to 16, and `checkout-api` reloads it;
+2. the pinned pod starts on 16;
+3. a fresh session lowers the projection to 4, and `checkout-api` reloads 4 and reports the symptom while the pinned pod keeps 16.
+
+The checker requires:
+- not confirmed;
+- the four chain prerequisites satisfied;
+- `consumption_consistent` unknown;
+- the pinned pod's line and pod record (with its `subPath` mount) cited;
+- no contradiction.
+
+The pinned pod's start-up line is written before that session's collection begins, so it has no observed time. The expected reason is therefore `consumption_order_unknown` rather than `mixed_configuration_consumption`, which is verified offline only. The collector token for that job is 45 minutes (was 30) to cover the extra session.
 
 **Not authorized by D14:** changing rule profiles 1–3 or their results; any evaluator appointment, held-out family or independent evaluation; requalification K1–K4; accepting CA-DEC-006; integrating PR #53.
