@@ -230,15 +230,15 @@ Requirement traces, acceptance criteria, verification methods and feature depend
 | CA-FEAT-ENT-016 | Terraform provider and CLI | CA-MS-21 | CA-REL-6 | Proposed | — |
 | CA-FEAT-ENT-017 | Silo SaaS option (dedicated database or deployment per tenant) | CA-MS-21 | CA-REL-6 | Proposed | — |
 | CA-FEAT-ENT-018 | AU4 Labs dedicated single-tenant managed deployment | CA-MS-12 | CA-REL-2 | Proposed | — |
-| CA-FEAT-ENT-019 | Local administrator bootstrap with MFA | CA-MS-12 | CA-REL-2 | Proposed | — |
+| CA-FEAT-ENT-019 | Minimum access control for first external access: individual local accounts with mandatory MFA, single-use administrator bootstrap (CA-PRQ-ENT-002) | CA-MS-12 | CA-REL-2 | Proposed | — |
 
 ## COM: commercial
 
 | ID | Feature | Milestone | Release | Status | Basis |
 |---|---|---|---|---|---|
 | CA-FEAT-COM-001 | Licence enforcement | CA-MS-19 | CA-REL-4 | Proposed | — |
-| CA-FEAT-COM-002 | Metering | CA-MS-19 | CA-REL-4 | Proposed | — |
-| CA-FEAT-COM-003 | Billing integration | CA-MS-18 | CA-REL-5 | Proposed | — |
+| CA-FEAT-COM-002 | Commercial metering (mandatory for CA-REL-4) | CA-MS-19 | CA-REL-4 | Proposed | — |
+| CA-FEAT-COM-003 | Automated billing-provider integration (optional; requirement gap) | CA-MS-18 | CA-REL-5 | Proposed | — |
 | CA-FEAT-COM-004 | Release channels and signed releases | CA-MS-19 | CA-REL-4 | Proposed | FND-006 |
 | CA-FEAT-COM-005 | Support tooling and break-glass access | CA-MS-19 | CA-REL-4 | Proposed | — |
 | CA-FEAT-COM-006 | Trust documentation (DPA, sub-processors, security overview, disclosure policy) | CA-MS-12 | CA-REL-2 | Proposed | SECURITY.md draft |

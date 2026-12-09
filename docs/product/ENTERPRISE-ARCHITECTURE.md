@@ -36,7 +36,7 @@ Silo deployments use the same code with one tenant.
 
 | Capability | Release | Design |
 |---|---|---|
-| Local administrator bootstrap with MFA | CA-REL-2 | Self-hosted and dedicated installs only |
+| Minimum access control before first external access ([CA-PRQ-ENT-002](PRODUCT-REQUIREMENTS.md)): individual named local accounts with mandatory MFA, single-use expiring administrator bootstrap, deny-by-default read-only and administrator roles, session timeouts, audited sign-in | CA-REL-2 (CA-MS-12) | Self-hosted and dedicated installs; no external user before these controls pass the alpha penetration test. Local accounts become break-glass only once OIDC is configured |
 | OIDC SSO (Microsoft Entra ID, Okta, Google Workspace, any OIDC provider) | CA-REL-3 (CA-MS-32) | Issuer configuration per deployment (per tenant in SaaS) |
 | Built-in roles: Viewer, Investigator, Analyst (posture, FinOps), Report Manager, Integration Admin, Tenant Admin, Approver (CA-REL-8) | CA-REL-3 (CA-MS-32) | Role plus scope; separation of duties |
 | API tokens and service accounts | CA-REL-1 (CA-MS-11) | Hashed at rest (as today's grants), scoped, expiring, rotatable |
@@ -107,8 +107,14 @@ These targets are proposals. Each is set from measurements in its milestone, as 
 ## 8. Licensing, billing and commercial release architecture
 
 - **Licence enforcement.** A signed licence file for self-hosted (entitlements: features, resource quotas, expiry; offline-verifiable), and a tenant entitlement record for SaaS. Enforcement fails safe: an expired licence keeps read access to existing data and reports, and stops new acquisition.
-- **Metering.** Counts of billable units (for example managed resources, accounts or clusters) from inventory, with an auditable meter record per period.
-- **Billing.** For single-tenant commercial deployments (CA-REL-4), invoices are produced from meter records under the licence agreement; no billing-provider integration is required. Billing-provider integration comes with multi-tenant SaaS (CA-FEAT-COM-003, [CA-OQ-003](RISK-REGISTER.md)). Invoices are always reproducible from meter records.
+- **Metering, invoicing and billing** are three different layers:
+
+| Layer | What it is | Status | Release |
+|---|---|---|---|
+| Commercial metering | The product counts billable units (for example managed resources, accounts or clusters) from inventory and keeps an auditable meter record per period (CA-PRQ-COM-002, CA-FEAT-COM-002) | **Mandatory** for the minimum commercial release | CA-REL-4 (CA-MS-19) |
+| Invoicing | AU4 Labs issues invoices from the meter records (or, for paid pilots, from the fixed fee in the pilot agreement) manually or with an external accounting system, under the licence or pilot agreement. Invoicing is a business process outside the product; for subscriptions, the product only has to make every invoice reproducible from its meter records | Required as a business process; no product feature | CA-REL-3 (pilot fees), CA-REL-4 (subscriptions) |
+| Automated billing-provider integration | The product sends meter records to a billing provider that rates, invoices and collects (CA-FEAT-COM-003) | Optional; not a CA-REL-4 prerequisite. An explicit requirement gap until the billing provider and invoicing requirements are decided ([CA-OQ-003](RISK-REGISTER.md), [TRACEABILITY §4](TRACEABILITY.md#requirement-gaps)) | CA-REL-5 (CA-MS-18) |
+
 - **Release engineering.** Semantic versioning of the product, plus the existing exact contract versions. Release channels: internal, alpha, beta, stable. Signed artifacts, SBOM per release, and release notes listing coverage changes from [PROVIDER-COVERAGE](PROVIDER-COVERAGE.md).
 - **Prerequisite.** CA-P2-001/D2 (the product's licence and distribution model) must be decided before any external distribution.
 

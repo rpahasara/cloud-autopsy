@@ -30,10 +30,10 @@ CA-REL-0 to CA-REL-4 are **sequential**: each needs the previous release's gate.
 
 | Release | Kind | Purpose | Milestones | Exit gate (all required) |
 |---|---|---|---|---|
-| **CA-REL-0** Engineering foundation | Sequential | Reconcile records, close governance decisions, and lay platform foundations without changing verified behaviour | MS-00, MS-01, MS-02, MS-03, MS-04 | Records reconciled; CA-PAD and owner decisions dispositioned; CA-DEC-008 authorities named or explicitly deferred; platform skeleton (modules, tenant-aware schema, queue, adapter protocol) merged; all existing CI green; contract profiles 1 to 5, rule profiles 1 to 4 and migrations 0001 to 0010 byte-identical |
+| **CA-REL-0** Engineering foundation | Sequential | Reconcile records, close governance decisions, and lay platform foundations without changing verified behaviour | MS-00, MS-01, MS-02, MS-03, MS-04 | Records reconciled; CA-PAD and owner decisions dispositioned; CA-DEC-008 authorities named or explicitly deferred; platform skeleton (modules, tenant-aware schema, queue, adapter protocol) merged; all existing CI green; contract profiles 1 to 5, rule profiles 1 to 4 and migrations 0001 to 0010 byte-identical; CA-MS-02 progressed as far as its prerequisites allow, with blocked items reported, not waived (its completion is required by CA-MS-33 and CA-REL-4, not by this gate) |
 | **CA-REL-1** Internal engineering MVP | Sequential | First end-to-end product on Kubernetes, AWS and Azure in AU4 Labs sandbox environments: continuous inventory and health monitoring, change alerts, incident lifecycle, change-centric RCA, deterministic recommendations, health dashboard, on-demand RCA reports including PDF | MS-05, MS-06, MS-07, MS-08, MS-28, MS-09, MS-29, MS-10, MS-11 | Every REL-1 feature verified at the validation layers V1 to V4 in sandbox environments; coverage cells C1 to C4 for the MVP categories verified; security gate for REL-1 (threat model, permission tests, no open Critical or High findings) |
-| **CA-REL-2** Private alpha | Sequential | Two to five design partners on non-production environments, single-tenant (self-hosted or AU4 Labs dedicated), free or nominal fee | MS-12, MS-13 | Single-tenant install, upgrade, backup and restore tested; data handling agreement signed; external penetration test with no open Critical or High findings; disclosure policy published; report retention, revocation and deletion working; V5 independent evaluation started or an explicit owner decision to proceed on development-set evidence and to say so to partners |
-| **CA-REL-3** Paid pilot | Sequential | Time-limited paid pilots in single-tenant or dedicated deployments with agreed success criteria; SSO and RBAC | MS-32, MS-30 | Charter product-validation gate passed (at least 3 of 15 discovery participants request a pilot proposal and at least 1 signs a paid pilot); pilot agreements with data handling terms; OIDC SSO and RBAC verified; support process in place; alpha findings resolved or accepted by the owner |
+| **CA-REL-2** Private alpha | Sequential | Two to five design partners on non-production environments, single-tenant (self-hosted or AU4 Labs dedicated), free or nominal fee | MS-12, MS-13 | Single-tenant install, upgrade, backup and restore tested; data handling agreement signed; external penetration test with no open Critical or High findings; disclosure policy published; CA-PRQ-ENT-002 minimum access control verified before first external access; report retention, revocation and deletion working; V5 independent evaluation started or an explicit owner decision to proceed on development-set evidence and to say so to partners |
+| **CA-REL-3** Paid pilot | Sequential | Time-limited paid pilots in single-tenant or dedicated deployments with agreed success criteria; SSO and RBAC | MS-32, MS-30 | Charter product-validation gate passed (at least 3 of 15 discovery participants request a pilot proposal and at least 1 signs a paid pilot); pilot agreements with data handling terms; OIDC SSO, RBAC and MFA verified (CA-PRQ-ENT-012); support process in place; alpha findings resolved or accepted by the owner |
 | **CA-REL-4** Minimum commercial release (Commercial V1) | Sequential | The minimum commercially sellable product: Kubernetes, AWS and Azure, single-tenant self-hosted or AU4 Labs dedicated deployment, secure operation | MS-33, MS-19 | Production-readiness gate: SLOs set from measurement and met; DR tested; SOC 2 Type I readiness assessed (no report claimed until issued); licence enforcement and metering; support; charter commercial-readiness gate (security, data handling, access, escalation, contract artifacts); independent evaluation (V5) of the V1 mechanism catalog with a published summary; claim-policy review. GCP, AI, FinOps and multi-tenant SaaS are not required |
 | **CA-REL-5** Optional commercial capabilities | Track | Independently gated add-ons that can ship after REL-4, or earlier as pilot options, without blocking it: GCP, observability adapters, security posture, FinOps, AI assistance, multi-tenant hybrid SaaS, scheduled reports, branding, external delivery, integrations, export-only remediation plans | MS-14, MS-15, MS-16, MS-17, MS-18, MS-20, MS-31 | Each capability has its own gate, stated in its milestone; for multi-tenant SaaS: isolation verified across every layer and externally tested; for AI: CA-DEC-004 approval for any external route and adversarial corpora passing |
 | **CA-REL-6** Enterprise capability track | Track | Large and regulated organizations: SAML and SCIM, custom roles, residency regions, customer-managed keys, HA self-hosted distribution, silo SaaS, compliance assessments, Oracle Cloud, private cloud, on-premises | MS-21, MS-22, MS-23 | Enterprise deployment guide verified in several topologies; residency enforcement tests; compliance assessments reproducible; per-provider coverage cells verified |
@@ -53,7 +53,7 @@ CA-REL-0 to CA-REL-4 are **sequential**: each needs the previous release's gate.
 
 ### 2.2 What is not required for the minimum commercial release
 
-GCP, AI assistance, FinOps, security posture, multi-tenant SaaS, scheduled reports, branding, external delivery, integrations and remediation of any kind are **not** CA-REL-4 prerequisites. Each is an independently gated capability (CA-REL-5 onwards).
+GCP, AI assistance, FinOps, security posture, multi-tenant SaaS, automated billing-provider integration, scheduled reports, branding, external delivery, integrations and remediation of any kind are **not** CA-REL-4 prerequisites. Commercial metering **is** a prerequisite; invoicing is done manually or with an external accounting system from the meter records ([ENTERPRISE-ARCHITECTURE §8](ENTERPRISE-ARCHITECTURE.md)). Each is an independently gated capability (CA-REL-5 onwards).
 
 Security, legal and validation obligations are **not** relaxed: CA-REL-4 still requires the penetration test, the data handling and contract artifacts of the charter's commercial-readiness gate, a decided licence, and an independent (V5) evaluation of the shipped mechanism catalog. The last of these is currently blocked (§5).
 
@@ -102,11 +102,11 @@ If the owner approves the roadmap, the recommended order of the first GOs is:
 2. **CA-MS-01 Governance and authority closeout.** Unblocks everything else: named authorities, CA-PAD and CA-OD dispositions, the charter amendment and the licence decision. Without a named security reviewer, no security gate can pass.
 3. **CA-MS-03 Platform core foundation**, then **CA-MS-04 Security and supply-chain foundation**, which builds on its schema (its CI scanning and disclosure-policy parts can start alongside CA-MS-03). Both are internal and synthetic-only, and preserve every existing behaviour byte for byte.
 4. **CA-MS-05 Kubernetes adapter generalization.** The lowest-risk first adapter: it extends verified code and needs no cloud account.
-5. **CA-MS-06 AWS adapter**, only after a separate GO activates budget-capped AU4 Labs sandbox accounts ([CA-OD-006](OWNER-DECISIONS.md)).
+5. **CA-MS-06 AWS adapter**, only after a separate GO activates AU4 Labs sandbox accounts with practical spending controls: budgets and alerts, plus quotas, resource restrictions, automated cleanup and cost monitoring ([CA-OD-006](OWNER-DECISIONS.md)). Budgets and alerts alone cannot guarantee a hard spending limit.
 
-CA-MS-02 should be pursued in parallel as soon as CA-MS-01 names the independent roles, because it gates CA-MS-33 and therefore CA-REL-4.
+<a id="ca-ms-02-parallel"></a>**CA-MS-02 is a parallel, independent-evaluation track.** It does not sit on the sequence above and does not prevent internal engineering foundation work (CA-MS-03, CA-MS-04) or MVP development (CA-REL-1) while its prerequisites remain blocked. No milestone in CA-REL-0 to CA-REL-3 depends on it, and the CA-REL-0 gate requires only that it is progressed as far as its prerequisites allow, with blocked items reported, not waived ([VALIDATION-STRATEGY](VALIDATION-STRATEGY.md)). Its relationship to the commercial release is mandatory and unchanged: CA-MS-33 depends on CA-MS-02, and CA-REL-4 cannot pass until CA-MS-33 is complete. No evaluation or security gate is waived by running it in parallel. It should be pursued as soon as CA-MS-01 names the independent roles.
 
-## <a id="dependency-analysis"></a>5. Milestone dependencies and critical path
+## <a id="dependency-analysis"></a>5. Milestone dependencies and longest dependency chains
 
 Edges show direct dependencies after transitive reduction (an edge implied by a longer path is omitted). Blocked milestones are dashed. The graph is drawn in two parts so that each stays readable: the sequential path to CA-REL-4, and the capability tracks.
 
@@ -229,17 +229,19 @@ flowchart LR
   MS26 --> MS27
 ```
 
-### 5.1 Critical path to the minimum commercial release
+### 5.1 Unweighted longest dependency chains to the minimum commercial release
+
+This is an **unweighted** analysis: every milestone counts as one step. Milestone durations and resource constraints have not been estimated, so this is not a critical-path analysis and does not predict a schedule. A critical path will be computed once each milestone on these chains has been sized and resourced.
 
 The longest dependency chain to CA-REL-4, counted in milestones:
 
 CA-MS-00 → CA-MS-01 → CA-MS-03 → CA-MS-04 → CA-MS-05 → CA-MS-08 → CA-MS-09 → CA-MS-29 → CA-MS-10 → CA-MS-11 → CA-MS-12 → CA-MS-13 → CA-MS-30 → CA-MS-19
 
-It has 14 milestones. There are 4 equally long chains. Together they pass through CA-MS-00, CA-MS-01, CA-MS-03, CA-MS-04, CA-MS-05, CA-MS-06, CA-MS-07, CA-MS-08, CA-MS-28, CA-MS-09, CA-MS-29, CA-MS-10, CA-MS-11, CA-MS-12, CA-MS-13, CA-MS-30, CA-MS-19; every one of these is critical, so a delay in any of them delays CA-REL-4. Shortening the path needs parallel work off it, not removal of gates. These are the milestones to size first.
+It has 14 milestones. There are 4 equally long chains (14 milestones each). Together they pass through CA-MS-00, CA-MS-01, CA-MS-03, CA-MS-04, CA-MS-05, CA-MS-06, CA-MS-07, CA-MS-08, CA-MS-28, CA-MS-09, CA-MS-29, CA-MS-10, CA-MS-11, CA-MS-12, CA-MS-13, CA-MS-30, CA-MS-19. These are the milestones to size first: once durations are known, the critical path will be one of these chains or a chain made longer by its durations, such as the blocked chain through CA-MS-02 and CA-MS-33 (§5.2). Shortening any chain needs parallel work off it, not removal of gates.
 
 ### 5.2 Blocked dependencies
 
-Blocked milestones upstream of CA-REL-4: CA-MS-02, CA-MS-33. **CA-REL-4 cannot pass while the independent evaluation prerequisites remain unmet** (007c/D1 appointments, 007c/D9 trusted provisioning, S2 specialist acceptance, the D12 lock). This is the most important schedule risk in the roadmap ([CA-PRISK-021](RISK-REGISTER.md)). It is not removed by this roadmap; the owner may only change it by an explicit decision about CA-REL-4's validation requirement, which this package does not propose.
+Blocked milestones upstream of CA-REL-4: CA-MS-02, CA-MS-33. **CA-REL-4 cannot pass while the independent evaluation prerequisites remain unmet** (007c/D1 appointments, 007c/D9 trusted provisioning, S2 specialist acceptance, the D12 lock). This is the most important schedule risk in the roadmap ([CA-PRISK-021](RISK-REGISTER.md)). It is not removed by this roadmap; the owner may only change it by an explicit decision about CA-REL-4's validation requirement, which this package does not propose. The blockage does not stop CA-REL-0 to CA-REL-3 engineering work, because CA-MS-02 runs as a parallel track ([§4](#ca-ms-02-parallel)); it stops only CA-MS-33 and therefore CA-REL-4.
 
 CA-REL-2 has a recorded alternative: an explicit owner decision to proceed with design partners on development-set evidence and to say so to them ([VALIDATION-STRATEGY](VALIDATION-STRATEGY.md)).
 
@@ -267,6 +269,8 @@ Allowed, but they constrain scheduling between tracks:
 ## 6. Milestones
 
 Each milestone records eleven fields: objective, features, dependencies, prerequisites, architecture decisions, security implications, acceptance criteria, verification, current status, release target and outstanding risks. Validation layers V1 to V7 are defined in [VALIDATION-STRATEGY](VALIDATION-STRATEGY.md).
+
+**Completion rule for every milestone.** In addition to its own acceptance criteria, a milestone is complete only when this roadmap, [FEATURE-CATALOG](FEATURE-CATALOG.md), [CURRENT-STATE](CURRENT-STATE.md) and [TRACEABILITY](TRACEABILITY.md) are updated, and [PROVIDER-COVERAGE](PROVIDER-COVERAGE.md), [DECISION-REGISTER](DECISION-REGISTER.md) and [RISK-REGISTER](RISK-REGISTER.md) where applicable. Every implementation PR names its milestone, feature IDs, applicable requirements, verification evidence and remaining limitations ([README](README.md#documentation-lifecycle)).
 
 ### CA-REL-0 Engineering foundation
 
@@ -306,7 +310,7 @@ Each milestone records eleven fields: objective, features, dependencies, prerequ
 
 | Field | Content |
 |---|---|
-| Objective | Carry, unchanged, the existing CA-P2-007c obligations to an independent evaluation of the engine |
+| Objective | Carry, unchanged, the existing CA-P2-007c obligations to an independent evaluation of the engine. A parallel track: it does not block CA-MS-03, CA-MS-04 or CA-REL-1 to CA-REL-3 work, and it is mandatory for CA-MS-33 and CA-REL-4 ([§4](#ca-ms-02-parallel)) |
 | Features | CA-FEAT-EVL-001, CA-FEAT-EVL-002, CA-FEAT-EVL-003, CA-FEAT-EVL-004, CA-FEAT-EVL-005, CA-FEAT-EVL-006 |
 | Dependencies | CA-MS-01 |
 | Prerequisites | 007c/D1 appointments; 007c/D9 trusted PostgreSQL provisioning; S2 specialist acceptance; reviewed D12 unlock PR; real custody material (D10); offline image provisioning; author information package; workload-catalog variety for X1 and A1; F11 resolution; K1 to K4 for any R2 candidate; a separate GO |
@@ -382,7 +386,7 @@ Each milestone records eleven fields: objective, features, dependencies, prerequ
 | Verification | Recorded responses; sandbox tests; permission tests |
 | Current status | Proposed |
 | Release target | CA-REL-1 |
-| Outstanding risks | CA-PRISK-001, CA-PRISK-002, CA-PRISK-012 |
+| Outstanding risks | CA-PRISK-001, CA-PRISK-002, CA-PRISK-012, CA-PRISK-023 |
 
 #### <a id="ca-ms-07"></a>CA-MS-07 Azure adapter
 
@@ -398,7 +402,7 @@ Each milestone records eleven fields: objective, features, dependencies, prerequ
 | Verification | As CA-MS-06 |
 | Current status | Proposed |
 | Release target | CA-REL-1 |
-| Outstanding risks | CA-PRISK-001, CA-PRISK-002, CA-PRISK-012 |
+| Outstanding risks | CA-PRISK-001, CA-PRISK-002, CA-PRISK-012, CA-PRISK-023 |
 
 #### <a id="ca-ms-08"></a>CA-MS-08 Unified inventory, dependency graph and history
 
@@ -507,8 +511,8 @@ Each milestone records eleven fields: objective, features, dependencies, prerequ
 | Dependencies | CA-MS-05, CA-MS-06, CA-MS-07, CA-MS-08, CA-MS-09, CA-MS-10, CA-MS-11, CA-MS-28, CA-MS-29 |
 | Prerequisites | GO; CA-P2-001/D2 decided; data handling agreement; legal review; security reviewer |
 | Architecture decisions | CA-PAD-014 |
-| Security implications | First customer data: retention, revocation and deletion live; incident response runbook; disclosure policy published |
-| Acceptance criteria | Install, upgrade, backup and restore tested; external penetration test with no open Critical or High findings; partner agreements signed |
+| Security implications | First external access and first customer data: CA-PRQ-ENT-002 minimum access control (individual accounts, MFA for every interactive account, deny-by-default roles); retention, revocation and deletion live; incident response runbook; disclosure policy published |
+| Acceptance criteria | Install, upgrade, backup and restore tested; every CA-PRQ-ENT-002 minimum access control verified before any external user is given access; external penetration test, covering authentication and authorization, with no open Critical or High findings; partner agreements signed |
 | Verification | Runbook drills; penetration test report |
 | Current status | Proposed |
 | Release target | CA-REL-2 |
@@ -536,7 +540,7 @@ Each milestone records eleven fields: objective, features, dependencies, prerequ
 
 | Field | Content |
 |---|---|
-| Objective | OIDC SSO, built-in roles with scopes, and MFA for administrators, for single-tenant and dedicated deployments |
+| Objective | OIDC SSO, built-in roles with scopes, and MFA enforced by identity-provider policy or by the product (CA-PRQ-ENT-012), for single-tenant and dedicated deployments; local accounts reduced to break-glass |
 | Features | CA-FEAT-ENT-003, CA-FEAT-ENT-004 |
 | Dependencies | CA-MS-11 |
 | Prerequisites | GO |
@@ -614,7 +618,7 @@ Each milestone records eleven fields: objective, features, dependencies, prerequ
 | Verification | As CA-MS-06 |
 | Current status | Proposed |
 | Release target | CA-REL-5 |
-| Outstanding risks | CA-PRISK-012 |
+| Outstanding risks | CA-PRISK-012, CA-PRISK-023 |
 
 #### <a id="ca-ms-15"></a>CA-MS-15 Security posture
 
@@ -639,7 +643,7 @@ Each milestone records eleven fields: objective, features, dependencies, prerequ
 | Objective | Cost ingestion, attribution, waste detection, rightsizing, commitments, cost anomalies, change attribution, Kubernetes allocation, showback, chargeback and budgets |
 | Features | CA-FEAT-ING-014, CA-FEAT-RPT-008, CA-FEAT-FIN-001, CA-FEAT-FIN-002, CA-FEAT-FIN-003, CA-FEAT-FIN-004, CA-FEAT-FIN-005, CA-FEAT-FIN-006, CA-FEAT-FIN-007, CA-FEAT-FIN-008 |
 | Dependencies | CA-MS-08, CA-MS-10 |
-| Prerequisites | GO; access to sandbox billing exports |
+| Prerequisites | GO; access to sandbox billing exports; requirement gaps FIN-007 (allocation method and tolerance) and FIN-008 (budgets, budget alerts, chargeback) resolved by approved requirements ([TRACEABILITY §4](TRACEABILITY.md#requirement-gaps)) |
 | Architecture decisions | CA-PAD-005 |
 | Security implications | Financial data classification; RBAC for cost views |
 | Acceptance criteria | Normalized totals reconcile with provider exports within a stated tolerance; unallocated cost shown with reasons; estimates labelled |
@@ -671,7 +675,7 @@ Each milestone records eleven fields: objective, features, dependencies, prerequ
 | Objective | Pooled multi-tenancy with isolation across every layer, organization administration, edge collector, billing integration |
 | Features | CA-FEAT-ING-015, CA-FEAT-ENT-005, CA-FEAT-ENT-006, CA-FEAT-COM-003, CA-FEAT-PSEC-003 |
 | Dependencies | CA-MS-03, CA-MS-32, CA-MS-19 |
-| Prerequisites | GO; hosting decision (CA-PAD-020); residency regions (CA-OQ-004) |
+| Prerequisites | GO; hosting decision (CA-PAD-020); residency regions (CA-OQ-004); requirement gap COM-003 resolved by approved billing-provider and invoicing requirements after CA-OQ-003 is answered ([TRACEABILITY §4](TRACEABILITY.md#requirement-gaps)) |
 | Architecture decisions | CA-PAD-013, 014, 020 |
 | Security implications | Cross-tenant leakage is critical; isolation must cover database, queues, caches, object storage, reports, logs and integrations |
 | Acceptance criteria | Isolation test suite covering every layer in CI; external multi-tenant penetration test with no open Critical or High findings |

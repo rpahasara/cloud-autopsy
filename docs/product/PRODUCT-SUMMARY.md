@@ -37,9 +37,10 @@ A deterministic, evidence-first incident investigation engine for **one Kubernet
 ## What blocks progress
 
 1. **Authorities.** CA-DEC-008 roles are not named, so no requirement, security or risk decision can be approved (CA-MS-01).
-2. **Independent evaluation.** 007c/D1, 007c/D9 and S2 are unmet and D12 is locked. This blocks CA-MS-02 and CA-MS-33, and therefore the minimum commercial release ([CA-PRISK-021](RISK-REGISTER.md)).
+2. **Independent evaluation.** 007c/D1, 007c/D9 and S2 are unmet and D12 is locked. This blocks CA-MS-02 and CA-MS-33, and therefore the minimum commercial release ([CA-PRISK-021](RISK-REGISTER.md)). CA-MS-02 is a parallel track: it does not stop foundation or MVP work ([MASTER-ROADMAP §4](MASTER-ROADMAP.md#ca-ms-02-parallel)), and no gate is waived.
 3. **Licence.** CA-P2-001/D2 is undecided; needed before any external user.
-4. **Sandbox accounts.** No cloud account exists; each needs its own GO ([CA-OD-006](OWNER-DECISIONS.md)).
+4. **Sandbox accounts.** No cloud account exists; each needs its own GO ([CA-OD-006](OWNER-DECISIONS.md)). Budgets and alerts alone cannot cap spending, so each activation also needs quotas, resource restrictions, cleanup and cost monitoring.
+5. **Requirement gaps.** FIN-007, FIN-008 and COM-003 have no complete requirement yet. Each must be resolved before its implementing milestone (CA-MS-16, CA-MS-18) receives a GO ([TRACEABILITY §4](TRACEABILITY.md#requirement-gaps)).
 
 ## What the owner is asked to decide
 

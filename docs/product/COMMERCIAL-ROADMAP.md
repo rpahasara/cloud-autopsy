@@ -59,7 +59,7 @@ Nothing on this list is relaxed by making GCP, AI, FinOps or SaaS optional:
 - Product licence decided (CA-P2-001/D2), terms of service, DPA, sub-processor list, privacy notice.
 - Security overview, vulnerability disclosure policy, penetration test summary, SOC 2 Type I readiness. A report is claimed only once issued.
 - Support model: severity definitions, response targets, escalation, status page for dedicated deployments.
-- Licence enforcement and metering verified against meter records.
+- Licence enforcement and commercial metering verified against meter records. Invoices are issued manually or with an external accounting system and are reproducible from meter records; automated billing-provider integration is not required ([ENTERPRISE-ARCHITECTURE §8](ENTERPRISE-ARCHITECTURE.md)).
 - Report retention, revocation and deletion working; tenant deletion with a signed record.
 - Published evaluation summary with denominators and failure cases (V5, CA-MS-33), and a coverage matrix stating levels, statuses and version conditions.
 - Claim-policy review of the website, documentation and sales material ([VALIDATION-STRATEGY](VALIDATION-STRATEGY.md)).

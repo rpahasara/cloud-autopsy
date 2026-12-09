@@ -26,6 +26,7 @@ This page is the single starting point for the product documentation.
 3. Read [PLATFORM-ARCHITECTURE §2.1](PLATFORM-ARCHITECTURE.md) for how existing modules map to platform modules.
 4. Do not start implementation without a GO for a specific milestone. Every milestone needs one, and this package authorizes none.
 5. Keep the invariants: existing contract profiles 1 to 5, rule profiles 1 to 4 and migrations 0001 to 0010 stay byte-identical; D12 stays locked; synthetic data only until a GO says otherwise.
+6. Keep this package current: a milestone is complete only when its documents are updated, and every implementation PR names its milestone, features, requirements, evidence and limitations ([Keeping this package current](#documentation-lifecycle)).
 
 ## What this package is
 
@@ -130,9 +131,34 @@ Every capability in this package carries exactly one of these statuses, assigned
 
 The stale records found during the review (status headers, missing integration records, stale open issues) are listed in [CURRENT-STATE](CURRENT-STATE.md) and are **not** corrected in this package. Correcting them is milestone CA-MS-00, kept as a separate tracked milestone, so that this documentation-only change does not rewrite historical records. Retrospective integration PRs are not created without the owner's authorization.
 
+## <a id="documentation-lifecycle"></a>Keeping this package current
+
+This package is a living source of truth, not a one-time plan. Once integrated, it is kept current by every milestone and every implementation PR.
+
+**A milestone is not complete until the same change, or a documentation PR merged with it, updates:**
+
+| Document | Required update |
+|---|---|
+| [MASTER-ROADMAP](MASTER-ROADMAP.md) | The milestone's current status, any change to its scope, dependencies or acceptance criteria, and the dependency analysis if the graph changed |
+| [FEATURE-CATALOG](FEATURE-CATALOG.md) | The status of each feature the milestone delivers, citing the commit or record that justifies it |
+| [CURRENT-STATE](CURRENT-STATE.md) | What now exists, at which verification level, and what does not |
+| [TRACEABILITY](TRACEABILITY.md) | Forward and reverse traces for any requirement, feature or acceptance criterion added or changed; requirement gaps resolved or added |
+| [PROVIDER-COVERAGE](PROVIDER-COVERAGE.md) | When applicable: every coverage cell whose level, status or version condition changed |
+| [DECISION-REGISTER](DECISION-REGISTER.md) and [RISK-REGISTER](RISK-REGISTER.md) | When applicable: decisions taken or amended, risks raised, re-rated or closed, open questions answered |
+
+**Every implementation PR identifies, in its description:**
+
+1. the milestone it belongs to (`CA-MS-NN`);
+2. the feature IDs it implements or changes (`CA-FEAT-…`);
+3. the applicable requirements and obligations (`CA-PRQ-…`, `CA-OBL-…`, engine `CA-FR`, `CA-NFR`, `CA-SEC`);
+4. the verification evidence: tests, CI jobs, validation layers V1 to V7 reached, and links to records;
+5. the remaining limitations: what is not verified, not covered, or deferred, and which requirement gaps remain.
+
+A PR that cannot name these is either documentation-only, or not yet ready for review. These rules apply from the first implementation milestone after this package is integrated; they do not change any existing record (CA-PAD-021).
+
 ## <a id="traceability-results"></a>Consistency and traceability results
 
-These checks were run on revision 2 of the package, against the baseline `72dac11`. They are read-only checks of documents; only the first is part of CI.
+These checks were run on revision 2 of the package, and re-run after the closeout corrections, against the baseline `72dac11`. They are read-only checks of documents; only the first is part of CI.
 
 | Check | Result |
 |---|---|
@@ -141,10 +167,11 @@ These checks were run on revision 2 of the package, against the baseline `72dac1
 | 160 features: each defined once; each assigned to at least one milestone; the milestone-to-feature assignment the same in the roadmap and the catalog in both directions; release in the catalog equal to the release of the feature's first milestone | Pass |
 | 34 milestones: each records all 11 required fields | Pass |
 | Milestone dependency graph: no cycles; no milestone in CA-REL-0 to 4 depends on a later release or a capability track | Pass |
+| Unweighted longest dependency chains to CA-REL-4 ([MASTER-ROADMAP §5.1](MASTER-ROADMAP.md#dependency-analysis)) | 14 milestones; 4 equal-length chains, unchanged by the closeout. No milestone in CA-REL-0 to 3 depends on CA-MS-02; CA-MS-33 and CA-MS-19 (CA-REL-4) do |
 | Feature dependencies: every dependency is delivered in the feature's milestone or in an upstream milestone | Pass (23 missing milestone dependencies were found during revision and fixed) |
 | Forward traceability: every feature has at least one applicable requirement or obligation, or an explicit gap; every feature has an acceptance criterion and a verification method | Pass: 159 of 160 trace to an applicable requirement; 3 carry explicit gaps ([TRACEABILITY §4](TRACEABILITY.md#requirement-gaps)) |
 | Reverse traceability: every product requirement, enabler requirement and governance obligation has an implementing feature, and the reverse table matches the forward traces | Pass |
-| Every referenced `CA-PAD` (21), `CA-OD` (7), `CA-PRISK` (22), `CA-OQ` (13), `CA-MS` (34), `CA-REL` (9), `CA-FEAT` (160), `CA-PRQ` (109) and `CA-OBL` (14) ID is defined | Pass |
+| Every referenced `CA-PAD` (21), `CA-OD` (7), `CA-PRISK` (23), `CA-OQ` (13), `CA-MS` (34), `CA-REL` (9), `CA-FEAT` (160), `CA-PRQ` (111) and `CA-OBL` (14) ID is defined | Pass |
 | Every referenced engine requirement exists in the SRS; every `CA-DEC` and `CA-RISK` reference is within the existing ranges; all 36 SRS requirements are referenced | Pass |
 | No ambiguous revision-1 level labels remain; they are retired (coverage levels are now C1 to C7, validation layers V1 to V7) | Pass |
 | 17 Mermaid diagrams rendered with Mermaid 11 in a browser and inspected | All parse and render. Seven unreadable or overly wide layouts were redrawn top-down or split, and the trust-boundary diagram was redrawn to show every permitted crossing |
@@ -161,7 +188,8 @@ These checks were run on revision 2 of the package, against the baseline `72dac1
 | Revision | PR head | Change |
 |---|---|---|
 | 1 | `1dcaa93` | Initial package (20 documents) |
-| 2 | This commit | Refinement GO: full vision preserved; release scopes reconciled (CA-REL-0 to 8); monitoring, incidents and deterministic recommendations brought into the MVP; complete traceability; reporting integrity and retention; layered tenant isolation; owner-decision checklist; coverage and validation levels separated; Kubernetes coverage by version; diagrams rendered and fixed; summary and start page |
+| 2 | `b2766a1` | Refinement GO: full vision preserved; release scopes reconciled (CA-REL-0 to 8); monitoring, incidents and deterministic recommendations brought into the MVP; complete traceability; reporting integrity and retention; layered tenant isolation; owner-decision checklist; coverage and validation levels separated; Kubernetes coverage by version; diagrams rendered and fixed; summary and start page |
+| 2 (closeout) | This commit | Closeout GO, consistency corrections only: CA-MS-02 stated as a parallel track that blocks CA-MS-33 and CA-REL-4 but not foundation or MVP work; critical-path wording replaced by an unweighted longest-dependency-chain analysis; CA-PRQ-ENT-002 rewritten as the minimum access control before first external access, with OIDC (CA-PRQ-ENT-012) and SAML/SCIM (CA-PRQ-ENT-013) split out; metering, invoicing and billing-provider integration separated; FIN-007, FIN-008 and COM-003 kept as gaps that block their milestones' GOs; sandbox spending controls beyond budgets (CA-PRISK-023); owner-decision recommendations CA-OD-001 to 007 prepared for explicit acceptance; documentation lifecycle rules |
 
 ## Review and approval
 

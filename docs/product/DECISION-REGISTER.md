@@ -313,7 +313,7 @@ SEC-002 forbids exposing tools to model output. The vision requires advanced AI-
 - Authorization is role-based with resource scopes (organization, tenant, environment, provider account, report, investigation).
 - Today's per-run explicit grants are extended as the most specific scope.
 - Approvals for remediation are a separate permission that cannot be granted by a role that can author the plan being approved (separation of duties).
-- Local password authentication only for self-hosted bootstrap, with MFA required.
+- Local accounts: for bootstrap; for interactive users in the private alpha (CA-REL-2), before OIDC exists, as individual named accounts with mandatory MFA ([CA-PRQ-ENT-002](PRODUCT-REQUIREMENTS.md)); from CA-REL-3, break-glass administration only, with MFA.
 
 **Alternatives.** An external authorization service (for example an OpenFGA or Cedar-based service) is deferred to the CA-PAD-016 trigger.
 
@@ -378,3 +378,4 @@ SEC-002 forbids exposing tools to model output. The vision requires advanced AI-
 - New identifiers use the prefixes in the [README](README.md).
 - Each milestone's records live under a new `docs/platform/<milestone>/` directory when that milestone is authorized.
 - Every status change in [FEATURE-CATALOG](FEATURE-CATALOG.md) and [CURRENT-STATE](CURRENT-STATE.md) cites the commit or record that justifies it.
+- `docs/product` stays a living source of truth: no milestone is complete until MASTER-ROADMAP, FEATURE-CATALOG, CURRENT-STATE and TRACEABILITY are updated, and PROVIDER-COVERAGE, DECISION-REGISTER and RISK-REGISTER where applicable; every implementation PR names its milestone, feature IDs, applicable requirements, verification evidence and remaining limitations ([README](README.md#documentation-lifecycle)).

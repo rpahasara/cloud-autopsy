@@ -15,7 +15,7 @@ Feature IDs omit the `CA-FEAT-` prefix in the tables.
 | … to a governance obligation (`CA-OBL`) | 18 |
 | … directly to an SRS requirement | 21 |
 | Features with an explicit unresolved gap | 3 (1 with no applicable requirement, 2 partly covered) |
-| Product requirements | 97 |
+| Product requirements | 99 |
 | Engineering-enabler requirements | 12 |
 | Governance obligations | 14 |
 | Requirements and obligations with no implementing feature | 0 |
@@ -56,7 +56,7 @@ Verification layers V1 to V7 are defined in [VALIDATION-STRATEGY](VALIDATION-STR
 | EVL-005 | CA-OBL-005 | As defined by the R2 implementation plan, unchanged | As defined by the plan | EVL-003 | CA-REL-0 |
 | EVL-006 | CA-OBL-006, CA-FR-011 | T1 to T7 and S1 to S2 as defined, unchanged | V5 | EVL-004, EVL-005 | CA-REL-0 |
 | EVL-007 | CA-FR-011, CA-PRQ-INV-001 | Four families per mechanism; zero false causes on the development set | V4 | INV-001 | CA-REL-1 |
-| EVL-008 | CA-PRQ-ENB-007 | Scripted synthetic workloads and failure injection run in budget-capped AU4 Labs accounts, activated under a separate GO | Demonstration; inspection of budgets | FND-002 | CA-REL-1 |
+| EVL-008 | CA-PRQ-ENB-007 | Scripted synthetic workloads and failure injection run in AU4 Labs accounts activated under a separate GO; budgets, alerts, quotas, region, service and size restrictions, tagging, automated cleanup and daily cost monitoring are in place and tested before the first workload | Demonstration; inspection of spending controls; cleanup test | FND-002 | CA-REL-1 |
 | EVL-009 | CA-FR-011, CA-PRQ-PRN-006 | Shadow results recorded with denominators; wrong conclusions tracked as defects | V6 | ENT-011 | CA-REL-2 |
 | EVL-010 | CA-PRQ-INV-005, CA-FR-011 | Abstention rate, user-reported wrong conclusions and calibration tracked per release | V7; analysis | EVL-009 | CA-REL-4 |
 | EVL-011 | CA-OBL-006, CA-FR-011 | Approved protocol met; published summary with denominators and failure cases | V5 | EVL-006, EVL-007 | CA-REL-4 |
@@ -228,13 +228,13 @@ Verification layers V1 to V7 are defined in [VALIDATION-STRATEGY](VALIDATION-STR
 
 | Feature | Requirements and obligations | Acceptance criterion | Verification | Depends on | Release |
 |---|---|---|---|---|---|
-| ENT-001 | CA-PRQ-ENT-009, CA-SEC-002 | Existing routes preserved; TLS, token scopes and rate limits; no write operations | API tests | FND-007 | CA-REL-1 |
+| ENT-001 | CA-PRQ-ENT-009, CA-PRQ-ENT-002, CA-SEC-002 | Existing routes preserved; no route serves data without authentication; TLS, individually issued, scoped, expiring, revocable and hashed tokens, and rate limits; deny-by-default authorization; no write operations | API tests | FND-007 | CA-REL-1 |
 | ENT-002 | CA-PRQ-URM-007, CA-PRQ-MON-004 | CSP and Trusted Types kept; accessibility checks | Browser tests | ENT-001 | CA-REL-1 |
-| ENT-003 | CA-PRQ-ENT-002 | Works with at least two identity providers | Test | ENT-001 | CA-REL-3 |
-| ENT-004 | CA-PRQ-ENT-009 | Authorization matrix passes on every route | Test | ENT-003 | CA-REL-3 |
+| ENT-003 | CA-PRQ-ENT-012 | Works with at least two identity providers; MFA enforced by identity-provider policy or by the product; local accounts limited to break-glass | Test | ENT-001 | CA-REL-3 |
+| ENT-004 | CA-PRQ-ENT-009, CA-PRQ-ENT-012 | Authorization matrix passes on every route | Test | ENT-003 | CA-REL-3 |
 | ENT-005 | CA-PRQ-ENT-001 | Isolation suite covers database, queues, caches, object storage, reports, logs and integrations | Test; penetration test | FND-009, ENT-004 | CA-REL-5 |
 | ENT-006 | CA-PRQ-ENT-009, CA-PRQ-ENT-003 | Administrative actions audited and scoped | Test | ENT-005 | CA-REL-5 |
-| ENT-007 | CA-PRQ-ENT-002 | Provisioning and deprovisioning tested | Test | ENT-003 | CA-REL-6 |
+| ENT-007 | CA-PRQ-ENT-013 | Provisioning and deprovisioning tested | Test | ENT-003 | CA-REL-6 |
 | ENT-008 | CA-PRQ-ENT-009 | No privilege escalation in negative tests | Test | ENT-004 | CA-REL-6 |
 | ENT-009 | CA-PRQ-ENT-004 | No cross-region processing without opt-in | Test | ENT-005 | CA-REL-6 |
 | ENT-010 | CA-PRQ-ENT-011 | Revoking the key makes tenant data unreadable | Test | PSEC-007 | CA-REL-6 |
@@ -246,7 +246,7 @@ Verification layers V1 to V7 are defined in [VALIDATION-STRATEGY](VALIDATION-STR
 | ENT-016 | CA-PRQ-ENB-009 | Public API only | Test | ENT-001 | CA-REL-6 |
 | ENT-017 | CA-PRQ-ENT-011, CA-PRQ-ENT-006 | Same artifacts as pooled; isolation suite passes | Test | ENT-005 | CA-REL-6 |
 | ENT-018 | CA-PRQ-ENT-006, CA-PRQ-ENT-001 | One customer per deployment and account; operator access audited | Test; drills | ENT-011, ENT-015 | CA-REL-2 |
-| ENT-019 | CA-PRQ-ENT-002 | MFA mandatory for administrators; bootstrap credential single-use | Test | ENT-011 | CA-REL-2 |
+| ENT-019 | CA-PRQ-ENT-002 | Every CA-PRQ-ENT-002 control (a) to (j) verified before first external access: individual named accounts; MFA mandatory for every interactive local account; bootstrap credential single-use and expiring; read-only and administrator roles deny-by-default on every route; session timeouts; sign-in and authorization failures audited | Test; penetration test | ENT-011, ENT-001, FND-013 | CA-REL-2 |
 
 ### COM: commercial
 
@@ -353,7 +353,7 @@ Verification layers V1 to V7 are defined in [VALIDATION-STRATEGY](VALIDATION-STR
 | CA-PRQ-REM-007 | REM-008 | CA-REL-8 |
 | CA-PRQ-REM-008 | REM-006 | CA-REL-8 |
 | CA-PRQ-ENT-001 | FND-009, ENT-005, ENT-018, PSEC-003 | CA-REL-0 |
-| CA-PRQ-ENT-002 | ENT-003, ENT-007, ENT-019 | CA-REL-2 |
+| CA-PRQ-ENT-002 | ENT-001, ENT-019 | CA-REL-2 |
 | CA-PRQ-ENT-003 | FND-013, INV-010, ENT-006 | CA-REL-0 |
 | CA-PRQ-ENT-004 | ENT-009 | CA-REL-6 |
 | CA-PRQ-ENT-005 | FND-012 | CA-REL-0 |
@@ -363,6 +363,8 @@ Verification layers V1 to V7 are defined in [VALIDATION-STRATEGY](VALIDATION-STR
 | CA-PRQ-ENT-009 | ENT-001, ENT-004, ENT-006, ENT-008 | CA-REL-1 |
 | CA-PRQ-ENT-010 | MON-004, ENT-013, ENT-014 | CA-REL-1 |
 | CA-PRQ-ENT-011 | ENT-010, ENT-017 | CA-REL-6 |
+| CA-PRQ-ENT-012 | ENT-003, ENT-004 | CA-REL-3 |
+| CA-PRQ-ENT-013 | ENT-007 | CA-REL-6 |
 | CA-PRQ-COM-001 | COM-001 | CA-REL-4 |
 | CA-PRQ-COM-002 | COM-002, COM-003 | CA-REL-4 |
 | CA-PRQ-COM-003 | COM-006, COM-007 | CA-REL-2 |
@@ -410,9 +412,11 @@ Every one of the 36 SRS requirements is referenced by at least one product requi
 
 | Feature | Gap | Resolve in |
 |---|---|---|
-| FIN-007 | no requirement yet defines the allocation method or its accuracy tolerance | CA-MS-16 GO |
-| FIN-008 | no requirement yet covers budgets, budget alerts or chargeback rules | CA-MS-16 GO |
-| COM-003 | billing provider and invoicing requirements await CA-OQ-003 | CA-MS-18 GO |
+| FIN-007 | no requirement yet defines the allocation method or its accuracy tolerance | Before the CA-MS-16 GO |
+| FIN-008 | no requirement yet covers budgets, budget alerts or chargeback rules | Before the CA-MS-16 GO |
+| COM-003 | billing provider and invoicing requirements await CA-OQ-003 | Before the CA-MS-18 GO |
+
+These three gaps are deliberate and tracked. They are **not** filled now, because their content depends on decisions not yet made, and inventing requirements would only have to be undone. Each must be resolved by a requirement recorded in [PRODUCT-REQUIREMENTS](PRODUCT-REQUIREMENTS.md), with its forward and reverse traces, **before** its implementing milestone receives a GO; the prerequisites of CA-MS-16 and CA-MS-18 say so. None of the three is in CA-REL-0 to CA-REL-4, so none blocks the minimum commercial release. Commercial metering (COM-002), which CA-REL-4 does need, has a complete requirement (CA-PRQ-COM-002).
 
 ### 4.2 Requirements and obligations without an implementing feature
 

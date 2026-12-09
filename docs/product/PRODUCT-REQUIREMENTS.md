@@ -159,7 +159,7 @@ Each requirement "shall" hold; the word is omitted from the tables for brevity.
 | ID | Requirement | Priority | Release | Trace | Verification |
 |---|---|---|---|---|---|
 | CA-PRQ-ENT-001 | Tenant isolation is enforced in layers: session-bound tenant, API authorization, database row-level security, per-tenant keys, and tenant scoping of queues, caches, object storage, reports, logs and integrations | Must | CA-REL-0 | CA-SEC-007 | Test |
-| CA-PRQ-ENT-002 | Users authenticate through OIDC, and SAML for enterprise; administrators and approvers use MFA | Must | CA-REL-2 | CA-SEC-008 | Test |
+| CA-PRQ-ENT-002 | Minimum access control before first external access (any user outside AU4 Labs engineering, from CA-MS-12): (a) no route serves data without authentication; (b) every person has an individual named account, with no shared accounts; (c) MFA is mandatory for every interactive local account; (d) the bootstrap credential is single-use and expires; (e) API tokens are individually issued, scoped, expiring, revocable and stored hashed; (f) authorization is deny-by-default, with at least separate read-only and administrator roles enforced on every route (CA-PRQ-ENT-009); (g) sessions have idle and absolute timeouts and end when an account is disabled; (h) external access uses TLS only; (i) sign-in, authorization failures and administrative actions are recorded in the audit log (CA-PRQ-ENT-003); (j) the CA-PRQ-PSEC-002 penetration test covers authentication and authorization | Must | CA-REL-2 | CA-SEC-008 | Test |
 | CA-PRQ-ENT-003 | Security-relevant actions are recorded in an append-only, tenant-scoped, hash-chained audit log | Must | CA-REL-0 | CA-SEC-008 | Test |
 | CA-PRQ-ENT-004 | Tenant data is pinned to its region, including AI routes, unless the tenant opts in otherwise | Must | CA-REL-6 | CA-SEC-006 | Test |
 | CA-PRQ-ENT-005 | Tenant deletion removes all tenant data within a stated deadline and produces a signed deletion record | Must | CA-REL-0 | CA-SEC-007, CA-DEC-005 | Test |
@@ -169,6 +169,8 @@ Each requirement "shall" hold; the word is omitted from the tables for brevity.
 | CA-PRQ-ENT-009 | Authorization uses roles with resource scopes and separation of duties, enforced on every API route | Must | CA-REL-1 | CA-SEC-008, CA-SEC-012 | Test |
 | CA-PRQ-ENT-010 | Outbound integrations and webhooks are signed, retried with backoff, and configured only by tenant administrators | Should | CA-REL-1 | CA-SEC-005 | Test |
 | CA-PRQ-ENT-011 | Enterprise tenants can use customer-managed keys and dedicated (silo) deployments | Should | CA-REL-6 | CA-SEC-007 | Test |
+| CA-PRQ-ENT-012 | From the paid pilot, interactive users authenticate through OIDC SSO with the customer's identity provider; MFA is enforced by the identity provider's policy or by the product; built-in roles with resource scopes apply; local accounts are limited to break-glass administration with MFA; approvers (CA-REL-8) always use MFA | Must | CA-REL-3 | CA-SEC-008 | Test |
+| CA-PRQ-ENT-013 | Enterprise users can authenticate through SAML 2.0, with SCIM 2.0 provisioning and deprovisioning and group-to-role mapping | Must | CA-REL-6 | CA-SEC-008 | Test |
 
 ## Commercial (COM)
 
@@ -200,7 +202,7 @@ Each requirement "shall" hold; the word is omitted from the tables for brevity.
 | CA-PRQ-ENB-004 | The adapter protocol and manifest are versioned with exact-match compatibility | Must | CA-REL-0 | CA-NFR-010 | Test |
 | CA-PRQ-ENB-005 | Each adapter runs in a sandbox with its own OS identity, no inbound network and an outbound allowlist to its provider endpoints | Must | CA-REL-0 | CA-SEC-001, CA-SEC-009 | Test |
 | CA-PRQ-ENB-006 | Every data-plane table carries a tenant key from the first platform migration | Must | CA-REL-0 | CA-SEC-007 | Inspection, Test |
-| CA-PRQ-ENB-007 | Provider sandbox accounts used for verification are AU4 Labs-controlled, budget-capped, contain only synthetic workloads, and are activated only under a separate GO | Must | CA-REL-1 | CA-DEC-001 | Inspection |
+| CA-PRQ-ENB-007 | Provider sandbox accounts used for verification are AU4 Labs-controlled, contain only synthetic workloads, and are activated only under a separate GO. Because provider budgets and alerts notify rather than stop spending, each account has layered spending controls: budgets and alerts; the provider quotas it supports, set low; organization or account policies restricting regions, services and resource sizes; least-privilege identities; mandatory tagging with scheduled automated cleanup of expired or untagged resources; daily cost monitoring with a named owner; and a documented manual shutdown procedure | Must | CA-REL-1 | CA-DEC-001 | Inspection |
 | CA-PRQ-ENB-008 | A single-node installer and upgrade path install a verified release on a clean host, with backup and restore | Must | CA-REL-1 | CA-NFR-005 | Test |
 | CA-PRQ-ENB-009 | Configuration as code (Terraform provider and CLI) uses only the public API | Should | CA-REL-6 | CA-NFR-005 | Test |
 | CA-PRQ-ENB-010 | Third-party adapters use the same manifest, sandbox and review rules as first-party adapters and are labelled with their publisher | Should | CA-REL-6 | CA-SEC-011 | Inspection, Test |

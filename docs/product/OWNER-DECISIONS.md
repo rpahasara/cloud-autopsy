@@ -1,18 +1,27 @@
 # Owner-decision checklist
 
-**Status: PROPOSED. No decision on this page has been taken.** Each item is a recommendation recorded for the product owner's explicit review, as requested in the PR #54 refinement GO. An item becomes a decision only when the product owner records it by ID (approved, amended or rejected), with the date. Recording a decision here does not by itself authorize implementation, activate any account, or change any repository setting or file outside `docs/product`.
+**Status: PROPOSED. No decision on this page has been taken.** Each item is a recommendation prepared for the product owner's explicit acceptance, as requested in the PR #54 refinement and closeout GOs. The recommendation column states what AU4 Labs engineering recommends; it is **not** a record of approval. An item becomes a decision only when the product owner records it by ID (approved, amended or rejected), with the date, as in §1.1. Recording a decision here does not by itself authorize implementation, activate any account or AI provider, or change any repository setting, licence file or file outside `docs/product`.
 
-## 1. Proposed owner decisions
+Nothing in this package automatically accepts any of the 21 CA-PAD decisions or any existing CA-DEC decision. Each stays Proposed (or at its current recorded status) until the owner, and where required the authority named under CA-DEC-008, records a decision on it by ID.
 
-| ID | Proposed decision | Owner response |
-|---|---|---|
-| [CA-OD-001](#ca-od-001) | AWS first, Azure second, GCP third | ☐ Approve ☐ Amend ☐ Reject |
-| [CA-OD-002](#ca-od-002) | Proprietary commercial core as the preferred licensing direction, subject to licence and legal review | ☐ Approve ☐ Amend ☐ Reject |
-| [CA-OD-003](#ca-od-003) | No customer data used for model training by default | ☐ Approve ☐ Amend ☐ Reject |
-| [CA-OD-004](#ca-od-004) | Tenant-specific explicit approval for external AI routes | ☐ Approve ☐ Amend ☐ Reject |
-| [CA-OD-005](#ca-od-005) | Self-hosted or dedicated single-tenant initial deployments | ☐ Approve ☐ Amend ☐ Reject |
-| [CA-OD-006](#ca-od-006) | Provider sandbox accounts controlled by AU4 Labs with strict budgets, separately authorized | ☐ Approve ☐ Amend ☐ Reject |
-| [CA-OD-007](#ca-od-007) | PR #14 remains preserved and unchanged | ☐ Approve ☐ Amend ☐ Reject |
+## 1. Owner decisions recommended for acceptance
+
+| ID | Decision recommended for explicit owner acceptance | Recommendation | Owner response |
+|---|---|---|---|
+| [CA-OD-001](#ca-od-001) | Approve AWS first, Azure second, GCP third | Approve | ☐ Approve ☐ Amend ☐ Reject |
+| [CA-OD-002](#ca-od-002) | Approve a proprietary commercial core as the preferred direction, subject to licensing and legal review | Approve, conditionally | ☐ Approve ☐ Amend ☐ Reject |
+| [CA-OD-003](#ca-od-003) | Approve that no customer data is used for model training by default | Approve | ☐ Approve ☐ Amend ☐ Reject |
+| [CA-OD-004](#ca-od-004) | Approve tenant-specific authorization of each external AI route, in addition to platform security approval | Approve | ☐ Approve ☐ Amend ☐ Reject |
+| [CA-OD-005](#ca-od-005) | Approve self-hosted or dedicated single-tenant initial deployments | Approve | ☐ Approve ☐ Amend ☐ Reject |
+| [CA-OD-006](#ca-od-006) | Approve AU4 Labs-controlled sandbox accounts as the architectural direction, with separately authorized activation and practical spending controls | Approve | ☐ Approve ☐ Amend ☐ Reject |
+| [CA-OD-007](#ca-od-007) | Approve preservation of PR #14 unchanged | Approve | ☐ Approve ☐ Amend ☐ Reject |
+
+### 1.1 How a decision is recorded
+
+1. The product owner states the decision explicitly, by ID, in writing (for example a PR comment or a GO), as approved, amended (with the amended text) or rejected.
+2. A documentation change then records it here: the response box, the date, the owner's words or a link to them, and any amendment. Until then the box stays empty.
+3. Documents that cite the decision ([DECISION-REGISTER](DECISION-REGISTER.md), [MASTER-ROADMAP](MASTER-ROADMAP.md), [RISK-REGISTER](RISK-REGISTER.md) open questions) are updated in the same change.
+4. An approved decision does not start any milestone. Each milestone and each account or provider activation still needs its own GO.
 
 ### <a id="ca-od-001"></a>CA-OD-001 Provider order: AWS first, Azure second, GCP third
 
@@ -34,9 +43,9 @@
 - **Affects.** CA-PRQ-AI-006, CA-FEAT-PRD-004, [CA-OQ-006](RISK-REGISTER.md), model-provider contract terms under CA-DEC-004.
 - **Does not authorize.** Any model, route or provider.
 
-### <a id="ca-od-004"></a>CA-OD-004 Tenant-specific explicit approval for external AI routes
+### <a id="ca-od-004"></a>CA-OD-004 Tenant-specific authorization of external AI routes, in addition to platform security approval
 
-- **Proposal.** No external model route is active for a tenant unless both hold: (1) a CA-DEC-004 data-egress and security approval for that route exists, and (2) that tenant's administrator has explicitly enabled it. Default for every tenant is local models only, or no AI. Approvals are per route and per tenant, recorded and audited, and respect residency.
+- **Proposal.** No external model route is active for a tenant unless both hold: (1) a platform-level CA-DEC-004 data-egress and security approval for that route exists, and (2) that tenant's administrator has explicitly authorized it for that tenant. Neither approval substitutes for the other. Default for every tenant is local models only, or no AI. Approvals are per route and per tenant, recorded and audited, and respect residency.
 - **Affects.** CA-PRQ-AI-004, CA-FEAT-AI-007, CA-OBL-014, gateway design ([INTELLIGENCE-ARCHITECTURE](INTELLIGENCE-ARCHITECTURE.md)).
 - **Does not authorize.** Any AI provider or route. CA-DEC-004 remains Proposed.
 
@@ -48,9 +57,10 @@
 
 ### <a id="ca-od-006"></a>CA-OD-006 AU4 Labs-controlled provider sandbox accounts
 
-- **Proposal.** Validation layer V3 for each cloud adapter uses provider sandbox accounts owned and controlled by AU4 Labs, with: hard budget limits and alerts; synthetic workloads only; no customer data; no production credentials; least-privilege identities for the adapter under test; teardown after each test run where practical. Each account is created and activated only under its own separate GO.
-- **Affects.** CA-PRQ-ENB-007, CA-FEAT-EVL-008, [CA-OQ-009](RISK-REGISTER.md), CA-MS-06, CA-MS-07, CA-MS-14.
-- **Does not authorize.** Creating, funding or activating any cloud account. Today none exists.
+- **Proposal.** As the architectural direction, validation layer V3 for each cloud adapter uses provider sandbox accounts owned and controlled by AU4 Labs, with synthetic workloads only, no customer data, no production credentials, and least-privilege identities for the adapter under test. Each account is created and activated only under its own separate GO, which names the account, its owner, its spending ceiling and its controls.
+- **Spending controls.** Cloud budgets and budget alerts are notifications based on billing data that can lag; on their own they cannot guarantee a hard spending limit. Each account therefore uses layered, practical controls ([CA-PRQ-ENB-007](PRODUCT-REQUIREMENTS.md)): budgets and alerts; the provider quotas it supports, set low; organization or account policies restricting regions, services and resource sizes; mandatory tagging with scheduled automated cleanup of expired or untagged resources; teardown after each test run; daily cost monitoring by a named owner; and a documented manual shutdown procedure. The residual risk is tracked as [CA-PRISK-023](RISK-REGISTER.md).
+- **Affects.** CA-PRQ-ENB-007, CA-FEAT-EVL-008, [CA-OQ-009](RISK-REGISTER.md), CA-PRISK-023, CA-MS-06, CA-MS-07, CA-MS-14.
+- **Does not authorize.** Creating, funding or activating any cloud account, or any spending. Today none exists.
 
 ### <a id="ca-od-007"></a>CA-OD-007 PR #14 preserved and unchanged
 
@@ -73,6 +83,7 @@ These already exist in the package or earlier records. They are listed so that t
 | First GOs | Decide whether to issue GOs for CA-MS-00 and CA-MS-01 ([MASTER-ROADMAP §4](MASTER-ROADMAP.md#recommended-first-milestones)) | MASTER-ROADMAP | All implementation |
 | Retrospective records | Authorize, or not, integration records for PRs #50 to #53 | CA-MS-00 | Record reconciliation |
 | Open questions | Answer [CA-OQ-001 to 013](RISK-REGISTER.md) | RISK-REGISTER | Named milestones |
+| Requirement gaps | Approve requirements for FIN-007, FIN-008 (allocation method, budgets and chargeback) and COM-003 (billing provider and invoicing); not to be invented before then | [TRACEABILITY §4](TRACEABILITY.md#requirement-gaps) | The CA-MS-16 and CA-MS-18 GOs; not CA-REL-0 to 4 |
 
 ## 3. What stays unchanged whatever is decided here
 

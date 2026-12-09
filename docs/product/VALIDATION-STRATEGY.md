@@ -70,6 +70,8 @@ The existing independent-evaluation track is preserved as milestone **CA-MS-02**
 - the author information package;
 - workload-catalog variety.
 
+CA-MS-02 runs as a parallel track. While these prerequisites remain blocked, internal engineering foundation work and MVP development continue; CA-MS-02 remains mandatory for CA-MS-33 and therefore for CA-REL-4, and none of its gates is waived ([MASTER-ROADMAP §4](MASTER-ROADMAP.md#ca-ms-02-parallel)).
+
 Candidate `7796c08` stays frozen, with its manifest. The platform work does not modify the product kit, the protocol or the frozen candidate. A future platform candidate is a new candidate under the same protocol rules.
 
 ## 5. AI validation
