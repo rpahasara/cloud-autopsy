@@ -8,6 +8,8 @@
 | Result | Planning foundation present; requirements baseline needed expansion |
 | Approval status | Audit finding only; no requirement or security approval |
 
+> **Addendum (2026-12-09, [CA-MS-00 record reconciliation](../platform/ca-ms-00/README.md)).** This audit's statement that the repository is "correctly private" is preserved as written. On 2026-12-09 the GitHub API reports the repository as **public**. GitHub's retained event history (from 2026-11-09) shows no visibility change, so the repository has been public at least since 2026-11-09. Whether it was private on 2026-11-01 cannot be verified from available records. The full history should therefore be treated as public. [SECURITY.md](../../SECURITY.md) has been corrected, and a read-only scan of the public history is recorded in the [CA-MS-00 record](../platform/ca-ms-00/README.md#security-review). The audit's other findings are unchanged.
+
 ## Executive assessment
 
 The repository is correctly private, planning-only, and explicit that no product or security signoff exists. The Phase 1 direction is coherent: evidence-first, deterministic, read-only, replayable, and evaluated against false-cause, missing-evidence, and prompt-injection failure modes. The original SRS was suitable as an initial outline but not as a professional baseline because important requirement attributes, roles, security requirements, traceability, and change-control rules were incomplete.

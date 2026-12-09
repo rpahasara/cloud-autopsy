@@ -116,6 +116,8 @@ Every capability in this package carries exactly one of these statuses, assigned
 
 "Internally verified" never means independently evaluated, accurate in general, secure, or ready for production.
 
+A status may carry the qualifier **pending integration** when the work exists only on an open pull request branch. It takes the unqualified status once on `main`, and a milestone is complete only after integration and owner acceptance ([Keeping this package current](#documentation-lifecycle)).
+
 ## How this package relates to existing documentation
 
 | Existing documentation | Relationship |
@@ -183,13 +185,15 @@ These checks were run on revision 2 of the package, and re-run after the closeou
 - Statuses in [CURRENT-STATE](CURRENT-STATE.md) rest on three read-only reviews plus spot checks of the code, not on a line-by-line audit. The Kubernetes version conditions in [PROVIDER-COVERAGE §2](PROVIDER-COVERAGE.md) were checked against the code and `deploy/kind/`.
 - Feature acceptance criteria are summary criteria. Each milestone's GO refines them into test-level criteria.
 
-## Revision history
+## <a id="revision-history"></a>Revision history
 
 | Revision | PR head | Change |
 |---|---|---|
 | 1 | `1dcaa93` | Initial package (20 documents) |
 | 2 | `b2766a1` | Refinement GO: full vision preserved; release scopes reconciled (CA-REL-0 to 8); monitoring, incidents and deterministic recommendations brought into the MVP; complete traceability; reporting integrity and retention; layered tenant isolation; owner-decision checklist; coverage and validation levels separated; Kubernetes coverage by version; diagrams rendered and fixed; summary and start page |
-| 2 (closeout) | This commit | Closeout GO, consistency corrections only: CA-MS-02 stated as a parallel track that blocks CA-MS-33 and CA-REL-4 but not foundation or MVP work; critical-path wording replaced by an unweighted longest-dependency-chain analysis; CA-PRQ-ENT-002 rewritten as the minimum access control before first external access, with OIDC (CA-PRQ-ENT-012) and SAML/SCIM (CA-PRQ-ENT-013) split out; metering, invoicing and billing-provider integration separated; FIN-007, FIN-008 and COM-003 kept as gaps that block their milestones' GOs; sandbox spending controls beyond budgets (CA-PRISK-023); owner-decision recommendations CA-OD-001 to 007 prepared for explicit acceptance; documentation lifecycle rules |
+| 2 (closeout) | `d1f79e4` | Closeout GO, consistency corrections only: CA-MS-02 stated as a parallel track that blocks CA-MS-33 and CA-REL-4 but not foundation or MVP work; critical-path wording replaced by an unweighted longest-dependency-chain analysis; CA-PRQ-ENT-002 rewritten as the minimum access control before first external access, with OIDC (CA-PRQ-ENT-012) and SAML/SCIM (CA-PRQ-ENT-013) split out; metering, invoicing and billing-provider integration separated; FIN-007, FIN-008 and COM-003 kept as gaps that block their milestones' GOs; sandbox spending controls beyond budgets (CA-PRISK-023); owner-decision recommendations CA-OD-001 to 007 prepared for explicit acceptance; documentation lifecycle rules |
+| Integration | `6adfd94` | PR #54 integrated into `main` on 2026-12-09 by a normal merge commit (parents `72dac11` and `d1f79e4`) under the owner's controlled-integration GO, as the proposed product planning baseline. Tags `ca/pr-54-d1f79e4` and `ca/main-before-integration-72dac11`; backup bundle `cloud-autopsy-before-pr54-integration-20261209-141941.bundle` (SHA-256 `7ca9c635fb623751c9ef1cf48c8e4c9ab70913ed7531fc0e74f5bb441b1abf22`); PR run 48262184559 (8/8) and push run 48264742470 (both required jobs passed; six PR-only jobs skipped on push). Integration accepted no CA-OD, CA-PAD or CA-DEC decision and authorized no milestone |
+| CA-MS-00 | Pending integration | Record reconciliation: CA-MS-00 marked implemented and pending integration in MASTER-ROADMAP, FEATURE-CATALOG (FND-001), CURRENT-STATE, TRACEABILITY and RISK-REGISTER, with evidence in the [CA-MS-00 record](../platform/ca-ms-00/README.md) |
 
 ## Review and approval
 

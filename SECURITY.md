@@ -25,9 +25,13 @@ Cloud Autopsy is pre-production planning work. It has no claimed certification, 
 
 Do not commit credentials, customer telemetry, personal data, or production exports. Phase 1 should use synthetic or explicitly authorized sanitized fixtures. A formal disclosure channel will be established before public release or external testing; do not claim one exists yet.
 
+## Repository visibility
+
+**This repository is public** (verified through the GitHub API on 2026-12-09). Everything committed to any branch, tag or pull request, including its full history, should be treated as publicly readable. Earlier versions of this file described the repository as private; that statement is superseded. The [Phase 1 setup audit](docs/reviews/phase1-setup-audit.md) keeps its original wording with a dated addendum.
+
 ## Vulnerability reporting
 
-Until a formal process is approved, use a private GitHub security advisory if enabled for this private repository or contact the repository owner privately. Do not place sensitive exploit details in public issues.
+No formal disclosure process or private reporting channel exists yet. GitHub private vulnerability reporting is **not enabled** for this repository (verified 2026-12-09). A vulnerability disclosure policy and security contact are required before any external user ([CA-PRQ-PSEC-003](docs/product/PRODUCT-REQUIREMENTS.md)). Until then, contact the repository owner privately, not through a public issue, pull request or discussion. Do not place sensitive exploit details anywhere public.
 
 ## No signoff by merge
 

@@ -39,3 +39,24 @@ This is factual delivery status, not completion in the sense above. Work proceed
 | **CA-P2-010** | Not started | One scenario family (six synthetic variants) | Remaining corpus families, held-out freeze, performance protocol |
 | **CA-P2-011** | Not started | — | Everything |
 | **CA-P2-012** | Not started | — | Everything |
+
+## <a id="status-2026-12-09"></a>Status addendum (2026-12-09)
+
+Recorded under [CA-MS-00 record reconciliation](../../platform/ca-ms-00/README.md). The 2026-11-11 table above is preserved as written. This table gives the status on `main` at `6adfd94`, with the same meaning of "implemented" and the same caveats: synthetic-only, pre-gate, no specialist review, no gate passed. The rows, their owners and their completion evidence are unchanged.
+
+| ID | Status | What exists now (added since 2026-11-11 in bold) | What is still missing for the row's completion evidence |
+|---|---|---|---|
+| **CA-P2-001** | Partial | As above | Unchanged: license reviewer (D7), advisory scanning (D6), build provenance (D9); decisions D1–D11 open |
+| **CA-P2-002** | Implemented (provisional) | 002a–002d, **[002e](../../phase2/ca-p2-002/ca-p2-002e.md) (observation kinds 0.4, contract profile 4), and kinds 0.5 with contract profile 5 (D13, PR #53)** | Architecture review of contracts and vectors; CA-DEC-003 |
+| **CA-P2-003** | Implemented (provisional) | Migrations **0001–0010** (0009 from 002e, 0010 from PR #53), ten runtime roles, ingest and two-phase seal | Database and security review; PostgreSQL re-pin; TLS |
+| **CA-P2-004** | Partial (004a–004g, plus D8) | As above, plus **pod-log collection and recordings 0.5–0.7 ([004g](../../phase2/ca-p2-004/ca-p2-004g.md)) and declared projection-ConfigMap collection with recording 0.8 (D8, D13, PR #53)**; still only disposable kind clusters | Collection from real clusters; further resource types; specialist RBAC review |
+| **CA-P2-005** | Partial (005a–005c, plus D14) | As above, plus **contract profile 4 and rule profile 3 ([005c](../../phase2/ca-p2-005/ca-p2-005c.md)), and rule profile 4 with mechanism catalog 0.2 (D14, PR #53)**; two mechanisms | Further mechanisms; scoped symptom checks; independent evaluation |
+| **CA-P2-006** | Partial (006a–006d) | Unchanged; 006e (dashboard log evidence) planned in the [milestone plan](../../phase2/milestone-incident/plan.md), no code | Unchanged |
+| **CA-P2-007** | Partial | **[007a](../../phase2/ca-p2-007/ca-p2-007a.md) and [007b](../../phase2/ca-p2-007/ca-p2-007b.md) development-set evaluations (archived, tag `ca/eval-evidence-archive-ca-p2-007-199d5e1`); the [007c protocol](../../phase2/ca-p2-007/ca-p2-007c-protocol.md) (D1–D14); product kit 0.4-product built and internally verified, never used ([kit record](../../phase2/ca-p2-007/ca-p2-007c-kit.md)); D12 independent-mode lock in force.** The legacy held-out kit from PR #14 is not authorized for 007c | **Blocked:** independent roles (007c/D1), trusted provisioning (007c/D9), S2 specialist acceptance, D12 unlock, K1–K4 requalification; then independent truth custody and A–E qualification |
+| **CA-P2-008** | Not started | Unchanged: synthesis hard-coded as disabled | Everything |
+| **CA-P2-009** | Not started | — | Everything |
+| **CA-P2-010** | Not started | Unchanged: one scenario family | Unchanged |
+| **CA-P2-011** | Not started | — | Everything |
+| **CA-P2-012** | Not started | — | Everything |
+
+The product-level roadmap that carries these obligations forward is [MASTER-ROADMAP](../../product/MASTER-ROADMAP.md) (CA-MS-02 for the independent-evaluation track). This backlog stays authoritative for its own rows.

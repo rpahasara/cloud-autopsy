@@ -267,3 +267,66 @@ No tag was overwritten and no branch was deleted.
 **PR #14: clarified references.** Earlier records describe PR #14 as a draft "on `spike/ca-scenario-001`". That is its **base** branch. Its **head** branch is `eval/heldout-authoring-kit` at `890a03d86ed540401679f3266d895b62c5f56f10`. PR #14 is still open, a draft and unmerged. It was not part of this or any earlier integration, and it was not changed.
 
 **Independent evaluation.** CA-P2-007c has not started. The CA-P2-007 evaluations remain developer-authored development-set evidence, not independent accuracy certification.
+
+## <a id="retrospective-50-53"></a>Retrospective records: PRs #50–#53 (recorded 2026-12-09)
+
+**Recorded under:** milestone CA-MS-00 (record reconciliation), feature CA-FEAT-FND-001. The product owner's CA-MS-00 GO of 2026-12-09 explicitly authorized these retrospective records inside the single reconciliation PR, with no separate integration-record PRs.
+
+**What these records are.** Each integration below happened under a product-owner GO given outside the repository. These records were written afterwards, from evidence that can be checked now: GitHub's merge metadata, the commit graph of `main`, the CI runs, the preservation tags and the backup bundles. Nothing here is a gate disposition, independent accuracy evidence, security acceptance or a production-readiness claim. The original GO texts are not in the repository, and these records do not reproduce or extend them.
+
+**Verified on 2026-12-09:**
+
+| PR | Content | GitHub merge time (UTC) | Method | `main` before → after | PR CI run (all jobs) | Push CI run on `main` |
+|---|---|---|---|---|---|---|
+| #50 | Fifth-integration record (PR #48) and PR #14 branch clarification; docs only, 1 file, additions only | 2026-11-17T17:25:53Z | Normal fast-forward of `main` to the PR head (GitHub records the merge commit as the head itself) | `09b0979` → `7796c08` | 44127175081: all 6 passed | 44136895380: `offline-checks` and `db-integration` passed; the 4 kind and smoke jobs skipped on push, as designed |
+| #51 | CA-P2-007c Phase 1 protocol and refinement D7; docs only, 2 files, additions only (commits `69ec1b1`, `85f19ff`) | 2026-12-06T19:48:26Z | Normal fast-forward of `main` to the PR head | `7796c08` → `85f19ff` | 47690740484: all 6 passed | 47693685959: both required jobs passed; 4 skipped on push |
+| #52 | CA-P2-007c Phase 2: product evaluation kit 0.4-product, authenticated custody (D10), independent-mode lock (D12), decisions D8–D11; 60 files | 2026-12-07T20:49:01Z | Normal merge commit `c134522` (parents `85f19ff`, `0a0ab0c`) | `85f19ff` → `c134522` | 47882479076: all 7 passed | 47915749066: both required jobs passed; 5 skipped on push |
+| #53 | CA-P2-007c R2: ConfigMap evidence (D8, D13), recording 0.8, contract profile 5, migration 0010, rule profile 4 and mechanism catalog 0.2 (D14); 40 files | 2026-12-08T15:02:49Z | Normal merge commit `72dac11` (parents `c134522`, `7d7efb0`) | `c134522` → `72dac11` | 48084094962: all 8 passed | 48088704560: both required jobs passed; 6 skipped on push |
+
+No integration used a squash, rebase or force push, and no original SHA was rewritten.
+
+**Preserved references (annotated tags, all present on `origin` and unchanged):**
+
+| Tag | Tag object | Target |
+|---|---|---|
+| `ca/pr-50-7796c08` | `a4fb29595b9d27277a3c46eb7156d3a21e108d0b` | `7796c08af69be00c264e5a6f945af53eca03d76b` |
+| `ca/main-before-integration-09b0979` | `de9ed123482a63944c5a217572cea0ed6fbd7c17` | `09b097966f58e4d9dad1eb8ab7c643cb50718bc3` |
+| `ca/pr-51-85f19ff` | `34e51f861b2d4a76927fbb33cc860971ee3f80d2` | `85f19ff50ae5b82f2027ec23b5178e30f06c028e` |
+| `ca/main-before-integration-7796c08` | `57b5ff7f0858739e5ac856012b2879aa5c33b9ff` | `7796c08af69be00c264e5a6f945af53eca03d76b` |
+| `ca/pr-52-0a0ab0c` | `fdbe03fb02c8ebd8e11baf282d96027ad353b8fa` | `0a0ab0cd25e4e73a84039d1dfa132a5d0e855d77` |
+| `ca/main-before-integration-85f19ff` | `af6cb2810816fa12d020c0b2c79ef2bd17cff980` | `85f19ff50ae5b82f2027ec23b5178e30f06c028e` |
+| `ca/pr-53-7d7efb0` | `50e721e3f17b796f11fa40a09617a5c0fa434058` | `7d7efb04d0f7a89028e501b63fc36b312a224895` |
+| `ca/main-before-integration-c134522` | `85cd356be88f533e8812c592ae4af706ed3ad47c` | `c13452210b1413e9564a179e241ed8ff429acc84` |
+
+**Backup bundles** (kept outside the repository; each passes `git bundle verify` on 2026-12-09):
+
+| Bundle | Refs | SHA-256 |
+|---|---|---|
+| `cloud-autopsy-before-pr50-integration-20261117-225533.bundle` | 135 | `6a449de3cafd1841e629b4d6102a831a8eb8c1b9f7dc37a6a76ea9330056b66e` (computed 2026-12-09; no checksum file was kept at the time) |
+| `cloud-autopsy-before-pr51-integration-20261207-011812.bundle` | 139 | `4a1bb7b9ccb6cdbdcd9d87f0fb5a75f3b1ab4d0cdad89bd89165cd4eb65e751c` (computed 2026-12-09; no checksum file was kept at the time) |
+| `cloud-autopsy-before-pr52-integration-20261208-021837.bundle` | 145 | `47f74b11c724c7d1530c13a9772118d3b2b1a9d1fa4ae06fbc71bd8b5650773d` (matches its stored checksum file) |
+| `cloud-autopsy-before-pr53-integration-20261208-203120.bundle` | 149 | `130ecad43c9d83a0a3876f75b52fddb028ba06987f9bdb03626deb5b10b212d1` (matches its stored checksum file) |
+
+**Evidence and invariants, checked against `main` at `6adfd94`:**
+- all 142 files in `docs/phase2/ca-p2-007/evidence/` are unchanged since `199d5e1`, and all three `SHA256SUMS` files verify;
+- the tags `ca/eval-007a-run1-baseline-45bcebd`, `ca/eval-007b-v02-run1-baseline-3499bbb`, `ca/eval-007b-matrix-run1-baseline-3499bbb` and `ca/eval-evidence-archive-ca-p2-007-199d5e1` are reachable from `main`;
+- the candidate manifest [`tools/product_kit/candidate-7796c08.json`](../../tools/product_kit/candidate-7796c08.json) has not changed since PR #52 (last commit `c08d1f0`, SHA-256 `d0a29195…f354a`);
+- ruleset 27133931 is active, with no bypass actors, the same three rules and two required checks, and last updated 2026-11-12, so it was unchanged across all four integrations;
+- D12 stays locked; T1–T7 and S1–S2 are unchanged; CA-DEC-006 remains Proposed.
+
+**Authorization of PR #53.** Protocol §11.7 lists "integrating PR #53" as not authorized *by D14*. That remains accurate. Integration was authorized by the later "Final R2 integration and milestone closeout" GO of 2026-12-08, which this record notes for the first time.
+
+## <a id="pr-14-reachability"></a>PR #14: reachability addendum (2026-12-09)
+
+Earlier records in this file say PR #14 is "not part of any integration" and that its tag `ca/pr-14-890a03d` is the one tag unreachable from `main`. Both statements were accurate when written, up to and including the fifth integration.
+
+Since PR #52 (2026-12-07), PR #14's head `890a03d86ed540401679f3266d895b62c5f56f10` **is reachable from `main`**. PR #52's branch `eval/ca-p2-007c-product-kit` was built on top of PR #14's commits (`5ea610b`, `819ab7c`, `890a03d`), and merge commit `c134522` brought them into `main`. PR #14 itself was never merged, rebased, force-pushed or edited:
+- PR #14 is **open and a draft**, base `spike/ca-scenario-001`, head `eval/heldout-authoring-kit` at `890a03d`, last updated 2026-11-11;
+- its branch exists on `origin` at `890a03d`;
+- GitHub still shows it as open because a PR is marked merged only when its own merge happens.
+
+Whether PR #14 is closed is a separate owner decision ([CA-OD-007](../product/OWNER-DECISIONS.md), [CA-OQ-011](../product/RISK-REGISTER.md)). The legacy held-out kit it introduced is not authorized for CA-P2-007c ([held-out kit notice](../evaluation/heldout/README.md)).
+
+## <a id="pr-54"></a>PR #54: product documentation baseline (2026-12-09)
+
+PR #54 (the Cloud Autopsy universal platform architecture and master roadmap, 23 documents under `docs/product`) was integrated on 2026-12-09 by a normal merge commit `6adfd94d36c2938b187382301ed89c14e4d4f673` (parents `72dac11`, `d1f79e4`). Its record is the [product documentation revision history](../product/README.md#revision-history), as the integration GO directed. Tags `ca/pr-54-d1f79e4` (object `8b7e4a9`) and `ca/main-before-integration-72dac11` (object `b697a0b`); bundle `cloud-autopsy-before-pr54-integration-20261209-141941.bundle`, SHA-256 `7ca9c635…1abf22`. PR run 48262184559 passed all 8 jobs; push run 48264742470 passed both required jobs, with the 6 PR-only jobs skipped on push. Integrating it accepted no CA-OD, CA-PAD or CA-DEC decision.

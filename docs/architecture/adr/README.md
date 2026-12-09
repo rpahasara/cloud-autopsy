@@ -2,6 +2,8 @@
 
 CA-DEC identifiers are the canonical decision IDs used by the SRS. The previous ADR-001 through ADR-006 entries were topic placeholders, never accepted records; their evidence-store, time, connector, rule, model and replay topics are now covered by CA-DEC-001/002/003/004/005. No old approval is implied.
 
+> **Note (2026-12-09).** The ADRs below are unchanged and all remain Proposed. Phase 2 implemented some collection paths that differ from the CA-DEC-001 source list and the Phase 1C design (pod logs through the Kubernetes API, declared ConfigMaps by list and watch). The differences are documented, not adopted, in the [Phase 1C collection addendum](../phase1c/collection.md#as-implemented-2026-12-09).
+
 | Decision | Topic | Status |
 |---|---|---|
 | [CA-DEC-001](CA-DEC-001.md) | System boundary and allowed sources | Proposed |
