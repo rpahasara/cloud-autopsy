@@ -112,7 +112,7 @@ No assertion was removed and no historical expected output was replaced. These e
 | Candidate `7796c08`, its manifest, archived evidence | Unchanged (evidence and candidate tree hashes pinned) |
 | Offline replay of the six `examples/bundles` | Identical result digests to the baseline (README §1.4), re-run locally on the branch |
 | Existing local suites | contracts 298 (234 + 64 new), engine 154, api 55, app 101 (66 + 35 new; 4 skipped on Windows), eval 19, collector 195; all OK (after the [§9](#verification) corrections) |
-| Database integration (CI) | 140 tests OK, none skipped |
+| Database integration (CI) | 154 tests OK, none skipped (140 before the [§9](#verification) regression tests) |
 
 ## <a id="design-choices"></a>5. Implementation-level design choices (for specialist review, not decisions)
 
@@ -276,6 +276,7 @@ Booleans are refused wherever an integer is expected.
 | Output-limit breach | returned in bounded time | Disproved; kept as a regression test |
 | Working directory could not be removed | reported success; the output was accepted | **Confirmed defect** |
 | Interruption while the child runs | child left running | **Confirmed defect** |
+| A second interruption while waiting for the killed child (found by CI run 48329640136 on Linux, where `Popen.wait` polls with `time.sleep`) | working directory left behind | **Confirmed defect**, found after the first correction |
 
 The unbounded wait has one cause. After a bounded join, the runtime closed a pipe that a reader thread was still blocked reading. Closing a buffered stream takes the lock that the blocked reader holds, so the close waits as long as a surviving grandchild keeps the pipe open. On Linux the process-group kill closes the pipe, which is why it did not show there.
 
@@ -283,7 +284,7 @@ The unbounded wait has one cause. After a bounded join, the runtime closed a pip
 - **Shared grace periods.** All post-deadline waits share fixed grace periods: kill and reap 2 s, then readers 2 s.
 - **Held streams are left alone.** A stream whose reader is still blocked is never closed or waited for. If the child had exited normally, the run fails closed as `orphaned_output`, because the end of the output cannot be confirmed.
 - **Cleanup failure is typed.** A run whose working directory could not be removed fails as `cleanup_failed`, and its output is discarded.
-- **Interruptions kill the child.** Any exception or interrupt while the child runs kills it and removes its working directory.
+- **Interruptions kill the child.** Any exception or interrupt while the child runs kills it and removes its working directory. The removal runs in a `finally` block, so a second interruption during the wait cannot skip it.
 - **POSIX only.** POSIX is the only supported platform. `AdapterRuntime` refuses to start on Windows unless the caller opts in explicitly; local development tests do this.
 
 After the fix, the timeout reproduction returns in 4.2 s on Windows. The surviving grandchild is the documented Windows limitation that the platform restriction exists for.
