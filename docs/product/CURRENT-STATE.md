@@ -45,7 +45,8 @@ Every piece was built under the product owner's synthetic-only pre-gate developm
 | Security posture, compliance, FinOps | Not started |
 | Reporting and export | Not started (JSON API only) |
 | Remediation | Not started (prohibited by the charter) |
-| Multi-tenancy, SSO, RBAC, billing | Not started |
+| Platform core foundation (CA-MS-03: identity, registry, adapter protocol and runtime, tenant schema, queue, observability) | Implemented or internally verified on draft PR #57, pending integration; not on `main` ([§2.8](#platform-core)) |
+| Multi-tenancy, SSO, RBAC, billing | Not started (CA-MS-03 adds a tenant-keyed platform schema foundation only, pending integration) |
 
 ## 2. Capability inventory
 
@@ -142,18 +143,35 @@ Every piece was built under the product owner's synthetic-only pre-gate developm
 | Independent-mode lock D12 (refuses independent seal, execution, truth release and scoring) | Implemented and in force | `pk_custody.py` `UNRESOLVED_INDEPENDENT_PREREQUISITES` = 007c/D9 and S2 |
 | Vulnerability disclosure channel | Not started: no private reporting channel; GitHub private vulnerability reporting, secret scanning and push protection are disabled (verified 2026-12-09) | [SECURITY.md](../../SECURITY.md), [CA-MS-00 security review](../platform/ca-ms-00/README.md#security-review) |
 
+### <a id="platform-core"></a>2.8 Platform core foundation (CA-MS-03, pending integration)
+
+This work exists only on draft PR #57 (branch `feat/ca-ms-03-platform-core`). It is synthetic-data engineering under the staged exception F-1. Nothing here is independently reviewed, and nothing activates a provider, a credential or an AI integration. Detail, limitations and test evidence: [implementation record](../platform/ca-ms-03/implementation-record.md).
+
+| Capability | Status | Evidence |
+|---|---|---|
+| Module tiers and import boundaries (`contracts`, `engine`, `core` pure; `worker`, `db`, `api`, `collector`, `synthetic`, `app`) | Implemented, pending integration | `tools/supply_chain/supply_chain.py` `layers` check and `LayerTests` |
+| Resource identity `ca-resource-identity/0.1` (`car:` identifiers) | Implemented, pending integration | `core/identity.py`; 50 synthetic vectors checked in Python and by an independent checker |
+| Resource type registry `ca-resource-registry/0.1` | Implemented, pending integration; 11 synthetic entries with **declared** capabilities only, no provider implemented | `core/registry.py`, `core/vectors/` |
+| Adapter protocol `ca-adapter-protocol/0.1` | Implemented, pending integration; synthetic adapters only | `core/protocol.py`, `tests/contracts/test_adapter_protocol.py` |
+| Adapter runtime (separate process, bounded I/O, timeout, controlled environment) | Partially implemented, pending integration: **not a sandbox**; OS identity and network controls deferred to CA-MS-04 | `worker/runtime.py`, `tests/app/test_adapter_runtime.py` |
+| Tenant-aware platform schema `ca_platform` (migration 0011, forced row-level security, four roles) | Internally verified, pending integration | `db-integration` CI job against PostgreSQL 18.6 |
+| PostgreSQL job queue and transactional outbox (at-least-once) | Internally verified, pending integration | `tests/integration/test_platform_queue_db.py` |
+| Platform observability (logs, metrics, trace context, redaction) | Partially implemented, pending integration: no exporter | `core/observability.py`, `tests/app/test_observability.py` |
+
+The historical `ca` schema, migrations 0001 to 0010, the investigation engine and all archived evidence are unchanged; no historical row is assigned to a tenant.
+
 ## 3. Governance state
 
 | Item | State | Reference |
 |---|---|---|
-| Product charter, SRS 0.4.0, requirement matrix | Draft, not approved; all 36 requirements Draft. Charter Amendment 1 (universal platform scope) approved and appended 2026-12-09, pending integration; it expands no runtime permission | [charter](../product-charter.md), [SRS](../srs.md) |
+| Product charter, SRS 0.4.0, requirement matrix | Draft, not approved; all 36 requirements Draft. Charter Amendment 1 (universal platform scope) approved and appended 2026-12-09, integrated (PR #56, `e98b59e`); it expands no runtime permission | [charter](../product-charter.md), [SRS](../srs.md) |
 | CA-DEC-001 to 008 | All Proposed; none accepted (CA-DEC-008 has a partial owner-role disposition, 2026-12-09) | [ADR register](../architecture/adr/README.md) |
 | CA-DEC-006 (evaluation and security gates) | Proposed (D2 and D7 are scoped dispositions for 007c only) | [protocol](../phase2/ca-p2-007/ca-p2-007c-protocol.md) |
-| CA-DEC-008 approval authorities | Owner roles confirmed 2026-12-09 (partial disposition, pending integration); every independent role unappointed; ADR stays Proposed | [traceability](../traceability.md), [authority register](../platform/ca-ms-01/authority-register.md) |
+| CA-DEC-008 approval authorities | Owner roles confirmed 2026-12-09 (partial disposition; integrated, PR #56, `e98b59e`); every independent role unappointed; ADR stays Proposed | [traceability](../traceability.md), [authority register](../platform/ca-ms-01/authority-register.md) |
 | Gates D, I, E | Not passed | [completion checklist](../reviews/phase1d/completion-checklist.md) |
 | CA-READY-001 to 008 | Open | [outstanding risks](../reviews/phase1d/outstanding-risks.md) |
 | CA-RISK-001 to 011 | Open, none accepted | [risk register](../security/risk-register.md) |
-| CA-P2-001 decisions D1 to D11, including D2 (the product's own license and distribution model) | Dispositioned 2026-12-09, pending integration: D1 superseded, D4 accepted, D7 partial, D9 deferred, D11 obsolete, D2 deferred; D3, D5, D6, D8, D10 awaiting specialists | [decisions required](../phase2/ca-p2-001/decisions-required.md), [historical matrix](../platform/ca-ms-01/historical-decisions.md) |
+| CA-P2-001 decisions D1 to D11, including D2 (the product's own license and distribution model) | Dispositioned 2026-12-09, integrated (PR #56, `e98b59e`): D1 superseded, D4 accepted, D7 partial, D9 deferred, D11 obsolete, D2 deferred; D3, D5, D6, D8, D10 awaiting specialists | [decisions required](../phase2/ca-p2-001/decisions-required.md), [historical matrix](../platform/ca-ms-01/historical-decisions.md) |
 | 007c protocol D1 to D14 | D1 appointments pending; D8, D10 to D14 approved and in scope; D12 lock in force | [protocol](../phase2/ca-p2-007/ca-p2-007c-protocol.md) |
 | T1 to T7, S1 to S2 | Frozen; unchanged | protocol |
 

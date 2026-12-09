@@ -1,6 +1,6 @@
 # CA-MS-01 approval authority register (CA-DEC-008 preparation, proposed)
 
-**Status: OWNER ROLES CONFIRMED (A-1), INDEPENDENT ROLES RECORDED AS UNAPPOINTED (A-2), 2026-12-09, pending integration** ([Stage 1 dispositions](dispositions.md#authorities)). Originally proposed. CA-DEC-008 has a partial owner-role disposition only; the ADR is not Accepted. Roles marked **Unappointed** have no incumbent: no name, qualification, independence declaration or acceptance is recorded, and none is assumed. Every gate that depends on an unappointed role is **Blocked**.
+**Status: OWNER ROLES CONFIRMED (A-1), INDEPENDENT ROLES RECORDED AS UNAPPOINTED (A-2), 2026-12-09; integrated (PR #56, `e98b59e`)** ([Stage 1 dispositions](dispositions.md#authorities)). Originally proposed. CA-DEC-008 has a partial owner-role disposition only; the ADR is not Accepted. Roles marked **Unappointed** have no incumbent: no name, qualification, independence declaration or acceptance is recorded, and none is assumed. Every gate that depends on an unappointed role is **Blocked**.
 
 **AI systems are not authorities.** ChatGPT, Claude or any other AI system, including the one that prepared this register, is never an independent security, licensing, legal, architecture or evaluation authority, never a reviewer of record, and never counts towards an independence requirement. AI output may assist a named human reviewer; the human's recorded disposition is what counts.
 

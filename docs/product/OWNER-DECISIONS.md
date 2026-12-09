@@ -1,6 +1,6 @@
 # Owner-decision checklist
 
-**Status: CA-OD-001 to 008 APPROVED by the product owner on 2026-12-09 (CA-MS-01 Stage 1, reviewed package `1e61ee1`), pending integration; see the [CA-MS-01 Stage 1 dispositions](../platform/ca-ms-01/dispositions.md).** The text below was originally written as proposals and is kept as written: Each item is a recommendation prepared for the product owner's explicit acceptance, as requested in the PR #54 refinement and closeout GOs. The recommendation column states what AU4 Labs engineering recommends; it is **not** a record of approval. An item becomes a decision only when the product owner records it by ID (approved, amended or rejected), with the date, as in §1.1. Recording a decision here does not by itself authorize implementation, activate any account or AI provider, or change any repository setting, licence file or file outside `docs/product`.
+**Status: CA-OD-001 to 008 APPROVED by the product owner on 2026-12-09 (CA-MS-01 Stage 1, reviewed package `1e61ee1`), integrated 2026-12-09 (PR #56, merge commit `e98b59e`, push run 48300795316); see the [CA-MS-01 Stage 1 dispositions](../platform/ca-ms-01/dispositions.md).** The text below was originally written as proposals and is kept as written: Each item is a recommendation prepared for the product owner's explicit acceptance, as requested in the PR #54 refinement and closeout GOs. The recommendation column states what AU4 Labs engineering recommends; it is **not** a record of approval. An item becomes a decision only when the product owner records it by ID (approved, amended or rejected), with the date, as in §1.1. Recording a decision here does not by itself authorize implementation, activate any account or AI provider, or change any repository setting, licence file or file outside `docs/product`.
 
 Nothing in this package automatically accepts any of the 21 CA-PAD decisions or any existing CA-DEC decision. Each stays Proposed (or at its current recorded status) until the owner, and where required the authority named under CA-DEC-008, records a decision on it by ID.
 
@@ -17,7 +17,7 @@ Nothing in this package automatically accepts any of the 21 CA-PAD decisions or 
 | [CA-OD-007](#ca-od-007) | Approve preservation of PR #14 unchanged | Approve | **Approved**, 2026-12-09 |
 | [CA-OD-008](#ca-od-008) | Adopt the master roadmap as the living product plan, with conditions (added in CA-MS-01 preparation) | Approve | **Approved**, 2026-12-09 |
 
-Individual decision records with authority, conditions, blocked milestones and residual risk are in the [CA-MS-01 owner-decision records](../platform/ca-ms-01/owner-decisions.md) (prepared 2026-12-09, pending integration).
+Individual decision records with authority, conditions, blocked milestones and residual risk are in the [CA-MS-01 owner-decision records](../platform/ca-ms-01/owner-decisions.md) (prepared and integrated 2026-12-09, PR #56).
 
 ### 1.1 How a decision is recorded
 

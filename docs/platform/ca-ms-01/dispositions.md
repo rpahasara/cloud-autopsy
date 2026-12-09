@@ -1,6 +1,6 @@
 # CA-MS-01 Stage 1 owner dispositions (record)
 
-**Status: RECORDED, PENDING INTEGRATION.** This page records the product owner's explicit Stage 1 dispositions. They take effect as recorded decisions when this record is integrated into `main` and accepted. **CA-MS-01 is not complete:** Stage 2 specialist reviews are outstanding ([§6](#stage-2)).
+**Status: RECORDED AND INTEGRATED; STAGE 1 ACCEPTED (2026-12-09).** This page records the product owner's explicit Stage 1 dispositions. They took effect as recorded decisions when this record was integrated into `main` (PR #56, merge commit `e98b59e`, push run 48300795316) and the owner accepted Stage 1; the staged exception F-1 is effective. **CA-MS-01 is not complete:** Stage 2 specialist reviews are outstanding ([§6](#stage-2)).
 
 | Field | Value |
 |---|---|

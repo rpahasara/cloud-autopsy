@@ -182,4 +182,5 @@ conflicted with an accepted disposition or F-1, so no stop was required.
 | P4-P5 | Adapter protocol, runtime, synthetic adapter | `feat(ca-ms-03): adapter protocol and runtime foundation (ING-001, ING-003)` |
 | P6-P7 | Migration 0011, roles, tenancy, queue and outbox | `feat(ca-ms-03): tenant-aware database, job queue and outbox (FND-009, FND-008)` |
 | P8 | Observability | `feat(ca-ms-03): observability foundation (FND-011)` |
+| CI fix | pg8000 reserved placeholder; order-independent tenancy tests; discovery expectation | `fix(ca-ms-03): pg8000 reserved placeholder and order-independent tenancy tests` |
 | Docs | Lifecycle documents and CA-MS-01 reconciliation | `docs(ca-ms-03): implementation record and lifecycle updates` |

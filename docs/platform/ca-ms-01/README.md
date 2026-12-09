@@ -1,6 +1,6 @@
 # CA-MS-01 Governance and authority closeout
 
-**Status: STAGE 1 DISPOSITIONED; STAGE 2 SPECIALIST REVIEWS OUTSTANDING; MILESTONE NOT COMPLETE.** The product owner recorded the Stage 1 dispositions on 2026-12-09 against the reviewed package at `1e61ee1` ([Stage 1 dispositions](dispositions.md)). They are pending integration of this PR. CA-MS-01 completes only when the Stage 2 specialist dispositions are recorded, or the owner explicitly defers a Stage 2 item to a named later milestone with its downstream gate kept. This milestone is documentation only.
+**Status: STAGE 1 DISPOSITIONED; STAGE 2 SPECIALIST REVIEWS OUTSTANDING; MILESTONE NOT COMPLETE.** The product owner recorded the Stage 1 dispositions on 2026-12-09 against the reviewed package at `1e61ee1` ([Stage 1 dispositions](dispositions.md)). They were integrated into `main` on 2026-12-09 (PR #56, merge commit `e98b59e`, push run 48300795316) and Stage 1 was accepted; F-1 is effective. CA-MS-01 completes only when the Stage 2 specialist dispositions are recorded, or the owner explicitly defers a Stage 2 item to a named later milestone with its downstream gate kept. This milestone is documentation only.
 
 | Field | Value |
 |---|---|
