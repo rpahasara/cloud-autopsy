@@ -334,7 +334,7 @@ Each milestone records eleven fields: objective, features, dependencies, prerequ
 | Security implications | Tenant key introduced before any customer data exists; new database roles least-privilege; row-level security as one layer only |
 | Acceptance criteria | Contract profiles 1 to 5, rule profiles 1 to 4 and migrations 0001 to 0010 byte-identical; all existing tests and kind jobs green; new migrations additive; queue, adapter protocol 0.1, resource identity and type registry 0.1 with vectors |
 | Verification | Existing CI plus new unit and integration tests; replay of all archived example bundles identical |
-| Current status | **In progress, not complete** (separate internal engineering GO, 2026-12-09): eight work packages implemented on draft PR #57, pending CI evidence review, integration and owner acceptance; ING-003 sandbox criteria and FND-011 exporters deferred ([implementation record](../platform/ca-ms-03/implementation-record.md)) |
+| Current status | **In progress, not complete** (separate internal engineering GO, 2026-12-09): eight work packages implemented on draft PR #57; pre-integration verification found and corrected defects ([record §9](../platform/ca-ms-03/implementation-record.md#verification)); outstanding criteria (FND-007 process roles, FND-008 real-process crash injection, FND-011 API and collector signals) and deferrals (ING-003 sandbox to CA-MS-04, exporters) await owner disposition ([record §12](../platform/ca-ms-03/implementation-record.md#completion-matrix)); integration on hold ([implementation record](../platform/ca-ms-03/implementation-record.md)) |
 | Release target | CA-REL-0 |
 | Outstanding risks | CA-PRISK-009, CA-PRISK-024, CA-PRISK-025 |
 

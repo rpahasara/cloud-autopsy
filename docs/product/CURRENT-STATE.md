@@ -153,10 +153,12 @@ This work exists only on draft PR #57 (branch `feat/ca-ms-03-platform-core`). It
 | Resource identity `ca-resource-identity/0.1` (`car:` identifiers) | Implemented, pending integration | `core/identity.py`; 50 synthetic vectors checked in Python and by an independent checker |
 | Resource type registry `ca-resource-registry/0.1` | Implemented, pending integration; 11 synthetic entries with **declared** capabilities only, no provider implemented | `core/registry.py`, `core/vectors/` |
 | Adapter protocol `ca-adapter-protocol/0.1` | Implemented, pending integration; synthetic adapters only | `core/protocol.py`, `tests/contracts/test_adapter_protocol.py` |
-| Adapter runtime (separate process, bounded I/O, timeout, controlled environment) | Partially implemented, pending integration: **not a sandbox**; OS identity and network controls deferred to CA-MS-04 | `worker/runtime.py`, `tests/app/test_adapter_runtime.py` |
+| Adapter runtime (separate process, bounded I/O and total runtime, controlled environment) | Partially implemented, pending integration: **not a sandbox**; POSIX only; OS identity and network controls deferred to CA-MS-04 | `worker/runtime.py`, `tests/app/test_adapter_runtime.py` |
 | Tenant-aware platform schema `ca_platform` (migration 0011, forced row-level security, four roles) | Internally verified, pending integration | `db-integration` CI job against PostgreSQL 18.6 |
 | PostgreSQL job queue and transactional outbox (at-least-once) | Internally verified, pending integration | `tests/integration/test_platform_queue_db.py` |
 | Platform observability (logs, metrics, trace context, redaction) | Partially implemented, pending integration: no exporter | `core/observability.py`, `tests/app/test_observability.py` |
+
+Pre-integration verification on 2026-12-09 confirmed and corrected defects in job authorization, failed and partial acquisition handling, lease expiry, idempotent requests, runtime bounds and payload integrity ([record §9](../platform/ca-ms-03/implementation-record.md#verification)). Row-level security keys on a tenant the application selects and does not protect against a compromised application role; tenant isolation is not independently verified ([record §10](../platform/ca-ms-03/implementation-record.md#invariants)).
 
 The historical `ca` schema, migrations 0001 to 0010, the investigation engine and all archived evidence are unchanged; no historical row is assigned to a tenant.
 

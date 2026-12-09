@@ -235,14 +235,17 @@ def run_process(entry, input_bytes, *, timeout_ms, max_output_bytes):
         return ProcessOutcome(status, proc.returncode if exited else None, int((time.monotonic() - start) * 1000),
                               b"".join(out), err_count[0], _remove(workdir))
     except BaseException:
-        # Interruption (or an unexpected error): never leave the adapter running.
-        if proc is not None and proc.poll() is None:
-            _kill(proc)
-            try:
-                proc.wait(timeout=TERMINATION_GRACE_S)
-            except subprocess.TimeoutExpired:
-                pass
-        _remove(workdir)
+        # Interruption (or an unexpected error): never leave the adapter running, and remove its directory
+        # even if a second interruption arrives while waiting for the killed child.
+        try:
+            if proc is not None and proc.poll() is None:
+                _kill(proc)
+                try:
+                    proc.wait(timeout=TERMINATION_GRACE_S)
+                except subprocess.TimeoutExpired:
+                    pass
+        finally:
+            _remove(workdir)
         raise
 
 
