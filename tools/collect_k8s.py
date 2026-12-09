@@ -14,6 +14,12 @@ consistent-read progress probes, and writes ``ca-k8s-recording/0.4-provisional``
 contract-profile-3 bundle re-checked by replay, and the report. SIGINT/SIGTERM end the session
 gracefully (a final probe, a bounded wait). The Role must also grant ``watch``.
 
+CA-MS-03 (FND-011): ``--telemetry NEW_FILE`` also writes the collector's operational signals there as JSON
+lines (request counts and failures by operation category, session duration, collection and batch outcomes,
+typed gap categories, restarts, withheld counts) and a final metrics snapshot. It is observational only:
+the recording, bundle and report are byte-identical with and without it, and nothing user-supplied, no
+path, token, response body or evidence payload is written. Without the option nothing changes.
+
 Exit status: 0 when the run completed (collections may still be denied or failed: see the report);
 1 when the run was refused; 2 for usage errors.
 """
@@ -23,6 +29,7 @@ import json
 import signal
 import sys
 import threading
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
@@ -31,6 +38,30 @@ from cloud_autopsy.app import k8s_recording as K  # noqa: E402
 from cloud_autopsy.collector import client as cl  # noqa: E402
 from cloud_autopsy.collector import collect as co  # noqa: E402
 from cloud_autopsy.collector import watch as wt  # noqa: E402
+from cloud_autopsy.app import collector_telemetry as CT  # noqa: E402
+from cloud_autopsy.core.observability import Observer  # noqa: E402
+
+
+class _Telemetry:
+    """Optional collector telemetry into a new JSON-lines file; a no-op without ``--telemetry``."""
+
+    def __init__(self, path):
+        self.path, self.observer, self._fh = path, None, None
+        if path is not None:
+            self._fh = open(path, "x", encoding="utf-8")
+            self.observer = Observer(sink=lambda line: (self._fh.write(line + "\n"), self._fh.flush()))
+
+    def transport(self, config):
+        if self.observer is None:
+            return None  # the collector builds its own transport, exactly as before
+        return CT.ObservedTransport(cl.HttpsTransport(config.server, config.ca_file, config.token_file,
+                                                      config.timeout_s), self.observer)
+
+    def close(self):
+        if self._fh is not None:
+            self.observer.guard(lambda: self._fh.write(json.dumps(
+                {"event": "metrics_snapshot", "metrics": self.observer.metrics.snapshot()}, sort_keys=True) + "\n"))
+            self._fh.close()
 
 
 def main(argv=None):
@@ -43,6 +74,8 @@ def main(argv=None):
     parser.add_argument("--max-pages", type=int, default=20)
     parser.add_argument("--max-restarts", type=int, default=1)
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--telemetry", type=Path, default=None, metavar="NEW_FILE",
+                        help="write operational signals (JSON lines) to this new file (CA-MS-03 FND-011)")
     parser.add_argument("--watch-seconds", type=float, default=None, help="list + watch for this long (004f)")
     parser.add_argument("--probe-interval", type=float, default=15.0)
     parser.add_argument("--max-events", type=int, default=10_000)
@@ -75,13 +108,24 @@ def main(argv=None):
     config = co.CollectorConfig(server=args.server, ca_file=args.ca_file, token_file=args.token_file,
                                 namespace=args.namespace, cluster_id=args.cluster_id, recording_id=args.recording_id,
                                 page_limit=args.page_limit, max_pages=args.max_pages, max_restarts=args.max_restarts)
-    if args.watch_seconds is not None:
-        return _watch(args, config)
+    telemetry = _Telemetry(args.telemetry)
     try:
-        collections, conversion, report = co.run(config, args.out)
+        if args.watch_seconds is not None:
+            return _watch(args, config, telemetry)
+        return _list(args, config, telemetry)
+    finally:
+        telemetry.close()
+
+
+def _list(args, config, telemetry):
+    start = time.monotonic()
+    try:
+        collections, conversion, report = co.run(config, args.out, transport=telemetry.transport(config))
     except (cl.CollectorError, K.RecordingError) as exc:  # codes only; never a response body
         print(json.dumps({"status": "refused", "code": exc.code}) if args.json else f"REFUSED: {exc.code}")
         return 1
+    if telemetry.observer is not None:
+        CT.record_list_session(telemetry.observer, int((time.monotonic() - start) * 1000), collections, conversion)
     if args.json:
         print(json.dumps({"status": "collected", "out": str(args.out), "report": report}, indent=2, sort_keys=True))
     else:
@@ -94,7 +138,7 @@ def main(argv=None):
     return 0
 
 
-def _watch(args, config):
+def _watch(args, config, telemetry):
     stop, signalled = threading.Event(), []
 
     def handler(signum, frame):  # noqa: ARG001 -- graceful end: a final probe and a bounded wait
@@ -138,14 +182,18 @@ def _watch(args, config):
             window = tuple(int(v) for v in args.incident_window.split(":"))
         except ValueError:
             window = ("invalid",)
+    start = time.monotonic()
     try:
-        _, conversion, report = co.run_watch(config, wconfig, args.out, stop=stop, on_signal=lambda: bool(signalled),
+        _, conversion, report = co.run_watch(config, wconfig, args.out, transport=telemetry.transport(config),
+                                             stop=stop, on_signal=lambda: bool(signalled),
                                              rule_profile=profile,
                                              pod_logs=pod_logs, declared_limits=declared, incident_window=window,
                                              no_events=args.no_events, configmap_declaration=configmaps)
     except (cl.CollectorError, K.RecordingError) as exc:  # codes only; never a response body
         print(json.dumps({"status": "refused", "code": exc.code}) if args.json else f"REFUSED: {exc.code}")
         return 1
+    if telemetry.observer is not None:
+        CT.record_watch_session(telemetry.observer, int((time.monotonic() - start) * 1000), conversion, report)
     if args.json:
         print(json.dumps({"status": "collected", "out": str(args.out), "report": report}, indent=2, sort_keys=True))
     else:

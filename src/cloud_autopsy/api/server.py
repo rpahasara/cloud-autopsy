@@ -85,11 +85,12 @@ def engine_connector(host, port, database, password):
     return connect
 
 
-def build(grants_path, connect, port=0, quiet=False, dashboard=True):
+def build(grants_path, connect, port=0, quiet=False, dashboard=True, observer=None):
+    """``observer``: optional request instrumentation (CA-MS-03 FND-011); it never changes a response."""
     load_verified, check_ready = database_backend(connect)
     service = ApiService(grants_module.load(grants_path), load_verified, check_ready,
                          ui=ui.load_assets() if dashboard else None, load_status=status_backend(connect))
-    return LoopbackServer(service, port, quiet=quiet)
+    return LoopbackServer(service, port, quiet=quiet, observer=observer)
 
 
 def main(argv=None):

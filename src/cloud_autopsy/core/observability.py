@@ -12,6 +12,13 @@
   replaced; payload-like keys (``native``, ``payload``, ``stdout``, ``stderr``, ``data``, ``env``) are omitted;
   a ``tenant_id`` is logged only as an opaque ``tenant_ref``; strings are truncated. Redaction is pattern
   based and cannot recognise every secret: callers must still not pass raw payloads.
+* **Cardinality** (CA-MS-03 P11): label values are sanitized and truncated, and each metric holds at most
+  ``MAX_SERIES_PER_METRIC`` label sets; a further label set is dropped and counted in
+  ``metrics_series_dropped_total`` instead. Callers pass only fixed categories as labels (never resource IDs,
+  request IDs, paths or user-supplied values); request and correlation IDs go to logs only.
+* **API and collector signals** (P11): ``api_request`` (request count, latency, status class, error
+  category) and ``collector_request`` / ``collector_session`` (session duration, collection outcomes, request
+  and failure counts, partial and failed batches, typed gap categories, restarts and reconnects).
 * **Failure isolation**: no method raises. An instrumentation failure (a failing sink, an unserialisable
   value) increments ``instrumentation_errors_total`` and is otherwise ignored, so instrumentation can never
   change or abort the authoritative work it observes.
@@ -33,6 +40,9 @@ MAX_STRING = 256
 MAX_DEPTH = 4
 MAX_ITEMS = 32
 BUCKETS_MS = (5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000, 60000)
+MAX_SERIES_PER_METRIC = 200
+SERIES_DROPPED = "metrics_series_dropped_total"
+HTTP_METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE"})
 
 _SENSITIVE_KEY = re.compile(r"(pass(word|wd)?|secret|token|credential|authori[sz]ation|api[_-]?key|private[_-]?key|"
                             r"cookie|session|signature|bearer|access[_-]?key|kubeconfig|dsn)", re.I)
@@ -42,7 +52,7 @@ _SECRET_VALUE = re.compile(
     r"\bgithub_pat_[A-Za-z0-9_]{20,}|\bxox[abprs]-[A-Za-z0-9-]{10,}|\bsk-(?:ant-)?[A-Za-z0-9_-]{20,}|"
     r"\bAIza[0-9A-Za-z_-]{30,}|\b[Bb]earer\s+[A-Za-z0-9._~+/=-]{8,}|\b[Bb]asic\s+[A-Za-z0-9+/=]{8,}|"
     r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*|://[^/\s:@]+:[^/\s@]+@)")
-_LABEL = re.compile(r"[^a-z0-9_.:-]")
+_LABEL = re.compile(r"[^a-z0-9_.:/{}<>-]")  # route templates such as /v1/runs/{run_id}/result stay readable
 
 _trace = contextvars.ContextVar("ca_trace", default=(None, None, None))  # (trace_id, span_id, correlation_id)
 
@@ -102,24 +112,41 @@ class Metrics:
         self._counters = {}
         self._gauges = {}
         self._histograms = {}
+        self._series = {}
 
     @staticmethod
     def _key(name, labels):
         return (name, tuple(sorted((str(k), _label_value(v)) for k, v in (labels or {}).items())))
 
+    def _admit(self, store, key):
+        """True if ``key`` may be stored; caller holds the lock. Bounds the label sets of each metric."""
+        if key in store:
+            return True
+        name = key[0]
+        if self._series.get(name, 0) >= MAX_SERIES_PER_METRIC:
+            drop = (SERIES_DROPPED, (("metric", _label_value(name)),))
+            self._counters[drop] = self._counters.get(drop, 0) + 1
+            return False
+        self._series[name] = self._series.get(name, 0) + 1
+        return True
+
     def inc(self, name, labels=None, amount=1):
         key = self._key(name, labels)
         with self._lock:
-            self._counters[key] = self._counters.get(key, 0) + amount
+            if self._admit(self._counters, key):
+                self._counters[key] = self._counters.get(key, 0) + amount
 
     def set(self, name, value, labels=None):
         key = self._key(name, labels)
         with self._lock:
-            self._gauges[key] = value
+            if self._admit(self._gauges, key):
+                self._gauges[key] = value
 
     def observe(self, name, value_ms, labels=None):
         key = self._key(name, labels)
         with self._lock:
+            if not self._admit(self._histograms, key):
+                return
             hist = self._histograms.setdefault(key, {"count": 0, "sum": 0, "buckets": [0] * (len(BUCKETS_MS) + 1)})
             hist["count"] += 1
             hist["sum"] += value_ms
@@ -242,6 +269,65 @@ class Observer:
                 self.metrics.inc("job_failures_total", {"job_type": job_type})
             if latency_ms is not None:
                 self.metrics.observe("job_processing_ms", latency_ms, {"job_type": job_type})
+        except Exception:  # noqa: BLE001
+            self._failed()
+
+    def api_request(self, method, route, status, duration_ms, error=None, request_id=None):
+        """One answered API request. ``route`` is the transport's fixed template; ``error`` a fixed category."""
+        try:
+            method = method if method in HTTP_METHODS else "other"
+            status_class = f"{int(status) // 100}xx" if 100 <= int(status) <= 599 else "other"
+            self.metrics.inc("api_requests_total", {"method": method, "route": route, "status_class": status_class})
+            self.metrics.observe("api_request_duration_ms", duration_ms, {"route": route})
+            if error is not None:
+                self.metrics.inc("api_errors_total", {"route": route, "error": error})
+            with self.correlate(request_id or "-"):
+                self.log("info" if int(status) < 500 else "warning", "api_request", method=method, route=route,
+                         status=int(status), duration_ms=duration_ms, error=error)
+        except Exception:  # noqa: BLE001
+            self._failed()
+
+    def collector_request(self, operation, status, duration_ms, failure=None):
+        """One collector request to the Kubernetes API (``operation`` and ``failure`` are fixed categories)."""
+        try:
+            status_class = f"{int(status) // 100}xx" if isinstance(status, int) and 100 <= status <= 599 else "none"
+            self.metrics.inc("collector_requests_total", {"operation": operation, "status_class": status_class})
+            self.metrics.observe("collector_request_duration_ms", duration_ms, {"operation": operation})
+            if failure is not None:
+                self.metrics.inc("collector_request_failures_total", {"operation": operation, "failure": failure})
+        except Exception:  # noqa: BLE001
+            self._failed()
+
+    def collector_session(self, mode, duration_ms, collections=(), batches=(), restarts=None, reconnects=None,
+                          relists=None, withheld=None, session_ref=None):
+        """One collection session. ``collections``: (resource, outcome, error) categories; ``batches``: (outcome,
+        reason) of every converted acquisition batch; ``withheld``: {code: count} of withheld or dropped items."""
+        try:
+            self.metrics.inc("collector_sessions_total", {"mode": mode})
+            self.metrics.observe("collector_session_duration_ms", duration_ms, {"mode": mode})
+            for resource, outcome, error in collections:
+                self.metrics.inc("collector_collections_total", {"resource": resource, "outcome": outcome,
+                                                                 "error": error or "none"})
+            partial = failed = 0
+            gap_counts = {}
+            for outcome, reason in batches:
+                self.metrics.inc("collector_batches_total", {"outcome": outcome})
+                if outcome in ("partial", "failed", "denied"):
+                    partial += outcome == "partial"
+                    failed += outcome != "partial"
+                    gap_counts[reason or "unspecified"] = gap_counts.get(reason or "unspecified", 0) + 1
+                    self.metrics.inc("collector_gaps_total", {"outcome": outcome, "reason": reason or "unspecified"})
+            for name, value in (("collector_restarts_total", restarts), ("collector_reconnects_total", reconnects),
+                                ("collector_relists_total", relists)):
+                if value:
+                    self.metrics.inc(name, {"mode": mode}, int(value))
+            for code, count in sorted((withheld or {}).items()):
+                if count:
+                    self.metrics.inc("collector_withheld_total", {"code": code}, int(count))
+            with self.correlate(session_ref or "-"):
+                self.log("info", "collector_session", mode=mode, duration_ms=duration_ms,
+                         collections=len(collections), batches=len(batches), partial_batches=partial,
+                         failed_batches=failed, gap_categories=dict(sorted(gap_counts.items())))
         except Exception:  # noqa: BLE001
             self._failed()
 

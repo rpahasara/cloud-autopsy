@@ -113,7 +113,8 @@ def main(mode):
     elif mode == "probe":
         with open("probe.txt", "w", encoding="ascii") as fh:
             fh.write("written in the per-run working directory")
-        emit({"env": sorted(os.environ), "cwd": os.getcwd(), "argv": sys.argv[1:], "stdin_closed": True})
+        fds = sorted(int(f) for f in os.listdir("/proc/self/fd")) if os.path.isdir("/proc/self/fd") else None
+        emit({"env": sorted(os.environ), "cwd": os.getcwd(), "argv": sys.argv[1:], "stdin_closed": True, "fds": fds})
     else:
         return 2
     return 0
