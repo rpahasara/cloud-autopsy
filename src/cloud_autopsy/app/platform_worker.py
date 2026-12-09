@@ -9,25 +9,43 @@ This wires the CA-MS-03 foundations together for verification. It is not the CA-
 integration and activates no real provider.
 """
 
+import time
+
 from ..core import errors as E
 from ..core import protocol as P
 from ..core.errors import PlatformError
+from ..core.observability import Observer
 from ..db import queue, tenancy
 
 ACQUIRE = "adapter.acquire"
 COMPLETED_EVENT = "acquisition.completed"
 
 
-def process_one(worker_db, tenant_id, worker_id, runtime, registry, manifests, entry_points, lease_seconds=60):
+def process_one(worker_db, tenant_id, worker_id, runtime, registry, manifests, entry_points, lease_seconds=60,
+                observer=None):
     """Process at most one claimable ``adapter.acquire`` job of ``tenant_id``. Returns a summary dict or None.
 
     ``manifests`` maps approved manifest digests to decoded ``protocol.Manifest`` objects; ``entry_points``
     maps adapter IDs to approved runtime entry-point names. Nothing in a job payload selects either.
+    ``observer`` (``core.observability.Observer``) is optional; instrumentation never changes the outcome.
     """
+    obs = observer if observer is not None else Observer()
     jobs = queue.claim(worker_db, tenant_id, worker_id, [ACQUIRE], lease_seconds=lease_seconds, limit=1)
     if not jobs:
         return None
     claimed = jobs[0]
+    start = time.monotonic()
+    with obs.correlate(claimed.job_id), obs.span("worker.process_one", job_type=ACQUIRE, attempt=claimed.attempts):
+        summary = _process(worker_db, claimed, tenant_id, runtime, registry, manifests, entry_points, obs)
+        obs.job_outcome(ACQUIRE, summary["outcome"], int((time.monotonic() - start) * 1000))
+        obs.log("info", "job_processed", job_id=claimed.job_id, outcome=summary["outcome"],
+                error=summary.get("error"), tenant_id=tenant_id)
+    if observer is not None:
+        obs.guard(lambda: obs.queue_stats(tenant_id, queue.stats(worker_db, tenant_id)))
+    return summary
+
+
+def _process(worker_db, claimed, tenant_id, runtime, registry, manifests, entry_points, obs):
     try:
         binding = tenancy.load_binding(worker_db, tenant_id, claimed.binding_id)
         manifest = manifests.get(claimed.payload.get("manifest_digest"))
@@ -39,6 +57,7 @@ def process_one(worker_db, tenant_id, worker_id, runtime, registry, manifests, e
         state = queue.fail(worker_db, claimed, exc.code)
         return {"job_id": claimed.job_id, "outcome": "invalid", "error": exc.code, "state": state}
     report = runtime.run(entry, job, registry, binding)
+    obs.adapter_run(report, manifest.adapter_id)
     if report.failure is not None:
         error = report.rejection_code or report.failure
         state = queue.fail(worker_db, claimed, error)

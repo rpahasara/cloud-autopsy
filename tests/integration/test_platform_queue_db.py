@@ -19,6 +19,7 @@ VECTORS = _db.REPO / "src" / "cloud_autopsy" / "core" / "vectors"
 if _db.AVAILABLE:
     from cloud_autopsy.app import platform_worker
     from cloud_autopsy.core import identity as I
+    from cloud_autopsy.core import observability as O
     from cloud_autopsy.core import protocol as P
     from cloud_autopsy.core import registry as R
     from cloud_autopsy.db import queue, tenancy
@@ -309,12 +310,14 @@ class WorkerEndToEndTests(unittest.TestCase):
         cls.reg = R.load((VECTORS / "ca-resource-registry-0.1-synthetic.json").read_bytes())
         doc = json.loads((VECTORS / "synthetic-k8s-adapter-manifest.json").read_bytes().decode("utf-8"))
         cls.manifest = P.decode_manifest(doc, cls.reg)
-        cls.binding = I.Binding("33333333-3333-4333-8333-333333333333", "cccccccc-0000-4000-8000-000000000001",
-                                "k8s", "kind-synthetic", ("c0ffee00-0000-4000-8000-000000000001",),
-                                frozenset({"default", "payments"}))
-        tenancy.create_tenant(cls.admin, cls.binding.tenant_id, "tenant-e2e")
-        tenancy.create_binding(cls.admin, cls.binding)
         cls.runtime = RT.AdapterRuntime()
+
+    def setUp(self):
+        # A fresh synthetic tenant per test, so no test can see or claim another test's jobs or identities.
+        self.binding = I.Binding(str(uuid.uuid4()), str(uuid.uuid4()), "k8s", "kind-synthetic",
+                                 ("c0ffee00-0000-4000-8000-000000000001",), frozenset({"default", "payments"}))
+        tenancy.create_tenant(self.admin, self.binding.tenant_id, "e2e-" + self.binding.tenant_id[:8])
+        tenancy.create_binding(self.admin, self.binding)
 
     @classmethod
     def tearDownClass(cls):
@@ -327,9 +330,10 @@ class WorkerEndToEndTests(unittest.TestCase):
         return queue.enqueue(self.app, self.binding.tenant_id, self.binding.binding_id, "adapter.acquire", key,
                              job.document, max_attempts=max_attempts)[0]
 
-    def step(self, entry):
+    def step(self, entry, observer=None):
         return platform_worker.process_one(self.worker, self.binding.tenant_id, "worker-e2e", self.runtime, self.reg,
-                                           {self.manifest.digest: self.manifest}, {"synthetic-k8s": entry})
+                                           {self.manifest.digest: self.manifest}, {"synthetic-k8s": entry},
+                                           observer=observer)
 
     def test_successful_acquisition_records_identities_and_one_event(self):
         job_id = self.enqueue("acquire-ok")
@@ -357,6 +361,31 @@ class WorkerEndToEndTests(unittest.TestCase):
                          (job_id, "failed", "result_out_of_scope", "failed"))
         with tenancy.tenant_transaction(self.app, self.binding.tenant_id):
             self.assertEqual(self.app.one("SELECT count(*) FROM ca_platform.resource_identity")[0], before)
+
+    def test_observed_processing_leaks_nothing_and_failing_instrumentation_changes_nothing(self):
+        lines = []
+        observer = O.Observer(lines.append, level="debug")
+        self.enqueue("acquire-observed")
+        observed = self.step("synthetic-k8s", observer)
+
+        def broken(_line):
+            raise OSError("synthetic sink failure")
+
+        self.enqueue("acquire-broken-sink")
+        unobserved = self.step("synthetic-k8s", O.Observer(broken))
+        for summary in (observed, unobserved):
+            self.assertEqual((summary["outcome"], summary["resources"]), ("complete", 5))
+        self.assertTrue(lines)
+        tenant = self.binding.tenant_id
+        leaks = [line for line in lines if tenant in line or "pod-default-0001" in line or "64Mi" in line]
+        self.assertEqual(leaks, [])
+        ref = O.tenant_ref(tenant)
+        self.assertEqual(observer.metrics.value("queue_depth", {"tenant": ref, "state": "leased"}), 0)
+        self.assertEqual(observer.metrics.value("jobs_processed_total", {"job_type": "adapter.acquire",
+                                                                         "outcome": "complete"}), 1)
+        events = []
+        queue.relay(self.relay_db, tenant, events.append)
+        self.assertEqual(sorted(e.payload["status"] for e in events), ["complete", "complete"])
 
     def test_job_naming_an_unapproved_manifest_is_failed(self):
         job = P.authorize_job(self.manifest, self.reg, self.binding, str(uuid.uuid4()), ("k8s.core.node",),
