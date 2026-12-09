@@ -15,11 +15,11 @@ Requirement traces, acceptance criteria, verification methods and feature depend
 
 | ID | Feature | Milestone | Release | Status | Basis |
 |---|---|---|---|---|---|
-| CA-FEAT-FND-001 | Record reconciliation: status addenda, issue triage, SECURITY.md visibility correction; integration records for PRs #50 to #53 only if the owner authorizes them | CA-MS-00 | CA-REL-0 | Implemented, pending integration | [CURRENT-STATE §5](CURRENT-STATE.md); [CA-MS-00 record](../platform/ca-ms-00/README.md) |
-| CA-FEAT-FND-002 | Governance closeout: CA-DEC-008 authorities, CA-PAD and CA-OD dispositions, charter amendment | CA-MS-01 | CA-REL-0 | Proposed | CA-DEC-008 (Proposed) |
-| CA-FEAT-FND-003 | Product licence and distribution decision | CA-MS-01 | CA-REL-0 | Planned | CA-P2-001/D2 (open) |
-| CA-FEAT-FND-004 | Tiered dependency policy with per-tier import allowlists | CA-MS-01 | CA-REL-0 | Proposed | `tools/supply_chain/supply_chain.py` import allowlist |
-| CA-FEAT-FND-005 | Licence reviews and advisory scanning | CA-MS-01, CA-MS-04 | CA-REL-0 | Planned | CA-P2-001/D6, D7 |
+| CA-FEAT-FND-001 | Record reconciliation: status addenda, issue triage, SECURITY.md visibility correction; integration records for PRs #50 to #53 only if the owner authorizes them | CA-MS-00 | CA-REL-0 | Implemented (completed with CA-MS-00, PR #55, `aa974a3`) | [CURRENT-STATE §5](CURRENT-STATE.md); [CA-MS-00 record](../platform/ca-ms-00/README.md#completion) |
+| CA-FEAT-FND-002 | Governance closeout: CA-DEC-008 authorities, CA-PAD and CA-OD dispositions, charter amendment | CA-MS-01 | CA-REL-0 | Partially implemented, pending integration: Stage 1 owner dispositions recorded 2026-12-09; Stage 2 specialist dispositions outstanding | CA-DEC-008 (Proposed); [CA-MS-01 record](../platform/ca-ms-01/README.md) |
+| CA-FEAT-FND-003 | Product licence and distribution decision | CA-MS-01 | CA-REL-0 | Blocked: D2 deferred until qualified licensing and legal review (owner disposition E-2, 2026-12-09, pending integration); CA-OD-002 direction approved | CA-P2-001/D2 (open); [licensing package](../platform/ca-ms-01/licensing-distribution.md) |
+| CA-FEAT-FND-004 | Tiered dependency policy with per-tier import allowlists | CA-MS-01 | CA-REL-0 | Partially implemented, pending integration: tiered policy framework approved (E-3, 2026-12-09); per-tier enforcement planned in CA-MS-03 and CA-MS-04; no dependency admitted | `tools/supply_chain/supply_chain.py` import allowlist; [tiered policy](../platform/ca-ms-01/dependency-policy.md) |
+| CA-FEAT-FND-005 | Licence reviews and advisory scanning | CA-MS-01, CA-MS-04 | CA-REL-0 | Blocked (security and licensing reviewers unappointed; D6 not approved) | CA-P2-001/D6, D7 |
 | CA-FEAT-FND-006 | Build provenance and artifact signing | CA-MS-04 | CA-REL-0 | Planned | CA-P2-001/D9 |
 | CA-FEAT-FND-007 | Platform module structure and process roles | CA-MS-03 | CA-REL-0 | Proposed | `src/cloud_autopsy` packages |
 | CA-FEAT-FND-008 | PostgreSQL job queue and outbox | CA-MS-03 | CA-REL-0 | Proposed | — |

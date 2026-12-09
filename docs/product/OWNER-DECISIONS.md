@@ -1,6 +1,6 @@
 # Owner-decision checklist
 
-**Status: PROPOSED. No decision on this page has been taken.** Each item is a recommendation prepared for the product owner's explicit acceptance, as requested in the PR #54 refinement and closeout GOs. The recommendation column states what AU4 Labs engineering recommends; it is **not** a record of approval. An item becomes a decision only when the product owner records it by ID (approved, amended or rejected), with the date, as in §1.1. Recording a decision here does not by itself authorize implementation, activate any account or AI provider, or change any repository setting, licence file or file outside `docs/product`.
+**Status: CA-OD-001 to 008 APPROVED by the product owner on 2026-12-09 (CA-MS-01 Stage 1, reviewed package `1e61ee1`), pending integration; see the [CA-MS-01 Stage 1 dispositions](../platform/ca-ms-01/dispositions.md).** The text below was originally written as proposals and is kept as written: Each item is a recommendation prepared for the product owner's explicit acceptance, as requested in the PR #54 refinement and closeout GOs. The recommendation column states what AU4 Labs engineering recommends; it is **not** a record of approval. An item becomes a decision only when the product owner records it by ID (approved, amended or rejected), with the date, as in §1.1. Recording a decision here does not by itself authorize implementation, activate any account or AI provider, or change any repository setting, licence file or file outside `docs/product`.
 
 Nothing in this package automatically accepts any of the 21 CA-PAD decisions or any existing CA-DEC decision. Each stays Proposed (or at its current recorded status) until the owner, and where required the authority named under CA-DEC-008, records a decision on it by ID.
 
@@ -8,13 +8,16 @@ Nothing in this package automatically accepts any of the 21 CA-PAD decisions or 
 
 | ID | Decision recommended for explicit owner acceptance | Recommendation | Owner response |
 |---|---|---|---|
-| [CA-OD-001](#ca-od-001) | Approve AWS first, Azure second, GCP third | Approve | ☐ Approve ☐ Amend ☐ Reject |
-| [CA-OD-002](#ca-od-002) | Approve a proprietary commercial core as the preferred direction, subject to licensing and legal review | Approve, conditionally | ☐ Approve ☐ Amend ☐ Reject |
-| [CA-OD-003](#ca-od-003) | Approve that no customer data is used for model training by default | Approve | ☐ Approve ☐ Amend ☐ Reject |
-| [CA-OD-004](#ca-od-004) | Approve tenant-specific authorization of each external AI route, in addition to platform security approval | Approve | ☐ Approve ☐ Amend ☐ Reject |
-| [CA-OD-005](#ca-od-005) | Approve self-hosted or dedicated single-tenant initial deployments | Approve | ☐ Approve ☐ Amend ☐ Reject |
-| [CA-OD-006](#ca-od-006) | Approve AU4 Labs-controlled sandbox accounts as the architectural direction, with separately authorized activation and practical spending controls | Approve | ☐ Approve ☐ Amend ☐ Reject |
-| [CA-OD-007](#ca-od-007) | Approve preservation of PR #14 unchanged | Approve | ☐ Approve ☐ Amend ☐ Reject |
+| [CA-OD-001](#ca-od-001) | Approve AWS first, Azure second, GCP third | Approve | **Approved**, 2026-12-09 |
+| [CA-OD-002](#ca-od-002) | Approve a proprietary commercial core as the preferred direction, subject to licensing and legal review | Approve, conditionally | **Approved (direction only; final licensing subject to qualified review)**, 2026-12-09 |
+| [CA-OD-003](#ca-od-003) | Approve that no customer data is used for model training by default | Approve | **Approved**, 2026-12-09 |
+| [CA-OD-004](#ca-od-004) | Approve tenant-specific authorization of each external AI route, in addition to platform security approval | Approve | **Approved**, 2026-12-09 |
+| [CA-OD-005](#ca-od-005) | Approve self-hosted or dedicated single-tenant initial deployments | Approve | **Approved**, 2026-12-09 |
+| [CA-OD-006](#ca-od-006) | Approve AU4 Labs-controlled sandbox accounts as the architectural direction, with separately authorized activation and practical spending controls | Approve | **Approved (direction and spending controls; activation by separate GO)**, 2026-12-09 |
+| [CA-OD-007](#ca-od-007) | Approve preservation of PR #14 unchanged | Approve | **Approved**, 2026-12-09 |
+| [CA-OD-008](#ca-od-008) | Adopt the master roadmap as the living product plan, with conditions (added in CA-MS-01 preparation) | Approve | **Approved**, 2026-12-09 |
+
+Individual decision records with authority, conditions, blocked milestones and residual risk are in the [CA-MS-01 owner-decision records](../platform/ca-ms-01/owner-decisions.md) (prepared 2026-12-09, pending integration).
 
 ### 1.1 How a decision is recorded
 
@@ -35,7 +38,7 @@ Nothing in this package automatically accepts any of the 21 CA-PAD decisions or 
 - **Proposal.** Prefer a proprietary commercial licence for the product core, distributed as a self-hosted licence and as AU4 Labs dedicated deployments. Whether any component (for example the offline report verifier or the adapter SDK) is published under an open licence is a separate later decision.
 - **Conditions.** Subject to licence and legal review, and to the CA-P2-001/D2 decision process (CA-MS-01). The licensing reviewer required by CA-DEC-008 must be named first.
 - **Affects.** CA-P2-001/D2, [CA-OQ-001](RISK-REGISTER.md), dependency licence policy (CA-PAD-003), CA-FEAT-FND-003, COM-001.
-- **Does not authorize.** Any change to repository licence files or repository visibility. The repository is currently public and SECURITY.md says private ([CURRENT-STATE §5](CURRENT-STATE.md)); that inconsistency is a CA-MS-00 item, and visibility stays as it is until the owner decides separately.
+- **Does not authorize.** Any change to repository licence files or repository visibility. The repository is public; the SECURITY.md inconsistency was corrected in CA-MS-00 ([CURRENT-STATE §5](CURRENT-STATE.md)), and visibility stays as it is until the owner decides separately.
 
 ### <a id="ca-od-003"></a>CA-OD-003 No customer data for model training by default
 
@@ -68,20 +71,26 @@ Nothing in this package automatically accepts any of the 21 CA-PAD decisions or 
 - **Affects.** [CA-OQ-011](RISK-REGISTER.md), CA-MS-00.
 - **Does not authorize.** Any action on PR #14.
 
+### <a id="ca-od-008"></a>CA-OD-008 Master roadmap adopted as the living product plan
+
+- **Proposal.** Adopt [MASTER-ROADMAP](MASTER-ROADMAP.md) as the living product plan: release scopes, milestone order and dependency graph as a plan only. Each milestone still needs its own GO; adoption approves no CA-PAD or CA-DEC decision; changes go through documentation PRs under the [documentation lifecycle](README.md#documentation-lifecycle); CA-MS-02 stays a parallel track.
+- **Affects.** Every milestone GO after CA-MS-01. Full record: [CA-MS-01 owner decisions](../platform/ca-ms-01/owner-decisions.md#ca-od-008).
+- **Does not authorize.** Any milestone, account, provider or implementation.
+
 ## 2. Other decisions waiting for the owner
 
 These already exist in the package or earlier records. They are listed so that the review has one checklist.
 
 | Item | Decision needed | Where | Blocks |
 |---|---|---|---|
-| Universal direction | Approve, amend or reject [CA-PAD-001](DECISION-REGISTER.md#pad-001) formally, and the charter amendment it proposes | DECISION-REGISTER | Everything outside the Phase 1 charter |
-| CA-PAD-002 to 021 | Approve, amend or reject each, by ID | DECISION-REGISTER | The milestones that cite them |
-| CA-DEC-008 | Name the approval authorities (requirement, security, risk acceptance, licensing, independent evaluation) | [ADR CA-DEC-008](../architecture/adr/CA-DEC-008.md) | CA-MS-01; every security gate; S2 |
-| CA-P2-001/D1 to D11 | Disposition each, including D2 (licence and distribution) | [CA-P2-001 decisions](../phase2/ca-p2-001/decisions-required.md) | CA-MS-01, CA-MS-04 |
+| Universal direction | Approve, amend or reject [CA-PAD-001](DECISION-REGISTER.md#pad-001) formally, and the charter amendment it proposes. **Approved 2026-12-09: CA-PAD-001 option 2; charter Amendment 1 appended** | DECISION-REGISTER | Everything outside the Phase 1 charter |
+| CA-PAD-002 to 021 | Approve, amend or reject each, by ID. **Dispositioned 2026-12-09 (approved, split or deferred) ([record](../platform/ca-ms-01/dispositions.md#architecture))** | DECISION-REGISTER | The milestones that cite them |
+| CA-DEC-008 | Name the approval authorities (requirement, security, risk acceptance, licensing, independent evaluation). **Partial owner-role disposition 2026-12-09; independent roles unappointed; ADR stays Proposed** | [ADR CA-DEC-008](../architecture/adr/CA-DEC-008.md) | CA-MS-01; every security gate; S2 |
+| CA-P2-001/D1 to D11 | Disposition each, including D2 (licence and distribution). **Dispositioned 2026-12-09; D2 deferred; specialist items pending ([record](../platform/ca-ms-01/dispositions.md#historical))** | [CA-P2-001 decisions](../phase2/ca-p2-001/decisions-required.md) | CA-MS-01, CA-MS-04 |
 | 007c/D1, 007c/D9, S2 | Appoint roles, provision trusted PostgreSQL, obtain specialist acceptance | [CA-P2-007c protocol](../phase2/ca-p2-007/ca-p2-007c-protocol.md) | CA-MS-02, CA-MS-33, therefore CA-REL-4 |
-| Roadmap | Approve, amend or reject the release scopes and milestone order in [MASTER-ROADMAP](MASTER-ROADMAP.md) | MASTER-ROADMAP | Any milestone GO |
-| First GOs | Decide whether to issue GOs for CA-MS-00 and CA-MS-01 ([MASTER-ROADMAP §4](MASTER-ROADMAP.md#recommended-first-milestones)) | MASTER-ROADMAP | All implementation |
-| Retrospective records | Authorize, or not, integration records for PRs #50 to #53 | CA-MS-00 | Record reconciliation |
+| Roadmap | Approve, amend or reject the release scopes and milestone order in [MASTER-ROADMAP](MASTER-ROADMAP.md). **Approved 2026-12-09 as CA-OD-008** | MASTER-ROADMAP | Any milestone GO |
+| First GOs | Decide whether to issue GOs for CA-MS-00 and CA-MS-01 ([MASTER-ROADMAP §4](MASTER-ROADMAP.md#recommended-first-milestones)). **CA-MS-00 completed; CA-MS-01 Stage 1 dispositioned** | MASTER-ROADMAP | All implementation |
+| Retrospective records | Authorize, or not, integration records for PRs #50 to #53. **Authorized and recorded in CA-MS-00** | CA-MS-00 | Record reconciliation |
 | Open questions | Answer [CA-OQ-001 to 013](RISK-REGISTER.md) | RISK-REGISTER | Named milestones |
 | Requirement gaps | Approve requirements for FIN-007, FIN-008 (allocation method, budgets and chargeback) and COM-003 (billing provider and invoicing); not to be invented before then | [TRACEABILITY §4](TRACEABILITY.md#requirement-gaps) | The CA-MS-16 and CA-MS-18 GOs; not CA-REL-0 to 4 |
 

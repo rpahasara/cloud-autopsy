@@ -286,7 +286,7 @@ Each milestone records eleven fields: objective, features, dependencies, prerequ
 | Security implications | Correct the repository visibility statement in SECURITY.md (GitHub reports the repository as public); confirm no sensitive content in public history |
 | Acceptance criteria | Each stale item in CURRENT-STATE §5 resolved by an addendum or a status update; integration records for PRs #50 to #53 only if the owner authorizes them; issues #1 to #10 triaged with a comment each, closed only by owner decision; PR #14 unchanged |
 | Verification | Documentation validators; owner review |
-| Current status | Implemented, pending integration and owner acceptance (2026-12-09): branch `docs/ca-ms-00-record-reconciliation`; evidence in the [CA-MS-00 record](../platform/ca-ms-00/README.md). Not complete until integrated and accepted |
+| Current status | Completed: integrated by PR #55 (merge commit `aa974a3`, 2026-12-09; push CI run 48272337423, both required jobs passed) and accepted as completed by the product owner in the CA-MS-01 GO of 2026-12-09. Evidence in the [CA-MS-00 record](../platform/ca-ms-00/README.md#completion) |
 | Release target | CA-REL-0 |
 | Outstanding risks | CA-PRISK-010 |
 
@@ -302,7 +302,7 @@ Each milestone records eleven fields: objective, features, dependencies, prerequ
 | Security implications | Without named reviewers, S2 and every security gate stay blocked |
 | Acceptance criteria | Recorded decision (approved, amended or rejected) for each CA-PAD and CA-OD; charter amendment recorded or explicitly deferred; CA-P2-001/D2 decided; tiered dependency policy approved |
 | Verification | Decision records with dates and authorities |
-| Current status | Proposed |
+| Current status | **Stage 1 dispositioned; Stage 2 specialist reviews outstanding; milestone not complete** (owner dispositions 2026-12-09, pending integration: [record](../platform/ca-ms-01/dispositions.md)). Remaining blockers: security reviewer, licensing reviewer or counsel, independent architecture reviewer and other specialists ([Stage 2](../platform/ca-ms-01/dispositions.md#stage-2)) |
 | Release target | CA-REL-0 |
 | Outstanding risks | CA-PRISK-007, CA-PRISK-011 |
 
@@ -328,8 +328,8 @@ Each milestone records eleven fields: objective, features, dependencies, prerequ
 |---|---|
 | Objective | Restructure into platform modules and process roles while preserving every existing behaviour byte for byte |
 | Features | CA-FEAT-FND-007, CA-FEAT-FND-008, CA-FEAT-FND-009, CA-FEAT-FND-011, CA-FEAT-ING-001, CA-FEAT-ING-003, CA-FEAT-URM-001, CA-FEAT-URM-002 |
-| Dependencies | CA-MS-01 |
-| Prerequisites | GO; CA-PAD-002 to 006 dispositioned |
+| Dependencies | CA-MS-01 (Stage 1 integrated and accepted, under the staged exception F-1 recorded 2026-12-09; [record](../platform/ca-ms-01/dispositions.md#f-1)) |
+| Prerequisites | Its own separate internal engineering GO; CA-MS-01 Stage 1 integrated and accepted; CA-PAD-002 to 006, 008 and 013 (tenant key) dispositioned (done 2026-12-09, pending integration). Under F-1 the scope is limited to internal synthetic-data engineering: module structure and import boundaries, resource identity and type registry, adapter protocol, PostgreSQL queue and outbox, tenant-aware schema foundations, additive migrations, platform observability foundations. Conditions: no new third-party dependency, real credential, cloud or AI integration, customer or production data, or CI or branch-protection change; no claim that new security boundaries are independently verified; security-sensitive changes recorded for later specialist review |
 | Architecture decisions | CA-PAD-002, 004, 005, 006, 008, 013 |
 | Security implications | Tenant key introduced before any customer data exists; new database roles least-privilege; row-level security as one layer only |
 | Acceptance criteria | Contract profiles 1 to 5, rule profiles 1 to 4 and migrations 0001 to 0010 byte-identical; all existing tests and kind jobs green; new migrations additive; queue, adapter protocol 0.1, resource identity and type registry 0.1 with vectors |
@@ -345,7 +345,7 @@ Each milestone records eleven fields: objective, features, dependencies, prerequ
 | Objective | Raise SSDLC controls to platform level before external code and data arrive |
 | Features | CA-FEAT-FND-005, CA-FEAT-FND-006, CA-FEAT-FND-010, CA-FEAT-FND-012, CA-FEAT-FND-013, CA-FEAT-PSEC-001, CA-FEAT-PSEC-005 |
 | Dependencies | CA-MS-01, CA-MS-03 |
-| Prerequisites | Security reviewer named |
+| Prerequisites | Security reviewer named (mandatory; unchanged by the F-1 staged exception), plus every other applicable specialist approval |
 | Architecture decisions | CA-PAD-003, 009 |
 | Security implications | Advisory scanning and provenance (CA-P2-001/D6 and D9); database TLS; retention, purge and audit log foundations; platform threat model |
 | Acceptance criteria | Advisory scanning in CI; signed build artifacts; database TLS; purge and tombstones for the existing store (CA-DEC-005 as dispositioned); audit log module; threat model with PTB boundaries reviewed |

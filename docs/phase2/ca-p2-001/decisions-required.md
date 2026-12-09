@@ -24,3 +24,21 @@ None of these decisions is made by this change. Each one names who decides, what
 - The frozen engine at `c21b50d` is not rewritten.
 - PRs #11–#14 and all truth and fixture pins are preserved.
 - No gate, ADR or authorization is marked approved.
+
+## <a id="dispositions-2026-12-09"></a>Owner dispositions (addendum, 2026-12-09)
+
+Recorded by the product owner in the CA-MS-01 Stage 1 GO, against the reviewed package at `1e61ee1` ([Stage 1 dispositions](../../platform/ca-ms-01/dispositions.md#historical); [classification](../../platform/ca-ms-01/historical-decisions.md#ca-p2-001)). The table above is kept as originally proposed. No historical gate is passed by these dispositions; implementation is not treated as approval.
+
+| ID | Disposition |
+|---|---|
+| D1 | Superseded by subsequent owner GOs. Gates D and I remain unpassed |
+| D2 | Deferred until qualified licensing and legal review (E-2); the preferred proprietary commercial direction is recorded as CA-OD-002 |
+| D3 | Pending: security reviewer acceptance outstanding |
+| D4 | Accepted: the contracts layer is standard-library only |
+| D5 | Pending: security reviewer acceptance outstanding |
+| D6 | Pending: security reviewer acceptance outstanding. GitHub secret scanning, push protection and private vulnerability reporting are owner-approved separately (G-1 to G-3), execution pending |
+| D7 | Partially disposed: the product owner is confirmed as dependency upgrade owner only; licensing and security reviewer appointments outstanding |
+| D8 | Pending: independent architecture reviewer acceptance outstanding |
+| D9 | Deferred to the first shipped artifact (CA-MS-04) |
+| D10 | Pending: security reviewer acceptance outstanding; the CI-only exception stays recorded |
+| D11 | Obsolete: resolved by controlled integrations into `main` |

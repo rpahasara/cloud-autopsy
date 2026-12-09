@@ -1,6 +1,6 @@
 # CA-MS-00 Record reconciliation (milestone record)
 
-**Status: IMPLEMENTED, PENDING INTEGRATION AND OWNER ACCEPTANCE.** Documentation and issue triage only. This record is not an approval, a gate disposition, a security acceptance or a decision on any CA-OD, CA-PAD or CA-DEC item.
+**Status: COMPLETED (2026-12-09)**, see [§7](#completion). Originally recorded as implemented, pending integration and owner acceptance. Documentation and issue triage only. This record is not an approval, a gate disposition, a security acceptance or a decision on any CA-OD, CA-PAD or CA-DEC item.
 
 | Field | Value |
 |---|---|
@@ -110,3 +110,11 @@ Each issue received one comment headed `CA-MS-00 reconciliation (2026-12-09)` an
 - **Historical visibility before 2026-11-09**: cannot be verified from available records.
 - **The GO texts for PRs #50–#53** are not in the repository; the retrospective records rest on Git and GitHub evidence.
 - **CA-MS-00 completion**: this milestone becomes complete only when this PR is integrated and the owner accepts it ([documentation lifecycle](../../product/README.md#documentation-lifecycle)).
+
+## <a id="completion"></a>7. Completion (addendum, 2026-12-09)
+
+- **Integration.** PR #55 was integrated on 2026-12-09T09:35:35Z under the owner's CA-MS-00 controlled-integration GO: normal merge commit `aa974a322ffcf7443008b85172512d93571514d2`, parents `6adfd94` (previous `main`) and `3f9216e` (reviewed head). The merged tree `828a83e` equals the reviewed head's tree.
+- **Preservation.** Annotated tags `ca/main-before-integration-6adfd94` and `ca/pr-55-3f9216e`; backup bundle `cloud-autopsy-before-pr55-integration-20261209-150502.bundle` (157 refs), SHA-256 `09084380cdfa263d22dda792b93e3402baf9253f98a914ee228810387843e3ca`, verified.
+- **CI.** PR run 48269251597 (8/8 passed); push run 48272337423: `offline-checks` and `db-integration` passed, the six PR-only jobs skipped by design.
+- **Post-integration checks.** Issues #1–#10 open with one reconciliation comment each; PR #14 unchanged at `890a03d`; archived evidence, the `7796c08` manifest and the 57 earlier tags unchanged; D12 locked; CA-DEC-006 Proposed; ruleset 27133931 unchanged.
+- **Acceptance.** The product owner accepted CA-MS-00 as completed in the CA-MS-01 GO of 2026-12-09, after independently verifying the integration, tree identity and push CI. That acceptance covers this milestone only: it approves no CA-OD, CA-PAD or CA-DEC decision and closes no issue.

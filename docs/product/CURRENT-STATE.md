@@ -2,7 +2,7 @@
 
 **Status: PROPOSED inventory**, verified against the repository at `main` `72dac1142b732a1caf4b5d3033f03aff742fe162` on 2026-12-08.
 
-**Update (2026-12-09, CA-MS-00, pending integration).** `main` is now `6adfd94` (PR #54 added `docs/product` only, so the capability inventory below is unchanged). The ten stale records in §5 have been reconciled by dated addenda on branch `docs/ca-ms-00-record-reconciliation` ([CA-MS-00 record](../platform/ca-ms-00/README.md)). Until that branch is integrated, the historical records on `main` still carry their old wording.
+**Update (2026-12-09, CA-MS-00 completed).** `main` is now `aa974a3`. PRs #54 and #55 changed documentation only, so the capability inventory below is unchanged. The ten stale records in §5 were reconciled by dated addenda in PR #55 ([CA-MS-00 record](../platform/ca-ms-00/README.md)); the product owner accepted CA-MS-00 as completed on 2026-12-09.
 
 **Method.** Three read-only reviews were run, one each over governance documents, source code and CI, and Phase 2 records. Their key claims were then spot-checked against the code:
 - the synthesis mode;
@@ -146,14 +146,14 @@ Every piece was built under the product owner's synthetic-only pre-gate developm
 
 | Item | State | Reference |
 |---|---|---|
-| Product charter, SRS 0.4.0, requirement matrix | Draft, not approved; all 36 requirements Draft | [charter](../product-charter.md), [SRS](../srs.md) |
-| CA-DEC-001 to 008 | All Proposed; none accepted | [ADR register](../architecture/adr/README.md) |
+| Product charter, SRS 0.4.0, requirement matrix | Draft, not approved; all 36 requirements Draft. Charter Amendment 1 (universal platform scope) approved and appended 2026-12-09, pending integration; it expands no runtime permission | [charter](../product-charter.md), [SRS](../srs.md) |
+| CA-DEC-001 to 008 | All Proposed; none accepted (CA-DEC-008 has a partial owner-role disposition, 2026-12-09) | [ADR register](../architecture/adr/README.md) |
 | CA-DEC-006 (evaluation and security gates) | Proposed (D2 and D7 are scoped dispositions for 007c only) | [protocol](../phase2/ca-p2-007/ca-p2-007c-protocol.md) |
-| CA-DEC-008 approval authorities | Not appointed | [traceability](../traceability.md) |
+| CA-DEC-008 approval authorities | Owner roles confirmed 2026-12-09 (partial disposition, pending integration); every independent role unappointed; ADR stays Proposed | [traceability](../traceability.md), [authority register](../platform/ca-ms-01/authority-register.md) |
 | Gates D, I, E | Not passed | [completion checklist](../reviews/phase1d/completion-checklist.md) |
 | CA-READY-001 to 008 | Open | [outstanding risks](../reviews/phase1d/outstanding-risks.md) |
 | CA-RISK-001 to 011 | Open, none accepted | [risk register](../security/risk-register.md) |
-| CA-P2-001 decisions D1 to D11, including D2 (the product's own license and distribution model) | Open | [decisions required](../phase2/ca-p2-001/decisions-required.md) |
+| CA-P2-001 decisions D1 to D11, including D2 (the product's own license and distribution model) | Dispositioned 2026-12-09, pending integration: D1 superseded, D4 accepted, D7 partial, D9 deferred, D11 obsolete, D2 deferred; D3, D5, D6, D8, D10 awaiting specialists | [decisions required](../phase2/ca-p2-001/decisions-required.md), [historical matrix](../platform/ca-ms-01/historical-decisions.md) |
 | 007c protocol D1 to D14 | D1 appointments pending; D8, D10 to D14 approved and in scope; D12 lock in force | [protocol](../phase2/ca-p2-007/ca-p2-007c-protocol.md) |
 | T1 to T7, S1 to S2 | Frozen; unchanged | protocol |
 
@@ -180,7 +180,7 @@ These obligations are preserved unchanged. The roadmap carries them as milestone
 
 These were reported here and intentionally **not** corrected in the documentation package, so that it did not rewrite historical records. Correcting them is milestone CA-MS-00.
 
-**Reconciliation (2026-12-09, CA-MS-00, pending integration):** all ten items are resolved by dated addenda, status notes, retrospective integration records, a corrected SECURITY.md and README, and one comment per issue. No historical conclusion was rewritten. The item-by-item evidence and resolution are in the [CA-MS-00 reconciliation matrix](../platform/ca-ms-00/README.md#matrix). The list below is kept as found.
+**Reconciliation (2026-12-09, CA-MS-00, completed; PR #55, `aa974a3`):** all ten items are resolved by dated addenda, status notes, retrospective integration records, a corrected SECURITY.md and README, and one comment per issue. No historical conclusion was rewritten. The item-by-item evidence and resolution are in the [CA-MS-00 reconciliation matrix](../platform/ca-ms-00/README.md#matrix). The list below is kept as found.
 
 1. **R2 status headers.** The R2 implementation plan, R2 proposal and D8 record still say "implemented in a draft PR… nothing is merged" or "not implemented". PR #53 was merged on 2026-12-08 (`72dac11`) under the "Final R2 integration and milestone closeout" GO. The protocol's D14 section lists "integrating PR #53" as not authorized *by D14*. That remains accurate: integration was authorized by the later GO, which is not recorded in the repository.
 2. **Integration records stop at PR #48.** [integration.md](../phase2/integration.md) has no record for PRs #50 to #53. #52 (`c134522`) and #53 (`72dac11`) were normal merge commits.
