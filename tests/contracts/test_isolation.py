@@ -18,7 +18,11 @@ DB_PACKAGE = _support.PACKAGE / "db"
 # The local read-only API (CA-P2-006b) reads its grants file and the ca_engine secret file; it
 # reaches the database only through the db subpackage and may not import the driver either.
 # The read-only collector (CA-P2-004e) reads its CA and token files and writes its sanitized outputs.
-IO_PACKAGES = (DB_PACKAGE, _support.PACKAGE / "app", _support.PACKAGE / "api", _support.PACKAGE / "collector")
+# The adapter worker runtime (CA-MS-03, ING-003) starts fixed child processes and creates per-run working
+# directories. It is added here explicitly; no rule for an existing package is relaxed. The platform core
+# (``core``) is not an I/O package: it stays under the no-file-access rule.
+IO_PACKAGES = (DB_PACKAGE, _support.PACKAGE / "app", _support.PACKAGE / "api", _support.PACKAGE / "collector",
+               _support.PACKAGE / "worker")
 # Exact identifiers that contain a forbidden substring but name something else: the designed
 # read-only evaluation database role is not the ca_eval evaluator package.
 ALLOWED_IDENTIFIERS = ("ca_evaluator",)
