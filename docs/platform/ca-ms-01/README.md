@@ -1,97 +1,87 @@
-# CA-MS-01 Governance and authority closeout: decision-preparation package
+# CA-MS-01 Governance and authority closeout
 
-**Status: PREPARED FOR OWNER DISPOSITION. No decision in this package is approved.** CA-MS-01 is **not complete**: it is complete only when every required disposition is recorded, including those that need independent specialists who are not appointed. This package is documentation only.
+**Status: STAGE 1 DISPOSITIONED; STAGE 2 SPECIALIST REVIEWS OUTSTANDING; MILESTONE NOT COMPLETE.** The product owner recorded the Stage 1 dispositions on 2026-12-09 against the reviewed package at `1e61ee1` ([Stage 1 dispositions](dispositions.md)). They are pending integration of this PR. CA-MS-01 completes only when the Stage 2 specialist dispositions are recorded, or the owner explicitly defers a Stage 2 item to a named later milestone with its downstream gate kept. This milestone is documentation only.
 
 | Field | Value |
 |---|---|
 | Milestone | [CA-MS-01](../../product/MASTER-ROADMAP.md#ca-ms-01), release CA-REL-0 |
 | Features | CA-FEAT-FND-002, CA-FEAT-FND-003, CA-FEAT-FND-004, CA-FEAT-FND-005 |
 | Requirements and obligations | CA-OBL-007, CA-OBL-008, CA-OBL-010; CA-PRQ-ENT-008; CA-SEC-011 ([TRACEABILITY](../../product/TRACEABILITY.md)) |
-| Authorization | Owner's CA-MS-01 preparation GO, 2026-12-09: preparation and review of governance decisions only; no blanket approval and no satisfaction of specialist prerequisites |
+| Authorization | Owner's CA-MS-01 preparation GO and Stage 1 dispositions GO, both 2026-12-09 |
 | Baseline | `main` at `aa974a322ffcf7443008b85172512d93571514d2` |
-| Branch | `docs/ca-ms-01-governance-preparation` |
+| Branch | `docs/ca-ms-01-governance-preparation` (PR #56) |
 | Risks addressed | [CA-PRISK-007](../../product/RISK-REGISTER.md), CA-PRISK-011 |
 
 ## Contents
 
-| # | Deliverable | Record |
-|---|---|---|
-| 1 | Owner decisions CA-OD-001 to 007, and CA-OD-008 (master roadmap adoption) | [owner-decisions.md](owner-decisions.md) |
-| 2 | Review of CA-PAD-001 to 021 | [architecture-decisions.md](architecture-decisions.md) |
-| 3 | Historical decision disposition matrix (D1 to D11, CA-DEC-001 to 008) | [historical-decisions.md](historical-decisions.md) |
-| 4, 5 | Approval authority register and specialist appointment requirements | [authority-register.md](authority-register.md) |
-| 6 | Proposed charter amendment | [charter-amendment.md](charter-amendment.md) |
-| 7 | Licensing and distribution package | [licensing-distribution.md](licensing-distribution.md) |
-| 8 | Tiered dependency policy | [dependency-policy.md](dependency-policy.md) |
-| 9 | Repository security and issue recommendations | [repository-security.md](repository-security.md) |
-| 10 | Milestone dependency and blocker matrix | [§1](#blockers) |
-| 11 | Owner approval checklist | [§2](#checklist) |
-| 12 | Next steps toward CA-MS-03 | [§3](#next-steps) |
+| # | Deliverable | Record | State |
+|---|---|---|---|
+| — | **Stage 1 owner dispositions** | [dispositions.md](dispositions.md) | Recorded 2026-12-09 |
+| — | Execution instructions for approved repository actions | [execution-instructions.md](execution-instructions.md) | Prepared, **not executed** |
+| 1 | Owner decisions CA-OD-001 to 008 | [owner-decisions.md](owner-decisions.md) | All approved (002 direction only; 006 activation by separate GO) |
+| 2 | CA-PAD-001 to 021 | [architecture-decisions.md](architecture-decisions.md) | 21 dispositioned: 10 approved, 2 approved with security acceptance pending, 6 split, 3 deferred |
+| 3 | Historical decisions (D1 to D11, CA-DEC-001 to 008) | [historical-decisions.md](historical-decisions.md) | Dispositioned; no gate passed |
+| 4, 5 | Authority register and appointment requirements | [authority-register.md](authority-register.md) | Owner roles confirmed; independent roles unappointed |
+| 6 | Charter Amendment 1 | [charter-amendment.md](charter-amendment.md), appended to the [charter](../../product-charter.md) | Approved |
+| 7 | Licensing and distribution | [licensing-distribution.md](licensing-distribution.md) | D2 deferred; CA-OD-002 direction approved |
+| 8 | Tiered dependency policy | [dependency-policy.md](dependency-policy.md) | Framework approved; nothing admitted |
+| 9 | Repository security and issues | [repository-security.md](repository-security.md) | Approved; execution pending separate authorization |
+| 10 | Blocker matrix | [§1](#blockers) | Updated |
+| 11 | Owner checklist | [§2](#checklist) | Stage 1 recorded |
+| 12 | Next steps | [§3](#next-steps) | Updated |
 
-Also recorded in this change: **CA-MS-00 completion** (PR #55, merge commit `aa974a3`, push CI run 48272337423, owner acceptance in the CA-MS-01 GO), in MASTER-ROADMAP, FEATURE-CATALOG, CURRENT-STATE, TRACEABILITY, RISK-REGISTER, the product README and the [CA-MS-00 record](../ca-ms-00/README.md#completion).
+Also recorded: **CA-MS-00 completion** (PR #55, `aa974a3`, push run 48272337423, owner acceptance), in the product documents and the [CA-MS-00 record](../ca-ms-00/README.md#completion).
 
 ## <a id="blockers"></a>1. Milestone dependency and blocker matrix (CA-REL-0 and CA-REL-1)
 
-"Owner-clearable" blockers can be removed by owner dispositions alone. "Specialist" blockers need an appointment that does not exist.
+The **security-reviewer appointment** is one blocker: it is the hard prerequisite to *start* CA-MS-04. The **additional specialist obligations** are separate: they are acceptances that later gates need, and an appointment alone does not satisfy them.
 
-| Milestone | Depends on | Owner-clearable blockers | Specialist blockers | Status |
-|---|---|---|---|---|
-| CA-MS-00 | — | — | — | **Completed** (PR #55) |
-| CA-MS-01 | CA-MS-00 | CA-OD-001 to 008; owner-sufficient CA-PAD dispositions; owner roles (CA-DEC-008 part); charter amendment; D1, D4, D7 (upgrade owner), D11; dependency policy framework | Security reviewer; licensing reviewer (D2); independent architecture reviewer (D8, CA-DEC-002/003) | Decision package prepared; **dispositions outstanding** |
-| CA-MS-02 | CA-MS-01 | — | 007c/D1 roles; 007c/D9 trusted PostgreSQL; S2 specialist acceptance; D12 lock | Blocked (parallel track; not started) |
-| CA-MS-03 | CA-MS-01 | GO; CA-PAD-002, 003, 004, 005, 006, 008, 013 (tenant key) dispositioned | None for internal synthetic work, **if** the staged option (checklist F-1) is approved; otherwise all of CA-MS-01 | Blocked on CA-MS-01 |
-| CA-MS-04 | CA-MS-01, CA-MS-03 | GO; CA-PAD-003 | **Security reviewer named** (hard prerequisite); CA-PAD-009 security acceptance | Blocked |
-| CA-MS-05 | CA-MS-03, CA-MS-04 | GO | Via CA-MS-04 | Blocked |
-| CA-MS-06 | CA-MS-03, CA-MS-04 | GO; CA-OD-006; sandbox account GO | Via CA-MS-04; SDK licence review | Blocked |
-| CA-MS-07 | CA-MS-03, CA-MS-04, CA-MS-06 | GO; CA-OD-001; sandbox GO | Via CA-MS-04 | Blocked |
-| CA-MS-08 to 11, 28, 29 | Chains through CA-MS-05 to 07 | GO; CA-PAD-012 (renderer, CA-MS-10); CA-PAD-015 (CA-MS-11) | Via CA-MS-04; renderer licence review | Blocked |
-| CA-MS-12 (CA-REL-2) | All CA-REL-1 milestones | GO; CA-PAD-020 | D2 (licensing), legal review, security reviewer | Blocked |
+| Milestone | Depends on | Owner blockers remaining | Security-reviewer appointment | Additional specialist obligations at later gates | Status |
+|---|---|---|---|---|---|
+| CA-MS-00 | — | — | — | — | **Completed** (PR #55) |
+| CA-MS-01 | CA-MS-00 | None (Stage 1 recorded) | Needed for Stage 2 | Security acceptances (D3, D5, D6, D10; CA-DEC-004, 005; CA-PAD-008 sandbox, 009, 010); licensing (D2, licence reviews); independent architecture (D8; CA-DEC-002, 003) | **Stage 1 dispositioned; not complete** |
+| CA-MS-02 | CA-MS-01 | — | — | 007c/D1 roles; 007c/D9; S2 acceptance; D12 lock | Blocked (parallel track) |
+| CA-MS-03 | CA-MS-01 Stage 1 integrated and accepted (F-1) | **Its own internal engineering GO** | Not required under F-1 | Security-sensitive changes recorded for later specialist review (CA-MS-04 threat model) | Not started; may receive a GO after this PR is integrated and accepted |
+| CA-MS-04 | CA-MS-01, CA-MS-03 | GO | **Required to start** | Security acceptance of CA-PAD-009 and the CA-PAD-008 sandbox; D6 tooling; CA-DEC-005 with the database and privacy specialist; licensing review of any new tool | Blocked |
+| CA-MS-05 | CA-MS-03, CA-MS-04 | GO | Via CA-MS-04 | Credential acceptance (CA-PAD-009) before real clusters | Blocked |
+| CA-MS-06 | CA-MS-03, CA-MS-04 | GO; sandbox account GO (CA-OD-006) | Via CA-MS-04 | SDK licence and security review (T2) | Blocked |
+| CA-MS-07 | CA-MS-03, 04, 06 | GO; sandbox GO | Via CA-MS-04 | As CA-MS-06 | Blocked |
+| CA-MS-08 to 11, 28, 29 | Chains through CA-MS-05 to 07 | GO; CA-PAD-015 at CA-MS-11 | Via CA-MS-04 | Renderer licence review (CA-MS-10); identity security review (CA-MS-11) | Blocked |
+| CA-MS-12 (CA-REL-2) | All CA-REL-1 milestones | GO; CA-PAD-020 | Via CA-MS-04 | D2 (licensing and legal); legal review of agreements; independent architecture review before external data; penetration test before customer data | Blocked |
 
-Longest path unchanged: CA-MS-00 → 01 → 03 → 04 → 05 → … → 30 ([MASTER-ROADMAP](../../product/MASTER-ROADMAP.md)). The single binding constraint on that path after owner dispositions is the **security reviewer appointment** (CA-MS-04).
+The longest path is unchanged in shape. After Stage 1, the binding constraint on the main path is the **security-reviewer appointment** at CA-MS-04; the licensing and independent architecture obligations bind later, at CA-MS-06, CA-MS-10 and CA-REL-2.
 
-## <a id="checklist"></a>2. Owner approval checklist
+## <a id="checklist"></a>2. Owner checklist (Stage 1 recorded 2026-12-09)
 
-Each line is a separate decision, recorded by ID. Ticking a line here is not a decision; the owner's written disposition is.
+| Item | Disposition |
+|---|---|
+| A-1 Owner roles; Low and Medium risk acceptance | ☑ Approved |
+| A-2 Independent roles unappointed; gates blocked; CA-DEC-008 partial | ☑ Approved |
+| B-1 to B-8 CA-OD-001 to 008 | ☑ All approved (B-2 direction only; B-6 activation by separate GO) |
+| C-1 Priority 1 CA-PAD | ☑ Approved as recorded |
+| C-2 CA-PAD-009, 010 | ☑ Design direction approved; security acceptance pending |
+| C-3 Priority 2 and 3 CA-PAD | ☑ Approved, split or deferred as recorded |
+| D-1, D-2 Historical decisions | ☑ Approved as recorded |
+| E-1 Charter Amendment 1 | ☑ Approved; appended |
+| E-2 D2 deferral | ☑ Approved |
+| E-3 Dependency policy framework | ☑ Approved |
+| F-1 Staged disposition | ☑ Approved with restrictions ([§5.1](dispositions.md#f-1)) |
+| G-1 to G-8 Repository security and issues | ☑ Approved; **execution not authorized** ([instructions](execution-instructions.md)) |
 
-**A. Authorities**
-- ☐ A-1: Confirm Ravindu Pahasara for product ownership, requirements authority, engineering leadership, architecture leadership, repository maintenance and dependency upgrade ownership, with the limits in the [register](authority-register.md#owner-roles); and whether the owner may accept Low and Medium risks.
-- ☐ A-2: Record every role in [register §2](authority-register.md#independent-roles) as unappointed, and the gates they block as Blocked.
+Exact wording, scope and conditions of every disposition are in the [Stage 1 record](dispositions.md); it governs where this summary differs.
 
-**B. Owner decisions** ([records](owner-decisions.md))
-- ☐ B-1 CA-OD-001 ☐ B-2 CA-OD-002 (direction only) ☐ B-3 CA-OD-003 ☐ B-4 CA-OD-004 ☐ B-5 CA-OD-005 ☐ B-6 CA-OD-006 ☐ B-7 CA-OD-007 ☐ B-8 CA-OD-008 (roadmap adoption)
+## <a id="next-steps"></a>3. Next steps
 
-**C. Architecture decisions** ([review](architecture-decisions.md#summary)), each approve, amend, reject or defer
-- ☐ C-1: Priority 1 owner-sufficient: CA-PAD-001, 002, 003 (framework), 004, 005 (A), 006, 008 (protocol), 013 (tenant key), 014, 021.
-- ☐ C-2: Approve design direction, security acceptance pending: CA-PAD-009, 010.
-- ☐ C-3: Priority 2 and 3: CA-PAD-011 (export-only), 012 (canonical document), 016 (rule format), 017 (direction), 018, 019; defer 007, 015, 020.
-
-**D. Historical decisions** ([matrix](historical-decisions.md))
-- ☐ D-1: Append dispositions: D1 superseded, D11 obsolete, D4 accepted, D7 upgrade owner confirmed.
-- ☐ D-2: Record D2, D3, D5, D6, D8, D10 and CA-DEC-001 to 005, 007 as awaiting specialists; D9 deferred; CA-DEC-006 stays Proposed.
-
-**E. Charter, licensing, dependencies**
-- ☐ E-1: Approve, amend or defer [charter Amendment 1](charter-amendment.md).
-- ☐ E-2: Record CA-P2-001/D2 as **deferred** until counsel or the licensing reviewer is appointed ([package](licensing-distribution.md)).
-- ☐ E-3: Approve the [tiered dependency policy](dependency-policy.md) framework (no dependency admitted).
-
-**F. Prerequisite change (needs explicit separate approval)**
-- ☐ F-1: Approve the [staged CA-MS-01 disposition](authority-register.md#staged-disposition), allowing a CA-MS-03 GO after Stage 1 under the stated conditions. Without F-1, CA-MS-03 waits for all of CA-MS-01.
-
-**G. Repository security and issues** ([recommendations](repository-security.md)), each separately
-- ☐ G-1 R-07 private vulnerability reporting ☐ G-2 R-05 secret scanning ☐ G-3 R-06 push protection ☐ G-4 R-01 close #1 ☐ G-5 R-02 close #8 ☐ G-6 R-03 keep others open ☐ G-7 R-08 noreply email ☐ G-8 R-09 scanner in CA-MS-04
-
-## <a id="next-steps"></a>3. Proposed next steps toward CA-MS-03
-
-1. Owner records dispositions for checklist sections A to E (a documentation PR records them, appending to the original records).
-2. Owner decides F-1. If approved, CA-MS-01 is recorded as **Stage 1 dispositioned, not complete**.
-3. Owner seeks a qualified security reviewer and a licensing reviewer or counsel (appointment needs the evidence in [register §3](authority-register.md#appointment-requirements)). This is the binding constraint for CA-MS-04 and everything after.
-4. Owner decides the repository security items (G), which add controls without code changes.
-5. With F-1 and the Priority 1 dispositions, a separate CA-MS-03 GO can authorize: platform module layout and import boundaries (FND-007), queue (ENB-002), adapter protocol 0.1 with the Kubernetes collector as first adapter, resource identity and type registry 0.1, and tenant key columns — all synthetic, additive and byte-identical for existing contracts, rules and migrations.
-6. CA-MS-04 starts only after a security reviewer is named.
+1. Owner reviews and, separately, approves integration of PR #56. The Stage 1 dispositions take effect as recorded decisions on integration and acceptance.
+2. Owner separately authorizes, if wished, the repository actions X-1 to X-6 ([instructions](execution-instructions.md)), then a documentation PR records the results and updates SECURITY.md.
+3. A separate **CA-MS-03 internal engineering GO** may then be issued, limited to the F-1 scope and conditions.
+4. Owner seeks a qualified security reviewer (needed to start CA-MS-04) and a licensing reviewer or counsel, with the appointment evidence in [register §3](authority-register.md#appointment-requirements).
+5. Stage 2 dispositions are recorded as each reviewer is appointed and reviews.
+6. A separate documentation change promotes the approved CA-PAD decisions into ADR files, as the decision register requires ([dispositions §7](dispositions.md)).
 
 ## <a id="invariants"></a>4. Invariants for this change
 
-- Documentation only: Markdown under `docs/`. No product source, contract, migration, deployment, CI workflow, branch protection, licence file or repository setting changed.
+- Documentation only: Markdown under `docs/`. No product source, contract, migration, deployment, CI workflow, branch protection, licence file, inventory, repository setting, visibility or author configuration changed.
 - No issue closed; PR #14 unchanged at `890a03d`; all tags, archived evidence, candidate `7796c08` and its manifest preserved.
 - D12 locked; T1–T7 and S1–S2 unchanged; CA-DEC-006 Proposed; no K1–K4 or independent evaluation.
-- No CA-OD, CA-PAD or CA-DEC decision accepted; no evaluator or reviewer appointed; no account created; no AI provider activated; CA-MS-02, 03 and 04 not begun.
+- No reviewer or evaluator appointed; no account created; no AI provider or route activated; no dependency admitted; CA-MS-02, 03 and 04 not begun.

@@ -70,5 +70,6 @@
 
 ## 8. Decision record
 
-- **CA-P2-001/D2:** ☐ Decided ☐ Deferred. Licence model: — . Distribution: — . Counsel or reviewer: **unappointed**. Date: — .
-- Owner approval alone is **not sufficient** for D2. The owner can record CA-OD-002 as the preferred direction now.
+- **CA-P2-001/D2:** **Deferred** until qualified licensing and legal review (E-2, 2026-12-09, reviewed head `1e61ee1`). Counsel or reviewer: **unappointed**.
+- **CA-OD-002:** approved as the preferred proprietary commercial direction only (2026-12-09).
+- Owner approval alone is **not sufficient** for D2. No licence file, header, visibility or contributor policy changes.

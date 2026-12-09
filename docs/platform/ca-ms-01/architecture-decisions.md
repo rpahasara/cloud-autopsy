@@ -1,6 +1,6 @@
 # CA-MS-01 review of platform architecture decisions CA-PAD-001 to 021 (proposed)
 
-**Status: PROPOSED. No CA-PAD decision is approved by this review.** It re-reads each decision in the [decision register](../../product/DECISION-REGISTER.md) against `main` at `aa974a3` and the [product requirements](../../product/PRODUCT-REQUIREMENTS.md), and recommends a disposition. Not every decision is recommended for approval now: some are split, and some deferred to the milestone that first needs them.
+**Status: DISPOSITIONED (2026-12-09), pending integration.** The owner recorded a disposition for all 21 decisions in the CA-MS-01 Stage 1 GO, following these recommendations ([Stage 1 dispositions](dispositions.md#architecture)). Every specialist condition below is preserved. The review text is kept as originally proposed: It re-reads each decision in the [decision register](../../product/DECISION-REGISTER.md) against `main` at `aa974a3` and the [product requirements](../../product/PRODUCT-REQUIREMENTS.md), and recommends a disposition. Not every decision is recommended for approval now: some are split, and some deferred to the milestone that first needs them.
 
 **Disposition vocabulary.**
 - **Approve:** accept the recommended option as the governing decision.
@@ -38,7 +38,7 @@ Priority 1 decisions are cited by CA-MS-01, CA-MS-03 or CA-MS-04 ([MASTER-ROADMA
 | [017](#pad-017) | Metrics, logs and traces | 3 | Split: approve direction; defer adapter specifics to CA-MS-14 | 2 | Yes | CA-MS-14 |
 | [020](#pad-020) | Control-plane hosting | 3 | Defer to CA-MS-12 GO | — | No (security baseline) | CA-MS-12 |
 
-Tally: 10 approve (CA-PAD-003 in principle), 2 approve with security acceptance pending, 6 split (counting CA-PAD-017's direction-only approval), 3 deferred. **Nothing is accepted until the owner records each disposition by ID.**
+Tally: 10 approve (CA-PAD-003 in principle), 2 approve with security acceptance pending, 6 split (counting CA-PAD-017's direction-only approval), 3 deferred. **Recorded 2026-12-09:** the owner adopted each recommendation as stated, with CA-PAD-010 adding the condition to preserve provider-agnostic routing for local inference and separately approved external APIs, with no provider, route or egress authorized.
 
 ## 2. Decisions
 

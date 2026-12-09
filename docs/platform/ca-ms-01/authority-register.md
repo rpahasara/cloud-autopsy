@@ -1,6 +1,6 @@
 # CA-MS-01 approval authority register (CA-DEC-008 preparation, proposed)
 
-**Status: PROPOSED.** No appointment on this page is in effect until the product owner confirms it by ID. Roles marked **Unappointed** have no incumbent: no name, qualification, independence declaration or acceptance is recorded, and none is assumed. Every gate that depends on an unappointed role is **Blocked**.
+**Status: OWNER ROLES CONFIRMED (A-1), INDEPENDENT ROLES RECORDED AS UNAPPOINTED (A-2), 2026-12-09, pending integration** ([Stage 1 dispositions](dispositions.md#authorities)). Originally proposed. CA-DEC-008 has a partial owner-role disposition only; the ADR is not Accepted. Roles marked **Unappointed** have no incumbent: no name, qualification, independence declaration or acceptance is recorded, and none is assumed. Every gate that depends on an unappointed role is **Blocked**.
 
 **AI systems are not authorities.** ChatGPT, Claude or any other AI system, including the one that prepared this register, is never an independent security, licensing, legal, architecture or evaluation authority, never a reviewer of record, and never counts towards an independence requirement. AI output may assist a named human reviewer; the human's recorded disposition is what counts.
 
@@ -12,7 +12,7 @@ Rules carried from [CA-DEC-008](../../architecture/adr/CA-DEC-008.md) and the [P
 
 ## <a id="owner-roles"></a>1. Roles proposed for the product owner
 
-The GO proposes Ravindu Pahasara (repository owner `rpahasara`) for the following roles. Each is **proposed**, pending the owner's explicit confirmation (checklist item A-1 in the [package index](README.md#checklist)).
+Ravindu Pahasara (repository owner `rpahasara`) was **confirmed** for the following roles by A-1 on 2026-12-09. A-1 also authorizes documented acceptance of **Low and Medium** residual risks within the owner's authority, provided it waives no mandatory control, independent review or release gate.
 
 | Role | Proposed incumbent | Scope | Limits |
 |---|---|---|---|
@@ -34,7 +34,7 @@ The GO proposes Ravindu Pahasara (repository owner `rpahasara`) for the followin
 | Independent architecture and distributed-systems reviewer | D8 contract terms; CA-DEC-002, 003; review of CA-PAD-002, 004 before CA-REL-2 | A qualified person other than the author | **Unappointed** | Formal acceptance of D8 and CA-DEC-002/003 |
 | Database and privacy-lifecycle specialist | CA-DEC-005 retention and deletion; same-run integrity; tombstones | May be combined with the architecture or security reviewer | **Unappointed** | CA-DEC-005 acceptance; CA-MS-04 purge acceptance |
 | Evaluation and benchmarking reviewer (evaluation and gate reviewer) | CA-DEC-006, 007; evaluation gates | Cannot solely approve ground truth or scorer they authored | **Unappointed** | Gate E; CA-DEC-006 and 007 acceptance |
-| Risk acceptance authority (High risks) | Any High residual-risk acceptance; gate changes | A second person independent of the proposer | **Unappointed** | Any High-risk acceptance. The owner may accept Low and Medium risks if confirmed in A-1 |
+| Risk acceptance authority (High risks) | Any High residual-risk acceptance; gate changes | A second person independent of the proposer | **Unappointed** | Any High-risk acceptance. The owner may accept documented Low and Medium risks (A-1) |
 | CA-P2-007c roles: scenario author, truth custodian and reviewer, scorer 1, scorer 2, adjudicator | Independent evaluation (007c/D1) | As defined in the [007c protocol §3](../../phase2/ca-p2-007/ca-p2-007c-protocol.md) | **Unappointed. Not to be appointed under this GO** | CA-MS-02, CA-MS-33, CA-REL-4 |
 | Legal counsel (commercial and data handling) | Pilot and customer agreements (CA-PRQ-COM-003); terms; contributor agreements | Qualified counsel | **Unappointed** | CA-MS-12, CA-MS-30 |
 | External penetration tester | CA-PRQ-PSEC-002 | External firm or individual | Not yet needed | First customer data (CA-REL-2) |
@@ -71,12 +71,12 @@ None of these exists for any role in §2 today.
 
 ## <a id="staged-disposition"></a>5. Is a staged disposition possible without weakening controls?
 
-**Yes, if the owner explicitly approves it.** The roadmap makes CA-MS-01 depend on a security reviewer and a licensing reviewer. A formally scoped two-stage disposition would be:
+**Approved with restrictions (F-1, 2026-12-09)**: the scope and conditions as recorded are in the [Stage 1 dispositions §5.1](dispositions.md#f-1), which govern where they differ from this analysis. The roadmap makes CA-MS-01 depend on a security reviewer and a licensing reviewer. A formally scoped two-stage disposition would be:
 
 - **Stage 1 (owner):** every item in §4 marked "Yes" is recorded. CA-MS-01 is recorded as **partially dispositioned, not complete**.
 - **Stage 2 (specialists):** each "No" item is recorded when its reviewer is appointed. CA-MS-01 is complete only after Stage 2, or after the owner explicitly defers a Stage 2 item to a named later milestone with its blocker kept.
 
-**What it would change.** Only one prerequisite: CA-MS-03 (platform core foundation) could receive a GO after Stage 1 instead of after all of CA-MS-01. This is a prerequisite change, so **it is not made here**; it needs separate explicit approval (checklist item F-1).
+**What it would change.** Only one prerequisite: CA-MS-03 (platform core foundation) could receive a GO after Stage 1 instead of after all of CA-MS-01. F-1 made this prerequisite change: CA-MS-03 may receive a separate internal engineering GO after Stage 1 is integrated and accepted.
 
 **Why it does not weaken existing controls**, provided the conditions below hold:
 - CA-MS-03 is internal restructuring on synthetic data, with contract profiles, rule profiles and migrations 0001 to 0010 byte-identical;

@@ -1,6 +1,6 @@
 # CA-MS-01 tiered dependency and supply-chain policy (CA-FEAT-FND-004 and 005, proposed)
 
-**Status: PROPOSED.** This policy elaborates [CA-PAD-003](architecture-decisions.md#pad-003) option 3 on top of the existing [CA-P2-001 dependency policy](../../phase2/ca-p2-001/dependency-policy.md), which stays in force. It installs, enables or approves **nothing**: no dependency, scanner or GitHub setting is added at this stage. Mechanical enforcement of the tier boundaries is implementation work for CA-MS-03 (CA-FEAT-FND-007) and CA-MS-04 (CA-FEAT-FND-005, 006).
+**Status: FRAMEWORK APPROVED by the owner (E-3, with CA-PAD-003 framework only, 2026-12-09), pending integration.** No dependency admission, installation, licensing change or scanner activation is authorized. This policy elaborates [CA-PAD-003](architecture-decisions.md#pad-003) option 3 on top of the existing [CA-P2-001 dependency policy](../../phase2/ca-p2-001/dependency-policy.md), which stays in force. It installs, enables or approves **nothing**: no dependency, scanner or GitHub setting is added at this stage. Mechanical enforcement of the tier boundaries is implementation work for CA-MS-03 (CA-FEAT-FND-007) and CA-MS-04 (CA-FEAT-FND-005, 006).
 
 ## <a id="today"></a>1. Baseline enforced today
 
@@ -57,7 +57,7 @@ Not in place: advisory or vulnerability scanning (D6), container image scanning,
 
 ## <a id="ownership"></a>6. Upgrade ownership
 
-- **Dependency upgrade owner:** the product owner (proposed, [authority register](authority-register.md#owner-roles)), for every tier. The four inventory entries now marked "Unassigned" would be updated when the owner confirms.
+- **Dependency upgrade owner:** the product owner, confirmed by A-1 and D7 on 2026-12-09 ([authority register](authority-register.md#owner-roles)), for every tier. The four inventory entries marked "Unassigned" in `supply-chain/dependency-inventory.json` are not edited by this documentation change; aligning them is a later supply-chain change.
 - **Licence approvals:** licensing reviewer only (**unappointed**).
 - **Security approvals and advisory triage of Critical or High:** security reviewer only (**unappointed**).
 

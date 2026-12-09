@@ -1,6 +1,6 @@
 # Proposed charter amendment: Amendment 1 (CA-PAD-001)
 
-**Status: PROPOSED. Not approved.** This is the text proposed for appending to the [Phase 1 product charter](../../product-charter.md) if the owner approves [CA-PAD-001](architecture-decisions.md#pad-001). Until then the charter is unchanged, and it remains the governing scope for the existing engine and the CA-P2-007c evaluation. The owner has accepted the universal multi-cloud direction **in principle** only (PR #54 review); that is not approval of this amendment.
+**Status: APPROVED by the owner (E-1, 2026-12-09); appended to the charter in this change, pending integration.** Originally proposed as the text for appending to the [Phase 1 product charter](../../product-charter.md) if the owner approves [CA-PAD-001](architecture-decisions.md#pad-001). Until then the charter is unchanged, and it remains the governing scope for the existing engine and the CA-P2-007c evaluation. The owner has accepted the universal multi-cloud direction **in principle** only (PR #54 review); that is not approval of this amendment.
 
 When approved, the text below is appended to `docs/product-charter.md` as a dated section. The existing charter text is not edited.
 

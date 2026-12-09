@@ -1,10 +1,10 @@
 # Decision register: proposed product architecture decisions
 
-**Status: every decision below is PROPOSED.** None is approved, and none accepts, supersedes or edits CA-DEC-001 to 008, which all remain Proposed. Approval must be explicit, by ID, and recorded by the product owner. Security-relevant decisions also need the security reviewer once CA-DEC-008 appoints one. Approving a decision does not authorize implementation; each milestone needs its own GO.
+**Status: dispositioned by the product owner on 2026-12-09 (CA-MS-01 Stage 1, reviewed package `1e61ee1`), pending integration; see the [CA-MS-01 Stage 1 dispositions](../platform/ca-ms-01/dispositions.md) and the Disposition column below.** Each specialist condition stays attached: a decision marked "security acceptance pending" or depending on a specialist cannot be relied on as a security control until that specialist records acceptance. The dispositions do not accept, supersede or edit CA-DEC-001 to 008, which remain Proposed (CA-DEC-008 has a partial owner-role disposition). Approving a decision does not authorize implementation; each milestone needs its own GO. Original status text: every decision below was PROPOSED; approval had to be explicit, by ID, and recorded by the product owner.
 
 The product owner has accepted the universal multi-cloud direction **in principle** (PR #54 review, revision 2). That is not approval of CA-PAD-001 or any other decision below. Revision 2 updates the release references in CA-PAD-011, 014, 015, 019 and 020 to the revised release scopes; the owner-level choices it raised are in [OWNER-DECISIONS](OWNER-DECISIONS.md).
 
-**CA-MS-01 review (2026-12-09, pending integration).** Recommended dispositions for all 21 decisions, with authorities, blocked milestones and residual risks, are in the [CA-MS-01 architecture decision review](../platform/ca-ms-01/architecture-decisions.md). They are recommendations; every decision below remains Proposed.
+**CA-MS-01 review and dispositions (2026-12-09, pending integration).** The [CA-MS-01 architecture decision review](../platform/ca-ms-01/architecture-decisions.md) gives authorities, blocked milestones and residual risks; the owner's dispositions followed it. **ADR promotion:** the rule below (promotion into an ADR file when approved) has not yet been applied; until a separate documentation change does so ([CA-OQ-012](RISK-REGISTER.md)), the CA-PAD ID and the disposition record are authoritative.
 
 When a decision is approved, it is promoted into an ADR file using [the template](../architecture/adr/ADR-000-template.md), with the next free CA-DEC number. Its `CA-PAD` ID is kept as an alias.
 
@@ -22,33 +22,35 @@ Popular technologies (microservices, Kubernetes hosting, graph databases, vector
 
 ## Index
 
-| ID | Decision | Recommendation | Existing ADR affected |
-|---|---|---|---|
-| [CA-PAD-001](#pad-001) | Adopt the universal platform vision; amend the Phase 1 charter | Adopt as long-term direction; keep the Phase 1 charter for the existing engine until amended | Charter; CA-DEC-001 |
-| [CA-PAD-002](#pad-002) | Overall architecture style | Modular monolith with process separation along trust boundaries | — |
-| [CA-PAD-003](#pad-003) | Language and dependency policy | Python core stays standard-library first; vetted dependencies allowed per isolated component | CA-P2-001/D4 |
-| [CA-PAD-004](#pad-004) | Universal resource model | Extend evidence contracts with a versioned resource identity and type registry | CA-DEC-002 |
-| [CA-PAD-005](#pad-005) | System of record, graph and history storage | PostgreSQL for records, relationships and temporal history; no graph database yet | CA-DEC-002 |
-| [CA-PAD-006](#pad-006) | Work distribution and event transport | PostgreSQL-backed job queue and outbox; no broker yet | — |
-| [CA-PAD-007](#pad-007) | Long-running workflow orchestration | Typed state machines in PostgreSQL; no workflow engine yet | — |
-| [CA-PAD-008](#pad-008) | Provider adapter model | Out-of-process adapters behind a versioned adapter protocol | CA-DEC-001 |
-| [CA-PAD-009](#pad-009) | Credentials and identity for acquisition | Workload identity federation and short-lived credentials; no long-lived keys | CA-DEC-001 |
-| [CA-PAD-010](#pad-010) | AI authority and model boundary | AI proposes; deterministic validation decides; model gateway | CA-DEC-004 |
-| [CA-PAD-011](#pad-011) | Remediation authority | Separate remediation plane; approvals bound to a plan digest | Charter out-of-scope list |
-| [CA-PAD-012](#pad-012) | Report rendering | Canonical report document; HTML as primary render; PDF from HTML in an isolated renderer | — |
-| [CA-PAD-013](#pad-013) | Multi-tenancy model | Pooled tenancy with tenant key on every row and row-level security; silo option for enterprise | CA-DEC-002, CA-DEC-005 |
-| [CA-PAD-014](#pad-014) | Deployment sequence | Single-tenant (self-hosted or AU4 Labs dedicated) through the first commercial release; hybrid multi-tenant SaaS as a separately gated option | CA-P2-001/D2 |
-| [CA-PAD-015](#pad-015) | Human identity and authorization | OIDC first, SAML for enterprise; role plus scope authorization extending run grants | — |
-| [CA-PAD-016](#pad-016) | Policy evaluation | Typed, versioned in-house rule format; evaluate an external policy engine at a measured trigger | — |
-| [CA-PAD-017](#pad-017) | Metrics, logs and traces | Query customers' existing observability as evidence sources; do not become a time-series store | CA-DEC-001 |
-| [CA-PAD-018](#pad-018) | Search, retrieval and vectors | PostgreSQL full-text search; no vector database; re-evaluate with AI retrieval needs | — |
-| [CA-PAD-019](#pad-019) | Initial multi-cloud MVP scope | Kubernetes, AWS and Azure, bounded resource set, change-centric RCA | — |
-| [CA-PAD-020](#pad-020) | Hosting of the SaaS control plane | Plain VMs or managed containers first; Kubernetes hosting only when operations need it | — |
-| [CA-PAD-021](#pad-021) | Documentation and identifier governance | `docs/product` is the product blueprint; phase records stay authoritative for their scope | — |
+| ID | Decision | Recommendation | Existing ADR affected | Disposition (2026-12-09) |
+|---|---|---|---|---|
+| [CA-PAD-001](#pad-001) | Adopt the universal platform vision; amend the Phase 1 charter | Adopt as long-term direction; keep the Phase 1 charter for the existing engine until amended | Charter; CA-DEC-001 | Approved: option 2 |
+| [CA-PAD-002](#pad-002) | Overall architecture style | Modular monolith with process separation along trust boundaries | — | Approved: option C, internal engineering |
+| [CA-PAD-003](#pad-003) | Language and dependency policy | Python core stays standard-library first; vetted dependencies allowed per isolated component | CA-P2-001/D4 | Approved: option 3 framework only; no dependency admitted |
+| [CA-PAD-004](#pad-004) | Universal resource model | Extend evidence contracts with a versioned resource identity and type registry | CA-DEC-002 | Approved: option 3, internal synthetic scope |
+| [CA-PAD-005](#pad-005) | System of record, graph and history storage | PostgreSQL for records, relationships and temporal history; no graph database yet | CA-DEC-002 | Approved: option A; object storage deferred |
+| [CA-PAD-006](#pad-006) | Work distribution and event transport | PostgreSQL-backed job queue and outbox; no broker yet | — | Approved: option 1 |
+| [CA-PAD-007](#pad-007) | Long-running workflow orchestration | Typed state machines in PostgreSQL; no workflow engine yet | — | Deferred to CA-MS-26 |
+| [CA-PAD-008](#pad-008) | Provider adapter model | Out-of-process adapters behind a versioned adapter protocol | CA-DEC-001 | Approved: option 2 protocol design; sandbox security acceptance outstanding |
+| [CA-PAD-009](#pad-009) | Credentials and identity for acquisition | Workload identity federation and short-lived credentials; no long-lived keys | CA-DEC-001 | Design direction approved; security acceptance pending |
+| [CA-PAD-010](#pad-010) | AI authority and model boundary | AI proposes; deterministic validation decides; model gateway | CA-DEC-004 | Design direction approved; security acceptance pending; no provider, route or egress |
+| [CA-PAD-011](#pad-011) | Remediation authority | Separate remediation plane; approvals bound to a plan digest | Charter out-of-scope list | Approved: export-only direction; execution and autonomy deferred |
+| [CA-PAD-012](#pad-012) | Report rendering | Canonical report document; HTML as primary render; PDF from HTML in an isolated renderer | — | Approved: canonical report document; renderer deferred |
+| [CA-PAD-013](#pad-013) | Multi-tenancy model | Pooled tenancy with tenant key on every row and row-level security; silo option for enterprise | CA-DEC-002, CA-DEC-005 | Approved: tenant-key foundation only; isolation model deferred |
+| [CA-PAD-014](#pad-014) | Deployment sequence | Single-tenant (self-hosted or AU4 Labs dedicated) through the first commercial release; hybrid multi-tenant SaaS as a separately gated option | CA-P2-001/D2 | Approved: option 3 |
+| [CA-PAD-015](#pad-015) | Human identity and authorization | OIDC first, SAML for enterprise; role plus scope authorization extending run grants | — | Deferred to CA-MS-11 |
+| [CA-PAD-016](#pad-016) | Policy evaluation | Typed, versioned in-house rule format; evaluate an external policy engine at a measured trigger | — | Approved: deterministic rule format; authorization engine deferred |
+| [CA-PAD-017](#pad-017) | Metrics, logs and traces | Query customers' existing observability as evidence sources; do not become a time-series store | CA-DEC-001 | Approved: integration direction; adapter specifics deferred |
+| [CA-PAD-018](#pad-018) | Search, retrieval and vectors | PostgreSQL full-text search; no vector database; re-evaluate with AI retrieval needs | — | Approved |
+| [CA-PAD-019](#pad-019) | Initial multi-cloud MVP scope | Kubernetes, AWS and Azure, bounded resource set, change-centric RCA | — | Approved: option 2 |
+| [CA-PAD-020](#pad-020) | Hosting of the SaaS control plane | Plain VMs or managed containers first; Kubernetes hosting only when operations need it | — | Deferred to CA-MS-12 |
+| [CA-PAD-021](#pad-021) | Documentation and identifier governance | `docs/product` is the product blueprint; phase records stay authoritative for their scope | — | Approved as written |
 
 ---
 
 ## <a id="pad-001"></a>CA-PAD-001: Adopt the universal platform vision and amend the charter
+
+**Disposition (2026-12-09, owner):** Approved: option 2. [Record](../platform/ca-ms-01/dispositions.md#architecture).
 
 **Context.** The Phase 1 [charter](../product-charter.md) and SRS §2.3 put these out of scope: multi-cloud breadth, remediation, multi-tenancy, billing, and production deployment. CA-DEC-001 excludes cloud-provider APIs. The 2026-12-08 GO sets a long-term vision that includes all of these.
 
@@ -69,6 +71,8 @@ Popular technologies (microservices, Kubernetes hosting, graph databases, vector
 **Review triggers.** Any change to the permanent exclusions.
 
 ## <a id="pad-002"></a>CA-PAD-002: Overall architecture style
+
+**Disposition (2026-12-09, owner):** Approved: option C, internal engineering. [Record](../platform/ca-ms-01/dispositions.md#architecture).
 
 **Context.** Today the product is a library plus CLIs and a loopback server, built as one Python package. The platform needs:
 - continuous acquisition from many providers;
@@ -103,6 +107,8 @@ Modules communicate through versioned contracts and PostgreSQL. A module is extr
 
 ## <a id="pad-003"></a>CA-PAD-003: Language and dependency policy
 
+**Disposition (2026-12-09, owner):** Approved: option 3 framework only; no dependency admitted. [Record](../platform/ca-ms-01/dispositions.md#architecture).
+
 **Context.** The product is standard-library-only Python. The one exception is pg8000, confined to `db/`. CA-P2-001/D4 (contracts standard-library only) is Proposed. Provider APIs are large, and their signing schemes (AWS SigV4, Azure AD tokens, GCP OAuth) and pagination are non-trivial. PDF rendering and a production web server are also hard with the standard library alone.
 
 **Alternatives.**
@@ -122,6 +128,8 @@ Modules communicate through versioned contracts and PostgreSQL. A module is extr
 
 ## <a id="pad-004"></a>CA-PAD-004: Universal resource model
 
+**Disposition (2026-12-09, owner):** Approved: option 3, internal synthetic scope. [Record](../platform/ca-ms-01/dispositions.md#architecture).
+
 **Context.** Evidence identity is `{source_id, cluster_id, namespace, observation_kind, source_uid, source_version}`, which is Kubernetes-shaped. The platform needs stable identity across providers, accounts, subscriptions, projects, regions and tenants, plus relationships and history.
 
 **Alternatives.**
@@ -138,6 +146,8 @@ Modules communicate through versioned contracts and PostgreSQL. A module is extr
 **Review triggers.** A resource category whose identity cannot be expressed; cross-provider identity collisions in testing.
 
 ## <a id="pad-005"></a>CA-PAD-005: System of record, graph and history storage
+
+**Disposition (2026-12-09, owner):** Approved: option A; object storage deferred. [Record](../platform/ca-ms-01/dispositions.md#architecture).
 
 **Context.** CA-DEC-002 (Proposed) chooses PostgreSQL with JSONB and append-only discipline, and "no graph database or object store in MVP". The platform needs a dependency graph, temporal history (what the state was at time T), large raw payloads and reports.
 
@@ -161,6 +171,8 @@ Modules communicate through versioned contracts and PostgreSQL. A module is extr
 
 ## <a id="pad-006"></a>CA-PAD-006: Work distribution and event transport
 
+**Disposition (2026-12-09, owner):** Approved: option 1. [Record](../platform/ca-ms-01/dispositions.md#architecture).
+
 **Context.** Continuous discovery, event ingestion, engine runs and report jobs need a durable queue. A broker (Kafka, NATS, RabbitMQ, SQS) is the popular default.
 
 **Alternatives.**
@@ -174,6 +186,8 @@ Modules communicate through versioned contracts and PostgreSQL. A module is extr
 
 ## <a id="pad-007"></a>CA-PAD-007: Long-running workflow orchestration
 
+**Disposition (2026-12-09, owner):** Deferred to CA-MS-26. [Record](../platform/ca-ms-01/dispositions.md#architecture).
+
 **Context.** Remediation execution, scheduled reports and multi-step discovery need durable, resumable workflows. Temporal or Step Functions are common choices.
 
 **Alternatives.**
@@ -186,6 +200,8 @@ Modules communicate through versioned contracts and PostgreSQL. A module is extr
 **Review triggers.** More than about 20 distinct workflow types, or a need for complex compensation graphs the state-machine library cannot express clearly.
 
 ## <a id="pad-008"></a>CA-PAD-008: Provider adapter model
+
+**Disposition (2026-12-09, owner):** Approved: option 2 protocol design; sandbox security acceptance outstanding. [Record](../platform/ca-ms-01/dispositions.md#architecture).
 
 **Context.** Acquisition is one in-process Kubernetes collector. The platform needs many providers, each with its own APIs, rate limits, permissions and failure modes, plus third-party extensibility later.
 
@@ -201,6 +217,8 @@ Modules communicate through versioned contracts and PostgreSQL. A module is extr
 **Security implications.** Each adapter has a sandbox (separate OS user or container, no inbound network, outbound allowlist to provider endpoints only) and a credential scoped to its declared reads.
 
 ## <a id="pad-009"></a>CA-PAD-009: Credentials and identity for acquisition
+
+**Disposition (2026-12-09, owner):** Design direction approved; security acceptance pending. [Record](../platform/ca-ms-01/dispositions.md#architecture).
 
 **Alternatives.**
 1. **Customers paste long-lived keys.** Simple, but high risk and hard to rotate.
@@ -220,6 +238,8 @@ Modules communicate through versioned contracts and PostgreSQL. A module is extr
 **Security implications.** Defines PTB-3 and PTB-8 in [SECURITY-ARCHITECTURE](SECURITY-ARCHITECTURE.md). Least-privilege policy templates are published per adapter and verified by automated permission tests, as the existing kind 403 tests do.
 
 ## <a id="pad-010"></a>CA-PAD-010: AI authority and model boundary
+
+**Disposition (2026-12-09, owner):** Design direction approved; security acceptance pending; no provider, route or egress. [Record](../platform/ca-ms-01/dispositions.md#architecture).
 
 **Context.** CA-DEC-004 (Proposed):
 - synthesis disabled or local;
@@ -243,6 +263,8 @@ SEC-002 forbids exposing tools to model output. The vision requires advanced AI-
 
 ## <a id="pad-011"></a>CA-PAD-011: Remediation authority
 
+**Disposition (2026-12-09, owner):** Approved: export-only direction; execution and autonomy deferred. [Record](../platform/ca-ms-01/dispositions.md#architecture).
+
 **Context.** The charter and SRS exclude remediation and Kubernetes write permissions. The vision includes human-approved and policy-preauthorized remediation.
 
 **Alternatives.**
@@ -261,6 +283,8 @@ SEC-002 forbids exposing tools to model output. The vision requires advanced AI-
 
 ## <a id="pad-012"></a>CA-PAD-012: Report rendering
 
+**Disposition (2026-12-09, owner):** Approved: canonical report document; renderer deferred. [Record](../platform/ca-ms-01/dispositions.md#architecture).
+
 **Alternatives.**
 1. **PDF library in-process** (ReportLab, a BSD-licensed option, or WeasyPrint, also BSD-licensed). Mature, but adds a dependency to the core and needs a separate layout model.
 2. **Headless Chromium printing of a canonical HTML render.** One layout for screen and print, and Chromium is already used in browser tests. It is a heavy binary, and needs sandboxing and digest pinning.
@@ -275,6 +299,8 @@ SEC-002 forbids exposing tools to model output. The vision requires advanced AI-
 **Security implications.** Report templates are inert, with no remote assets and no script in exported HTML. The renderer has no database credentials; it receives a document and returns bytes plus a digest.
 
 ## <a id="pad-013"></a>CA-PAD-013: Multi-tenancy model
+
+**Disposition (2026-12-09, owner):** Approved: tenant-key foundation only; isolation model deferred. [Record](../platform/ca-ms-01/dispositions.md#architecture).
 
 **Alternatives.**
 
@@ -294,6 +320,8 @@ SEC-002 forbids exposing tools to model output. The vision requires advanced AI-
 
 ## <a id="pad-014"></a>CA-PAD-014: Deployment sequence
 
+**Disposition (2026-12-09, owner):** Approved: option 3. [Record](../platform/ca-ms-01/dispositions.md#architecture).
+
 **Context.** CA-P2-001/D2 (license and distribution: on-premises or hosted) is open. The current system is single-node and single-tenant.
 
 **Alternatives.**
@@ -310,6 +338,8 @@ SEC-002 forbids exposing tools to model output. The vision requires advanced AI-
 
 ## <a id="pad-015"></a>CA-PAD-015: Human identity and authorization
 
+**Disposition (2026-12-09, owner):** Deferred to CA-MS-11. [Record](../platform/ca-ms-01/dispositions.md#architecture).
+
 **Recommendation.**
 - OIDC sign-in from CA-REL-3 (CA-MS-32, single-tenant); SAML 2.0 and SCIM provisioning in the enterprise track (CA-REL-6).
 - Authorization is role-based with resource scopes (organization, tenant, environment, provider account, report, investigation).
@@ -320,6 +350,8 @@ SEC-002 forbids exposing tools to model output. The vision requires advanced AI-
 **Alternatives.** An external authorization service (for example an OpenFGA or Cedar-based service) is deferred to the CA-PAD-016 trigger.
 
 ## <a id="pad-016"></a>CA-PAD-016: Policy evaluation
+
+**Disposition (2026-12-09, owner):** Approved: deterministic rule format; authorization engine deferred. [Record](../platform/ca-ms-01/dispositions.md#architecture).
 
 **Context.** Compliance, governance, remediation pre-authorization and access control all need policy evaluation.
 
@@ -332,6 +364,8 @@ SEC-002 forbids exposing tools to model output. The vision requires advanced AI-
 
 ## <a id="pad-017"></a>CA-PAD-017: Metrics, logs and traces
 
+**Disposition (2026-12-09, owner):** Approved: integration direction; adapter specifics deferred. [Record](../platform/ca-ms-01/dispositions.md#architecture).
+
 **Alternatives.**
 1. **Ingest and store all telemetry.** This makes the product an observability backend: very high cost and outside the wedge.
 2. **Query customers' existing systems** (Prometheus, CloudWatch, Azure Monitor, Google Cloud Monitoring, Loki, Elasticsearch, OpenTelemetry backends) through adapters with allowlisted, bounded queries. Results are stored only as derived, minimized evidence observations with provenance.
@@ -339,6 +373,8 @@ SEC-002 forbids exposing tools to model output. The vision requires advanced AI-
 **Recommendation: 2.** This extends the Phase 1 design (allowlisted Prometheus and Loki queries), which was never implemented. Anomaly detection runs over derived series kept for bounded windows ([INTELLIGENCE-ARCHITECTURE](INTELLIGENCE-ARCHITECTURE.md)).
 
 ## <a id="pad-018"></a>CA-PAD-018: Search, retrieval and vectors
+
+**Disposition (2026-12-09, owner):** Approved. [Record](../platform/ca-ms-01/dispositions.md#architecture).
 
 **Recommendation.**
 - PostgreSQL full-text and trigram search for inventory and evidence.
@@ -349,6 +385,8 @@ SEC-002 forbids exposing tools to model output. The vision requires advanced AI-
 **Review triggers.** Measured retrieval quality or latency failing the CA-MS-17 budget.
 
 ## <a id="pad-019"></a>CA-PAD-019: Initial multi-cloud MVP scope
+
+**Disposition (2026-12-09, owner):** Approved: option 2. [Record](../platform/ca-ms-01/dispositions.md#architecture).
 
 **Context.** The MVP must be useful and must not require the whole vision.
 
@@ -366,6 +404,8 @@ SEC-002 forbids exposing tools to model output. The vision requires advanced AI-
 
 ## <a id="pad-020"></a>CA-PAD-020: Hosting of the SaaS control plane
 
+**Disposition (2026-12-09, owner):** Deferred to CA-MS-12. [Record](../platform/ca-ms-01/dispositions.md#architecture).
+
 **Alternatives.**
 1. Kubernetes from day one.
 2. Plain VMs or a managed container service, with infrastructure as code.
@@ -374,6 +414,8 @@ SEC-002 forbids exposing tools to model output. The vision requires advanced AI-
 **Recommendation: 2 for AU4 Labs dedicated deployments (CA-REL-2 to CA-REL-4) and for hybrid SaaS when it is built (CA-REL-5).** The process roles in CA-PAD-002 are few, and a managed PostgreSQL service plus a small number of container services is simpler to secure and operate. Kubernetes hosting is reconsidered when the number of process roles, tenants in silo mode, or regional deployments makes orchestration pay for itself. The self-hosted distribution ships container images plus a Helm chart and a single-VM installer, because customers will run it on Kubernetes regardless (CA-MS-21).
 
 ## <a id="pad-021"></a>CA-PAD-021: Documentation and identifier governance
+
+**Disposition (2026-12-09, owner):** Approved as written. [Record](../platform/ca-ms-01/dispositions.md#architecture).
 
 **Recommendation.**
 - `docs/product/` holds the product-level blueprint. Phase and work-item records under `docs/phase2/` and earlier stay authoritative for their own scope and are never rewritten to match it.

@@ -93,3 +93,7 @@ The check classifies licenses; it does not clear them. Only the licensing review
 - **Secret scanning:** it detects only high-confidence token shapes. It doesn't detect low-entropy secrets and doesn't scan Git history.
 - **Import scanning:** it inspects static imports only. Dynamic imports and subprocess calls are a review matter.
 - **License classification:** it trusts the SPDX value recorded in the inventory. The licensing reviewer must verify that value against the pinned source.
+
+## Addendum (2026-12-09): tiered framework approved
+
+The product owner approved CA-PAD-003 option 3 (framework only) and the [tiered dependency policy framework](../../platform/ca-ms-01/dependency-policy.md) (E-3, CA-MS-01 Stage 1). This policy stays in force; the tiered framework builds on it. No dependency is admitted, no licence approved and no scanner activated by that approval. The product owner is confirmed as dependency upgrade owner (D7, partial); the licensing and security reviewers named as required reviewers above remain unappointed.

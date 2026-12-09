@@ -54,3 +54,11 @@ Detailed proposal: [Phase 1C signoff](../phase1c/signoff.md); [architecture pack
 - **Approval record fields:** reviewed commit/digest, scoped accept/revise/defer/reject disposition, excluded assumptions, named authorities/reviewers and dates, independence/conflicts, evidence links, residual-risk disposition and review triggers. All fields remain unrecorded.
 
 See the [complete approval matrix](../../reviews/phase1d/approvals.md), [consistency review](../../reviews/phase1d/consistency-review.md) and [formal completion checklist](../../reviews/phase1d/completion-checklist.md). A partial or deferred disposition is recorded separately and does not mark this entire ADR Accepted. No implementation or external access is authorized.
+
+## Partial owner-role disposition — 2026-12-09
+
+- **Disposition:** partial, owner roles only (CA-MS-01 Stage 1, items A-1 and A-2; reviewed package `1e61ee1`; [record](../../platform/ca-ms-01/dispositions.md#authorities)).
+- **Confirmed:** Ravindu Pahasara as product owner, requirements authority, engineering leadership, architecture leadership (architecture approver), repository maintainer and dependency upgrade owner. The owner may accept documented Low and Medium residual risks without waiving mandatory controls, independent reviews or release gates.
+- **Unappointed, gates blocked:** security reviewer; licensing reviewer or counsel; independent architecture reviewer; database and privacy specialist; evaluation and gate reviewer; independent High-risk acceptance authority; CA-P2-007c roles; legal counsel ([authority register](../../platform/ca-ms-01/authority-register.md#independent-roles)).
+- **No AI system** is an approval authority or counts as an independent reviewer.
+- **Status of this ADR:** remains **Proposed**. It is not Accepted while the independent roles are unappointed.

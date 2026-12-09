@@ -1,6 +1,6 @@
 # CA-MS-01 repository security and issue recommendations (proposed)
 
-**Status: PROPOSED. Nothing here has been executed.** Each recommendation is separately authorizable: the owner can approve any subset, by ID. No issue has been closed, no PR modified and no repository setting changed.
+**Status: ALL NINE APPROVED (G-1 to G-8, 2026-12-09), EXECUTION NOT AUTHORIZED.** The owner approved R-01 to R-09 ([Stage 1 dispositions](dispositions.md#charter-policy)) and directed that the mutations not be performed under the documentation GO. Step-by-step [execution instructions](execution-instructions.md) are prepared for separate authorization. No issue has been closed, no PR modified and no repository setting or author configuration changed.
 
 Settings were read through the GitHub API on 2026-12-09: the repository is public; secret scanning, push protection and private vulnerability reporting are **disabled**.
 

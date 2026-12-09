@@ -1,6 +1,6 @@
 # CA-MS-01 owner decisions CA-OD-001 to 008 (decision records, proposed)
 
-**Status: PROPOSED. No decision on this page is approved.** Each record states a recommended disposition for the product owner to confirm, amend or reject explicitly, by ID. The response fields stay empty until the owner records a disposition ([OWNER-DECISIONS §1.1](../../product/OWNER-DECISIONS.md)). The proposals themselves are defined in [OWNER-DECISIONS](../../product/OWNER-DECISIONS.md); these records add the authority, conditions, blocked milestones and residual risk the GO asked for.
+**Status: DISPOSITIONED (2026-12-09), pending integration.** The product owner approved all eight decisions in the CA-MS-01 Stage 1 GO; the dispositions and their conditions are recorded in the [Stage 1 dispositions](dispositions.md) and in each record's response line below. The recommendations below are kept as written. Originally each record was a proposal; the response fields were empty until the owner recorded a disposition ([OWNER-DECISIONS §1.1](../../product/OWNER-DECISIONS.md)). The proposals themselves are defined in [OWNER-DECISIONS](../../product/OWNER-DECISIONS.md); these records add the authority, conditions, blocked milestones and residual risk the GO asked for.
 
 Common to every record:
 - an approval **does not** start a milestone, create or fund an account, activate an AI provider, change a repository setting, licence file or visibility, or close an issue or PR;
@@ -25,7 +25,7 @@ Common to every record:
 - **Security implications:** none by itself. Each adapter brings its own credential and permission design under CA-PAD-009.
 - **Authority:** product owner. **Conditions:** revisit if discovery shows a different partner mix. **Residual risk:** ordering based on an untested market hypothesis (CA-OQ-002).
 - **Does not authorize:** any provider SDK, adapter work or cloud account.
-- **Owner response:** ☐ Approve ☐ Amend ☐ Reject. Date: — . Record: — .
+- **Owner response:** **Approved**. Date: 2026-12-09. Reviewed head `1e61ee1`. Record: [Stage 1 dispositions](dispositions.md#owner-decisions).
 
 ## <a id="ca-od-002"></a>CA-OD-002 Proprietary commercial core
 
@@ -36,7 +36,7 @@ Common to every record:
 - **Authority:** product owner for direction; **licensing reviewer (unappointed)** and legal counsel for the licence decision. **Owner approval alone is not sufficient** for D2.
 - **Residual risk:** the repository and its full history are already public without a licence file; see the [licensing package](licensing-distribution.md#public-history).
 - **Does not authorize:** a `LICENSE` file, licence headers, visibility change or contributor agreement.
-- **Owner response:** ☐ Approve ☐ Amend ☐ Reject. Date: — . Record: — .
+- **Owner response:** **Approved (preferred proprietary commercial direction only; final licensing subject to qualified review)**. Date: 2026-12-09. Reviewed head `1e61ee1`. Record: [Stage 1 dispositions](dispositions.md#owner-decisions).
 
 ## <a id="ca-od-003"></a>CA-OD-003 No customer data for model training by default
 
@@ -45,7 +45,7 @@ Common to every record:
 - **Alternatives:** opt-out training (weaker trust, regulatory exposure); allowing aggregate anonymized use (anonymization claims are hard to verify).
 - **Security implications:** reduces data-exposure surface; requires contractual no-training and retention terms with every external provider.
 - **Authority:** product owner. Provider contract terms later need legal review. **Residual risk:** enforcement depends on provider contracts and audit (CA-OQ-006).
-- **Owner response:** ☐ Approve ☐ Amend ☐ Reject. Date: — . Record: — .
+- **Owner response:** **Approved**. Date: 2026-12-09. Reviewed head `1e61ee1`. Record: [Stage 1 dispositions](dispositions.md#owner-decisions).
 
 ## <a id="ca-od-004"></a>CA-OD-004 Tenant-specific external AI route authorization
 
@@ -54,7 +54,7 @@ Common to every record:
 - **Alternatives:** platform approval only (customers cannot refuse a route); tenant approval only (no central security bar).
 - **Security implications:** strictly adds a control. It does not satisfy CA-DEC-004, which needs the security reviewer.
 - **Authority:** product owner for the policy. Each route remains **blocked** until the security reviewer (unappointed) approves it under CA-DEC-004.
-- **Owner response:** ☐ Approve ☐ Amend ☐ Reject. Date: — . Record: — .
+- **Owner response:** **Approved**. Date: 2026-12-09. Reviewed head `1e61ee1`. Record: [Stage 1 dispositions](dispositions.md#owner-decisions).
 
 ## <a id="ca-od-005"></a>CA-OD-005 Single-tenant or dedicated initial deployments
 
@@ -63,7 +63,7 @@ Common to every record:
 - **Alternatives:** multi-tenant SaaS first; self-hosted only. See CA-PAD-014.
 - **Security implications:** lower blast radius; more deployments to patch, monitor and secure.
 - **Authority:** product owner. **Residual risk:** operational cost per customer (CA-OQ-007).
-- **Owner response:** ☐ Approve ☐ Amend ☐ Reject. Date: — . Record: — .
+- **Owner response:** **Approved**. Date: 2026-12-09. Reviewed head `1e61ee1`. Record: [Stage 1 dispositions](dispositions.md#owner-decisions).
 
 ## <a id="ca-od-006"></a>CA-OD-006 AU4 Labs-controlled sandbox accounts
 
@@ -73,13 +73,13 @@ Common to every record:
 - **Security implications:** sandbox credentials must never be production credentials, and must be short-lived where possible (CA-PAD-009).
 - **Authority:** product owner for direction. **Each account creation, funding and activation needs its own separate GO** naming the account, owner, ceiling and controls.
 - **Does not authorize:** creating, funding or activating any account. None exists.
-- **Owner response:** ☐ Approve ☐ Amend ☐ Reject. Date: — . Record: — .
+- **Owner response:** **Approved (architectural direction and layered spending controls; account activation requires a separate GO)**. Date: 2026-12-09. Reviewed head `1e61ee1`. Record: [Stage 1 dispositions](dispositions.md#owner-decisions).
 
 ## <a id="ca-od-007"></a>CA-OD-007 Preserve PR #14 unchanged
 
 - **Recommended disposition:** approve. PR #14 and branch `eval/heldout-authoring-kit` stay at `890a03d`, open and in draft; no automated or documentation process modifies, rebases or closes them. Its head is already reachable from `main` through PR #52 ([CA-MS-00 record](../ca-ms-00/README.md#matrix)). Closing it later is a separate explicit owner action.
 - **Authority:** product owner. **Residual risk:** none beyond a long-open draft PR.
-- **Owner response:** ☐ Approve ☐ Amend ☐ Reject. Date: — . Record: — .
+- **Owner response:** **Approved**. Date: 2026-12-09. Reviewed head `1e61ee1`. Record: [Stage 1 dispositions](dispositions.md#owner-decisions).
 
 ## <a id="ca-od-008"></a>CA-OD-008 Adopt the master roadmap as the living product plan
 
@@ -92,4 +92,4 @@ Common to every record:
 - **Alternatives:** keep the roadmap as a proposal and decide per milestone (no stable plan); adopt only CA-REL-0 and 1 for now (a narrower commitment; reasonable if the owner wants to revisit after the internal MVP).
 - **Security implications:** none directly; the roadmap places CA-MS-04 (security foundation) before external data.
 - **Authority:** product owner. **Blocks:** every milestone GO after CA-MS-01 references this plan.
-- **Owner response:** ☐ Approve ☐ Amend ☐ Reject. Date: — . Record: — .
+- **Owner response:** **Approved**. Date: 2026-12-09. Reviewed head `1e61ee1`. Record: [Stage 1 dispositions](dispositions.md#owner-decisions).

@@ -146,14 +146,14 @@ Every piece was built under the product owner's synthetic-only pre-gate developm
 
 | Item | State | Reference |
 |---|---|---|
-| Product charter, SRS 0.4.0, requirement matrix | Draft, not approved; all 36 requirements Draft | [charter](../product-charter.md), [SRS](../srs.md) |
-| CA-DEC-001 to 008 | All Proposed; none accepted | [ADR register](../architecture/adr/README.md) |
+| Product charter, SRS 0.4.0, requirement matrix | Draft, not approved; all 36 requirements Draft. Charter Amendment 1 (universal platform scope) approved and appended 2026-12-09, pending integration; it expands no runtime permission | [charter](../product-charter.md), [SRS](../srs.md) |
+| CA-DEC-001 to 008 | All Proposed; none accepted (CA-DEC-008 has a partial owner-role disposition, 2026-12-09) | [ADR register](../architecture/adr/README.md) |
 | CA-DEC-006 (evaluation and security gates) | Proposed (D2 and D7 are scoped dispositions for 007c only) | [protocol](../phase2/ca-p2-007/ca-p2-007c-protocol.md) |
-| CA-DEC-008 approval authorities | Not appointed. Proposed register prepared in CA-MS-01 (pending integration and owner confirmation) | [traceability](../traceability.md), [authority register](../platform/ca-ms-01/authority-register.md) |
+| CA-DEC-008 approval authorities | Owner roles confirmed 2026-12-09 (partial disposition, pending integration); every independent role unappointed; ADR stays Proposed | [traceability](../traceability.md), [authority register](../platform/ca-ms-01/authority-register.md) |
 | Gates D, I, E | Not passed | [completion checklist](../reviews/phase1d/completion-checklist.md) |
 | CA-READY-001 to 008 | Open | [outstanding risks](../reviews/phase1d/outstanding-risks.md) |
 | CA-RISK-001 to 011 | Open, none accepted | [risk register](../security/risk-register.md) |
-| CA-P2-001 decisions D1 to D11, including D2 (the product's own license and distribution model) | Open; proposed dispositions prepared in CA-MS-01 | [decisions required](../phase2/ca-p2-001/decisions-required.md), [historical matrix](../platform/ca-ms-01/historical-decisions.md) |
+| CA-P2-001 decisions D1 to D11, including D2 (the product's own license and distribution model) | Dispositioned 2026-12-09, pending integration: D1 superseded, D4 accepted, D7 partial, D9 deferred, D11 obsolete, D2 deferred; D3, D5, D6, D8, D10 awaiting specialists | [decisions required](../phase2/ca-p2-001/decisions-required.md), [historical matrix](../platform/ca-ms-01/historical-decisions.md) |
 | 007c protocol D1 to D14 | D1 appointments pending; D8, D10 to D14 approved and in scope; D12 lock in force | [protocol](../phase2/ca-p2-007/ca-p2-007c-protocol.md) |
 | T1 to T7, S1 to S2 | Frozen; unchanged | protocol |
 
