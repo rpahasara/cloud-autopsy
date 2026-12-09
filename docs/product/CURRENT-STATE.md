@@ -76,6 +76,7 @@ Every piece was built under the product owner's synthetic-only pre-gate developm
 | Declared bounds (pages, events, bytes, reconnects, pod count, log bytes) | Internally verified | `collector/` constants, `tools/collect_k8s.py` |
 | Namespace-scoped RBAC, no ClusterRole; real-token 403 checks for writes and Secrets; audit-log check | Internally verified | `deploy/kind/rbac*.yaml`, `tests/kind/kind_checks.py`, `tests/kind/configmap_checks.py` |
 | Collection from a real (non-kind) cluster | Not started | Loopback-only server check; synthetic-only authorization |
+| Kubernetes server versions exercised | v1.37.0 only (`kindest/node`, pinned by digest in `deploy/kind/`); what each recording version 0.1 to 0.8 captures is in [PROVIDER-COVERAGE §2](PROVIDER-COVERAGE.md) | `deploy/kind/cluster.yaml`, kind CI jobs |
 | Kubernetes nodes, services, ingresses, HPA, PVC, CRDs, cluster-scoped objects | Not started | Not in `LIST_PATHS` |
 | Metrics (Prometheus) and logs platforms (Loki) | Not started | Deferred in the milestone plan §4.8 |
 | AWS, Azure, GCP, Oracle Cloud, private cloud, on-premises | Not started | `git grep` for provider SDKs and endpoints in `src/` finds nothing |

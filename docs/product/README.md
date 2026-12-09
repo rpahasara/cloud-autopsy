@@ -1,8 +1,31 @@
 # Cloud Autopsy product documentation
 
-**Status: PROPOSED.** This package is a proposal for product owner review. It approves nothing, accepts no existing decision, and changes no Phase 1 or Phase 2 record. Baseline: `main` at `72dac1142b732a1caf4b5d3033f03aff742fe162` (2026-12-08).
+**Status: PROPOSED (revision 2).** This package is a proposal for product owner review. It approves nothing, accepts no existing decision, and changes no Phase 1 or Phase 2 record. Baseline: `main` at `72dac1142b732a1caf4b5d3033f03aff742fe162` (2026-12-08).
 
 **Product:** Cloud Autopsy. **Organization:** AU4 Labs.
+
+The product owner has accepted the universal multi-cloud direction **in principle**. Every individual decision, requirement and milestone in this package remains Proposed until separately accepted.
+
+## <a id="start-here"></a>Start here
+
+This page is the single starting point for the product documentation.
+
+| If you want to… | Read |
+|---|---|
+| Understand the product in five minutes | [PRODUCT-SUMMARY](PRODUCT-SUMMARY.md) |
+| Know what exists today, and what does not | [CURRENT-STATE](CURRENT-STATE.md) |
+| Know where the product is going in full | [PRODUCT-VISION](PRODUCT-VISION.md) |
+| Know what gets built, in which order | [MASTER-ROADMAP](MASTER-ROADMAP.md), then [FEATURE-CATALOG](FEATURE-CATALOG.md) |
+| Check why a feature exists and how it is accepted | [TRACEABILITY](TRACEABILITY.md) and [PRODUCT-REQUIREMENTS](PRODUCT-REQUIREMENTS.md) |
+| See what the product owner must decide | [OWNER-DECISIONS](OWNER-DECISIONS.md) |
+| Work on a milestone | The milestone in [MASTER-ROADMAP §6](MASTER-ROADMAP.md), the architecture documents it cites, and its GO |
+
+**For developers starting work on the code:**
+1. Read the repository [README](../../README.md) for what is implemented, how to run the tests (`make test`, `make contracts-test`, `make supply-chain`) and the Phase 2 records index.
+2. Read [CURRENT-STATE](CURRENT-STATE.md) to see which statuses are Internally verified and which are only designed.
+3. Read [PLATFORM-ARCHITECTURE §2.1](PLATFORM-ARCHITECTURE.md) for how existing modules map to platform modules.
+4. Do not start implementation without a GO for a specific milestone. Every milestone needs one, and this package authorizes none.
+5. Keep the invariants: existing contract profiles 1 to 5, rule profiles 1 to 4 and migrations 0001 to 0010 stay byte-identical; D12 stays locked; synthetic data only until a GO says otherwise.
 
 ## What this package is
 
@@ -17,33 +40,37 @@ It has three layers:
 
 | Document | Purpose | Single source of truth for |
 |---|---|---|
-| [PRODUCT-VISION.md](PRODUCT-VISION.md) | Vision, principles, users, scope boundaries | Product principles |
+| [PRODUCT-SUMMARY.md](PRODUCT-SUMMARY.md) | One-page summary of the package | Nothing (summary only; links to the sources) |
+| [PRODUCT-VISION.md](PRODUCT-VISION.md) | Vision, full long-term scope, principles, users, scope boundaries | Product principles and full scope |
 | [CURRENT-STATE.md](CURRENT-STATE.md) | Verified inventory of the baseline | Status of existing capabilities and obligations |
 | [MASTER-ROADMAP.md](MASTER-ROADMAP.md) | Releases and milestones | Milestone IDs, release scopes, sequencing |
-| [FEATURE-CATALOG.md](FEATURE-CATALOG.md) | Every planned capability | Feature IDs and their status |
-| [PRODUCT-REQUIREMENTS.md](PRODUCT-REQUIREMENTS.md) | Product-level requirements | `CA-PRQ` requirement IDs and their trace to the SRS |
+| [FEATURE-CATALOG.md](FEATURE-CATALOG.md) | Every planned capability | Feature IDs, status and milestone assignment |
+| [PRODUCT-REQUIREMENTS.md](PRODUCT-REQUIREMENTS.md) | Product requirements, engineering-enabler requirements, governance obligations | `CA-PRQ` and `CA-OBL` IDs and their trace to the SRS and existing records |
+| [TRACEABILITY.md](TRACEABILITY.md) | Forward and reverse traceability; acceptance criteria; verification; dependencies; gaps | Feature traces, acceptance criteria, verification methods, feature dependencies |
+| [OWNER-DECISIONS.md](OWNER-DECISIONS.md) | Checklist of decisions for the product owner | `CA-OD` proposed owner decisions |
 | [PLATFORM-ARCHITECTURE.md](PLATFORM-ARCHITECTURE.md) | Logical and deployment architecture | Components, planes, data flows, deployment modes |
 | [UNIVERSAL-RESOURCE-MODEL.md](UNIVERSAL-RESOURCE-MODEL.md) | Provider-neutral resource, relationship and history model | Resource identity and schema evolution |
 | [PROVIDER-INTEGRATION-ARCHITECTURE.md](PROVIDER-INTEGRATION-ARCHITECTURE.md) | Adapter SDK, acquisition, credentials | Adapter contract |
-| [PROVIDER-COVERAGE.md](PROVIDER-COVERAGE.md) | Provider and resource coverage matrix | Coverage status per provider and category |
+| [PROVIDER-COVERAGE.md](PROVIDER-COVERAGE.md) | Provider and resource coverage matrix; Kubernetes coverage by version | Coverage levels C1 to C7 and coverage status |
 | [INTELLIGENCE-ARCHITECTURE.md](INTELLIGENCE-ARCHITECTURE.md) | Deterministic investigation, AI, prediction, recommendations | AI authority rules |
 | [SECURITY-ARCHITECTURE.md](SECURITY-ARCHITECTURE.md) | Trust boundaries, identity, data protection; posture management | Product trust boundaries `PTB-*` |
 | [FINOPS-ARCHITECTURE.md](FINOPS-ARCHITECTURE.md) | Cost attribution, optimization, waste | FinOps data model |
 | [REMEDIATION-ARCHITECTURE.md](REMEDIATION-ARCHITECTURE.md) | Separated write authority, approval, execution | Remediation authority rules |
 | [REPORTING-ARCHITECTURE.md](REPORTING-ARCHITECTURE.md) | Reporting subsystem | Report integrity and formats |
 | [ENTERPRISE-ARCHITECTURE.md](ENTERPRISE-ARCHITECTURE.md) | Tenancy, identity, deployment, operations, commercial plumbing | Tenancy model |
-| [VALIDATION-STRATEGY.md](VALIDATION-STRATEGY.md) | How claims are earned | Claim policy |
+| [VALIDATION-STRATEGY.md](VALIDATION-STRATEGY.md) | How claims are earned | Claim policy; validation layers V1 to V7 |
 | [COMMERCIAL-ROADMAP.md](COMMERCIAL-ROADMAP.md) | Packaging, pricing hypotheses, go-to-market sequence | Commercial gates |
 | [RISK-REGISTER.md](RISK-REGISTER.md) | Product and platform risks; open questions | `CA-PRISK` and `CA-OQ` IDs |
 | [DECISION-REGISTER.md](DECISION-REGISTER.md) | Proposed architecture decisions with alternatives | `CA-PAD` decision IDs |
 
 ### Why the suggested structure was kept, and how overlap is controlled
 
-All twenty suggested documents are kept. Each one has a different primary reviewer: product, architecture, security, FinOps, evaluation or commercial. Merging them would make independent review harder.
+All twenty suggested documents are kept. Each one has a different primary reviewer: product, architecture, security, FinOps, evaluation or commercial. Merging them would make independent review harder. Revision 2 adds three: PRODUCT-SUMMARY (a summary), TRACEABILITY (generated traceability report) and OWNER-DECISIONS (decision checklist).
 
 Overlap is controlled by **single-sourcing** instead:
-- Statuses live only in CURRENT-STATE (for what exists) and FEATURE-CATALOG (for what is planned).
-- Decisions live only in DECISION-REGISTER.
+- Statuses live only in CURRENT-STATE (for what exists) and FEATURE-CATALOG (for what is planned). Coverage statuses live only in PROVIDER-COVERAGE.
+- Feature traces, acceptance criteria and dependencies live only in TRACEABILITY.
+- Architecture decisions live only in DECISION-REGISTER; owner-level decisions only in OWNER-DECISIONS.
 - Risks and open questions live only in RISK-REGISTER.
 - Milestones and release scopes live only in MASTER-ROADMAP.
 
@@ -55,11 +82,16 @@ New identifiers use prefixes that do not collide with existing ones. The governa
 
 | Prefix | Meaning | Defined in |
 |---|---|---|
-| `CA-REL-0` … `CA-REL-7` | Release scopes | MASTER-ROADMAP |
-| `CA-MS-00` … `CA-MS-27` | Milestones | MASTER-ROADMAP |
+| `CA-REL-0` … `CA-REL-8` | Release scopes (revision 2 renumbered CA-REL-3 onwards; see [MASTER-ROADMAP §9](MASTER-ROADMAP.md#revision-2-changes)) | MASTER-ROADMAP |
+| `CA-MS-00` … `CA-MS-33` | Milestones | MASTER-ROADMAP |
 | `CA-FEAT-<AREA>-NNN` | Features | FEATURE-CATALOG |
 | `CA-PRQ-<AREA>-NNN` | Product requirements | PRODUCT-REQUIREMENTS |
+| `CA-PRQ-ENB-NNN` | Engineering-enabler requirements | PRODUCT-REQUIREMENTS |
+| `CA-OBL-NNN` | Governance obligations restated from existing records | PRODUCT-REQUIREMENTS |
 | `CA-PAD-NNN` | Proposed product architecture decisions | DECISION-REGISTER |
+| `CA-OD-NNN` | Proposed owner decisions | OWNER-DECISIONS |
+| `C1` … `C7` | Coverage levels (what the product does for a provider and category) | PROVIDER-COVERAGE |
+| `V1` … `V7` | Validation layers (how a claim was checked) | VALIDATION-STRATEGY |
 | `CA-PRISK-NNN` | Product and platform risks | RISK-REGISTER |
 | `CA-OQ-NNN` | Open questions for the product owner | RISK-REGISTER |
 | `PTB-0` … `PTB-9` | Product trust boundaries | SECURITY-ARCHITECTURE |
@@ -93,31 +125,43 @@ Every capability in this package carries exactly one of these statuses, assigned
 | [Phase 1C architecture](../architecture/phase1c/README.md) | Preserved as the detailed design of the single-cluster investigation core. Its trust boundaries TB0–TB5 are mapped to the product boundaries `PTB-*` in [SECURITY-ARCHITECTURE](SECURITY-ARCHITECTURE.md) |
 | [Threat model](../security/threat-model.md) and [risk register](../security/risk-register.md) | Preserved. Their `CA-THREAT` and `CA-RISK` IDs remain authoritative. Product-level risks are added as `CA-PRISK` and cross-referenced |
 | [Phase 1D reviews](../reviews/phase1d/completion-checklist.md) and the [Phase 2 backlog](../reviews/phase1d/phase2-backlog.md) | Preserved. Gates D, I and E remain unpassed. CA-P2-008 to 012 stay as recorded and are referenced by the roadmap |
-| [Phase 2 records](../phase2/integration.md), including the [CA-P2-007c protocol](../phase2/ca-p2-007/ca-p2-007c-protocol.md) | Preserved and authoritative for their scope. D12 stays locked; T1–T7 and S1–S2 unchanged; K1–K4, D1, 007c/D9 and S2 stay outstanding. The roadmap carries them as milestone [CA-MS-02](MASTER-ROADMAP.md) |
+| [Phase 2 records](../phase2/integration.md), including the [CA-P2-007c protocol](../phase2/ca-p2-007/ca-p2-007c-protocol.md) | Preserved and authoritative for their scope. D12 stays locked; T1–T7 and S1–S2 unchanged; K1–K4, D1, 007c/D9 and S2 stay outstanding. The roadmap carries them as milestone [CA-MS-02](MASTER-ROADMAP.md), and as obligations CA-OBL-001 to 006. Candidate `7796c08` and its manifest are preserved |
 | [Evidence lifecycle](../evidence-lifecycle.md) | Preserved as the Proposed engine retention contract; the enterprise retention model extends it |
 
-The stale records found during the review (status headers, missing integration records, stale open issues) are listed in [CURRENT-STATE](CURRENT-STATE.md) and are **not** corrected in this package. Correcting them is milestone CA-MS-00, so that this documentation-only change does not rewrite historical records.
+The stale records found during the review (status headers, missing integration records, stale open issues) are listed in [CURRENT-STATE](CURRENT-STATE.md) and are **not** corrected in this package. Correcting them is milestone CA-MS-00, kept as a separate tracked milestone, so that this documentation-only change does not rewrite historical records. Retrospective integration PRs are not created without the owner's authorization.
 
 ## <a id="traceability-results"></a>Consistency and traceability results
 
-These checks were run on the package before submission, at the baseline `72dac11`. They are read-only checks of documents, and not part of CI.
+These checks were run on revision 2 of the package, against the baseline `72dac11`. They are read-only checks of documents; only the first is part of CI.
 
 | Check | Result |
 |---|---|
 | Repository documentation validator (`tools/validate_docs.py`, run by `offline-checks`): links, explicit anchors, table widths, end-of-file formatting across all Markdown | Pass |
-| All 20 documents present, each with a Proposed status | Pass |
-| 144 features: each defined once, each assigned to at least one milestone, and every milestone-to-feature assignment the same in the roadmap and the catalog (both directions) | Pass |
-| 28 milestones: each records all 11 required fields | Pass |
-| Every referenced `CA-PAD` (21), `CA-PRISK` (19), `CA-OQ` (13), `CA-MS`, `CA-REL` and `CA-FEAT` ID is defined | Pass |
-| Every referenced engine requirement (`CA-FR`, `CA-NFR`, `CA-SEC`) exists in the SRS; every `CA-DEC` and `CA-RISK` reference is within the existing ranges | Pass |
-| 59 product requirements: each traces to defined features | Pass |
-| Feature status summary matches the catalog rows | Pass |
-| Wording review for approval or acceptance claims | Every match is a negation or a conditional ("none is approved", "until approved") |
+| 23 documents present, each with a Proposed status | Pass |
+| 160 features: each defined once; each assigned to at least one milestone; the milestone-to-feature assignment the same in the roadmap and the catalog in both directions; release in the catalog equal to the release of the feature's first milestone | Pass |
+| 34 milestones: each records all 11 required fields | Pass |
+| Milestone dependency graph: no cycles; no milestone in CA-REL-0 to 4 depends on a later release or a capability track | Pass |
+| Feature dependencies: every dependency is delivered in the feature's milestone or in an upstream milestone | Pass (23 missing milestone dependencies were found during revision and fixed) |
+| Forward traceability: every feature has at least one applicable requirement or obligation, or an explicit gap; every feature has an acceptance criterion and a verification method | Pass: 159 of 160 trace to an applicable requirement; 3 carry explicit gaps ([TRACEABILITY §4](TRACEABILITY.md#requirement-gaps)) |
+| Reverse traceability: every product requirement, enabler requirement and governance obligation has an implementing feature, and the reverse table matches the forward traces | Pass |
+| Every referenced `CA-PAD` (21), `CA-OD` (7), `CA-PRISK` (22), `CA-OQ` (13), `CA-MS` (34), `CA-REL` (9), `CA-FEAT` (160), `CA-PRQ` (109) and `CA-OBL` (14) ID is defined | Pass |
+| Every referenced engine requirement exists in the SRS; every `CA-DEC` and `CA-RISK` reference is within the existing ranges; all 36 SRS requirements are referenced | Pass |
+| No ambiguous revision-1 level labels remain; they are retired (coverage levels are now C1 to C7, validation layers V1 to V7) | Pass |
+| 17 Mermaid diagrams rendered with Mermaid 11 in a browser and inspected | All parse and render. Seven unreadable or overly wide layouts were redrawn top-down or split, and the trust-boundary diagram was redrawn to show every permitted crossing |
+| Wording review for approval or acceptance claims | Every match is a negation, a conditional, a description of a future process, or an administrator approving a destination |
 
 **Known limitations of these checks:**
-- 63 of the 144 features are traced by a product requirement. The remainder are traced only to milestones. Product requirements cover the principal obligations of each area, not every feature. Full requirement coverage is part of each milestone's GO.
-- The 15 Mermaid diagrams were not rendered by a tool in this check.
-- Statuses in [CURRENT-STATE](CURRENT-STATE.md) rest on three read-only reviews plus spot checks of the code, not on a line-by-line audit.
+- The consistency checks verify identifiers, structure and dependencies, not whether each requirement or acceptance criterion is right. That needs the product owner's and the named reviewers' review.
+- Diagrams were rendered with Mermaid 11 in the built-in browser. GitHub's renderer may lay them out slightly differently.
+- Statuses in [CURRENT-STATE](CURRENT-STATE.md) rest on three read-only reviews plus spot checks of the code, not on a line-by-line audit. The Kubernetes version conditions in [PROVIDER-COVERAGE §2](PROVIDER-COVERAGE.md) were checked against the code and `deploy/kind/`.
+- Feature acceptance criteria are summary criteria. Each milestone's GO refines them into test-level criteria.
+
+## Revision history
+
+| Revision | PR head | Change |
+|---|---|---|
+| 1 | `1dcaa93` | Initial package (20 documents) |
+| 2 | This commit | Refinement GO: full vision preserved; release scopes reconciled (CA-REL-0 to 8); monitoring, incidents and deterministic recommendations brought into the MVP; complete traceability; reporting integrity and retention; layered tenant isolation; owner-decision checklist; coverage and validation levels separated; Kubernetes coverage by version; diagrams rendered and fixed; summary and start page |
 
 ## Review and approval
 

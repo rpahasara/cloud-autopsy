@@ -15,70 +15,29 @@
 
 ## 2. Logical architecture
 
-The platform has six planes. Each plane is a set of modules in one codebase, deployed as one or more process roles.
+The platform has seven planes plus the untrusted AI sandbox. Each plane is a set of modules in one codebase, deployed as one or more process roles. The diagram shows planes and the permitted flows between them; the modules in each plane are listed in §2.1.
 
 ```mermaid
 flowchart TB
-  subgraph EXP[Experience plane]
-    UI[Web UI]
-    API[Public API and webhooks]
-    NOTIF[Notifications and integrations]
-  end
-  subgraph CTRL[Control plane]
-    IAM[Identity, tenancy, RBAC]
-    SCHED[Scheduler and job queue]
-    POL[Policy service]
-    CAT[Catalogs: resource types, mechanisms, controls, report templates]
-    AUD[Audit log]
-  end
-  subgraph ACQ[Acquisition plane]
-    BRK[Credential broker]
-    ADK[Kubernetes adapter]
-    ADA[AWS adapter]
-    ADZ[Azure adapter]
-    ADG[GCP adapter]
-    ADO[Other adapters: OCI, private cloud, on-prem, observability, cost]
-    EDGE[Edge collector, customer side]
-  end
-  subgraph DATA[Evidence and resource plane]
-    ING[Ingest and validation]
-    EVS[Evidence store: append-only, verify-on-read]
-    URM[Resource model: inventory, relationships, history]
-    OBJ[Content-addressed object store]
-  end
-  subgraph INT[Intelligence plane]
-    ENG[Deterministic investigation engine]
-    DET[Detection and correlation]
-    ANO[Anomaly and prediction]
-    PST[Posture, compliance, FinOps evaluators]
-    REC[Recommendation engine]
-    GW[Model gateway, untrusted AI sandbox]
-    VAL[Deterministic validators]
-  end
-  subgraph OUT[Output plane]
-    RPT[Report builder]
-    RND[Isolated renderers: HTML, PDF, MD, JSON, CSV, XLSX]
-  end
-  subgraph REM[Remediation plane, separate deployment]
-    PLAN[Plan builder and preview]
-    APR[Approval service]
-    EXE[Executor with short-lived write credentials]
-    VER[Recovery verification]
-  end
-  ADK & ADA & ADZ & ADG & ADO & EDGE --> ING
-  BRK -.short-lived read credentials.-> ADK & ADA & ADZ & ADG & ADO
-  ING --> EVS --> URM
-  EVS --> OBJ
-  SCHED --> ADK & ADA & ADZ & ADG & ADO
-  URM & EVS --> ENG & DET & ANO & PST
-  ENG & DET & ANO & PST --> REC
-  GW -->|proposals only| VAL --> ENG
-  ENG & REC & PST --> RPT --> RND
-  REC -->|typed plan request| PLAN --> APR --> EXE --> VER --> ING
-  UI & API --> IAM
-  UI & API --> RPT & URM & ENG
-  POL --> PST & APR
-  IAM & EXE & APR --> AUD
+  EXP["Experience plane<br/>Web UI; public API; notifications and integrations"]
+  CTRL["Control plane<br/>identity, tenancy and RBAC; scheduler and job queue;<br/>policy; catalogs; audit log"]
+  ACQ["Acquisition plane<br/>credential broker; adapters for Kubernetes, AWS, Azure,<br/>GCP and others; customer-side edge collector"]
+  DATA["Evidence and resource plane<br/>ingest and validation; append-only evidence store;<br/>resource model; content-addressed object store"]
+  INT["Intelligence plane, deterministic<br/>engine; detection, health and correlation; posture and<br/>FinOps evaluators; recommendations; validators"]
+  AI["AI sandbox, untrusted<br/>model gateway and model routes"]
+  OUT["Output plane<br/>report builder; isolated renderers"]
+  REM["Remediation plane, separate deployment<br/>plan builder; approval; executor; verification"]
+  EXP -->|authenticated requests| CTRL
+  CTRL -->|scheduled jobs| ACQ
+  ACQ -->|validated batches| DATA
+  DATA -->|verify on read| INT
+  INT -->|minimized view| AI
+  AI -.->|proposals, validated before use| INT
+  INT -->|verified results| OUT
+  OUT -->|signed reports| EXP
+  INT -->|typed plan request| REM
+  CTRL -->|approvals bound to plan digest| REM
+  REM -->|verification evidence| DATA
 ```
 
 ### 2.1 Module responsibilities and lineage
@@ -110,21 +69,21 @@ flowchart TB
 
 ```mermaid
 sequenceDiagram
-  participant S as Scheduler or provider event
-  participant B as Credential broker
-  participant A as Adapter sandbox
-  participant P as Provider API
+  participant S as Scheduler
+  participant B as Broker
+  participant A as Adapter
+  participant P as Provider
   participant I as Ingest
-  participant E as Evidence store
-  participant R as Resource model
-  S->>B: job (tenant, account, adapter, declared scope)
-  B-->>A: short-lived read credential for that scope
-  A->>P: bounded, allowlisted reads (paged, rate-limited)
+  participant E as Evidence
+  participant R as Resources
+  S->>B: job with declared scope
+  B-->>A: short-lived read credential
+  A->>P: allowlisted, bounded reads
   P-->>A: responses
-  A->>I: acquisition batch (observations, coverage, gaps, versions)
+  A->>I: acquisition batch with gaps
   I->>E: validate, bind identity, append
-  E->>R: derive state, relationships, change records
-  R-->>S: change events (outbox) trigger detectors
+  E->>R: derive state and changes
+  R-->>S: change events via outbox
 ```
 
 Rules:
@@ -136,19 +95,19 @@ Rules:
 ```mermaid
 sequenceDiagram
   participant D as Detector or user
-  participant C as Control plane
-  participant E as Evidence store
+  participant C as Control
+  participant E as Evidence
   participant G as Engine
   participant M as Model gateway
   participant V as Validators
-  D->>C: open investigation (scope, window, symptoms)
-  C->>E: plan acquisition and freeze input (seal)
+  D->>C: open investigation
+  C->>E: plan and seal input
   E-->>G: frozen, verified input
-  G->>G: deterministic hypotheses, ordering, gaps, outcome
-  G->>M: optional: request proposals (minimized, redacted evidence view)
-  M-->>V: typed proposals (hypotheses, explanations, queries)
-  V->>G: only validated proposals, as candidate hypotheses or cited text
-  G->>E: write-once result (digest, versions, citations)
+  G->>G: deterministic outcome
+  G->>M: optional, minimized view
+  M-->>V: typed proposals
+  V->>G: validated proposals only
+  G->>E: write-once result
 ```
 
 Rules:
@@ -158,15 +117,15 @@ Rules:
 ### 3.3 Report and remediation
 
 ```mermaid
-flowchart LR
-  RES[Verified results, findings, recommendations] --> DOC[Canonical report document, digest]
-  DOC --> HTML & MD & JSON & CSV & XLSX
-  HTML --> PDF[PDF via isolated renderer]
-  RES --> PLAN[Typed remediation plan, digest]
-  PLAN --> PREV[Dry run and blast-radius preview]
-  PREV --> APPROVE[Human approval bound to plan digest, or policy pre-authorization]
-  APPROVE --> EXEC[Executor, plan-scoped credential, idempotent steps]
-  EXEC --> VERIFY[Recovery verification by fresh read-only acquisition]
+flowchart TB
+  RES["Verified results, findings, recommendations"] --> DOC["Signed canonical report document"]
+  DOC --> RND["Isolated renderers, no network:<br/>HTML, PDF, Markdown, JSON"]
+  RND --> MAN["Signed export manifest"]
+  RES --> PLAN["Typed remediation plan, digest"]
+  PLAN --> PREV["Dry run and blast-radius preview"]
+  PREV --> APPROVE["Human approval bound to plan digest,<br/>or policy pre-authorization"]
+  APPROVE --> EXEC["Executor: plan-scoped credential"]
+  EXEC --> VERIFY["Recovery verification by fresh read"]
   VERIFY --> RES
 ```
 
@@ -189,25 +148,22 @@ flowchart LR
 
 ```mermaid
 flowchart TB
-  subgraph M1[Mode 1: single-node, self-hosted or dedicated, CA-REL-1 and CA-REL-2]
-    N1[One VM: all read-plane roles] --- PG1[(PostgreSQL)]
+  subgraph M1["Mode 1: single-tenant, CA-REL-1 to 4"]
+    N1["One VM or dedicated account:<br/>all read-plane roles"] --- PG1[("PostgreSQL")]
   end
-  subgraph M2[Mode 2: hybrid SaaS, CA-REL-3 onwards]
-    subgraph AU4[AU4 Labs cloud region]
-      C2[control, ingest, engine, intel, render] --- PG2[(Managed PostgreSQL, pooled tenants)]
-      C2 --- O2[(Object storage)]
-    end
-    subgraph CUST[Customer environment]
-      E2[Edge collector] --> C2
-    end
-    C2 -->|federated short-lived read credentials| PROV[Customer cloud APIs]
+  subgraph M2["Mode 2: hybrid multi-tenant SaaS, optional, CA-REL-5"]
+    C2["AU4 Labs region: control, ingest,<br/>engine, intel, render"] --- PG2[("Managed PostgreSQL,<br/>pooled tenants")]
+    E2["Edge collector in<br/>customer environment"] --> C2
   end
-  subgraph M3[Mode 3: enterprise self-hosted or silo, CA-REL-5]
-    C3[All roles, HA] --- PG3[(Dedicated PostgreSQL, HA)]
+  subgraph M3["Mode 3: enterprise HA or silo, CA-REL-6"]
+    C3["All roles, HA"] --- PG3[("Dedicated PostgreSQL, HA")]
   end
-  subgraph R[Remediation plane, CA-REL-7, any mode]
-    X[remediate role, separate deployment] --- AL[(Separate audit store)]
+  subgraph R["Remediation plane, CA-REL-8, any mode"]
+    X["remediate role,<br/>separate deployment"] --- AL[("Separate audit store")]
   end
+  M1 ~~~ M2
+  M2 ~~~ M3
+  M3 ~~~ R
 ```
 
 ### 4.3 Scaling path and measured triggers

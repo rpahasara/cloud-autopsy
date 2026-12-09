@@ -2,6 +2,8 @@
 
 **Status: every decision below is PROPOSED.** None is approved, and none accepts, supersedes or edits CA-DEC-001 to 008, which all remain Proposed. Approval must be explicit, by ID, and recorded by the product owner. Security-relevant decisions also need the security reviewer once CA-DEC-008 appoints one. Approving a decision does not authorize implementation; each milestone needs its own GO.
 
+The product owner has accepted the universal multi-cloud direction **in principle** (PR #54 review, revision 2). That is not approval of CA-PAD-001 or any other decision below. Revision 2 updates the release references in CA-PAD-011, 014, 015, 019 and 020 to the revised release scopes; the owner-level choices it raised are in [OWNER-DECISIONS](OWNER-DECISIONS.md).
+
 When a decision is approved, it is promoted into an ADR file using [the template](../architecture/adr/ADR-000-template.md), with the next free CA-DEC number. Its `CA-PAD` ID is kept as an alias.
 
 ## Decision method
@@ -33,7 +35,7 @@ Popular technologies (microservices, Kubernetes hosting, graph databases, vector
 | [CA-PAD-011](#pad-011) | Remediation authority | Separate remediation plane; approvals bound to a plan digest | Charter out-of-scope list |
 | [CA-PAD-012](#pad-012) | Report rendering | Canonical report document; HTML as primary render; PDF from HTML in an isolated renderer | — |
 | [CA-PAD-013](#pad-013) | Multi-tenancy model | Pooled tenancy with tenant key on every row and row-level security; silo option for enterprise | CA-DEC-002, CA-DEC-005 |
-| [CA-PAD-014](#pad-014) | Deployment sequence | Single-tenant (self-hosted or AU4-managed) first; hybrid SaaS with customer-side collectors next | CA-P2-001/D2 |
+| [CA-PAD-014](#pad-014) | Deployment sequence | Single-tenant (self-hosted or AU4 Labs dedicated) through the first commercial release; hybrid multi-tenant SaaS as a separately gated option | CA-P2-001/D2 |
 | [CA-PAD-015](#pad-015) | Human identity and authorization | OIDC first, SAML for enterprise; role plus scope authorization extending run grants | — |
 | [CA-PAD-016](#pad-016) | Policy evaluation | Typed, versioned in-house rule format; evaluate an external policy engine at a measured trigger | — |
 | [CA-PAD-017](#pad-017) | Metrics, logs and traces | Query customers' existing observability as evidence sources; do not become a time-series store | CA-DEC-001 |
@@ -251,7 +253,7 @@ SEC-002 forbids exposing tools to model output. The vision requires advanced AI-
    - an emergency stop.
 3. **Export-only.** Generate change plans (IaC diffs, CLI commands, tickets) that humans execute. No product write path at all.
 
-**Recommendation: 3 first (from CA-REL-4), then 2 (CA-REL-7).** Option 2's design is specified now in [REMEDIATION-ARCHITECTURE](REMEDIATION-ARCHITECTURE.md), so that the read plane is built without anything a write plane would later have to undo. Policy-preauthorized autonomy is limited to an explicit allowlist of low-risk, reversible action types, and comes after human-approved execution has a verified record.
+**Recommendation: 3 first (from CA-REL-5, CA-MS-31), then 2 (CA-REL-8).** Option 2's design is specified now in [REMEDIATION-ARCHITECTURE](REMEDIATION-ARCHITECTURE.md), so that the read plane is built without anything a write plane would later have to undo. Policy-preauthorized autonomy is limited to an explicit allowlist of low-risk, reversible action types, and comes after human-approved execution has a verified record.
 
 **Security implications.** Highest-risk component. It needs a dedicated threat model, independent security review and red-team testing before any execution against customer infrastructure.
 
@@ -296,18 +298,18 @@ SEC-002 forbids exposing tools to model output. The vision requires advanced AI-
 1. **Multi-tenant SaaS first.** Fastest adoption, but requires tenancy, compliance posture and egress of customer metadata before product value is proven.
 2. **Self-hosted only.** Data never leaves the customer, but each install is a support burden and feedback is slower.
 3. **Staged:**
-   - single-tenant deployments for alpha design partners (self-hosted, or a dedicated AU4-operated instance);
-   - then a **hybrid** multi-tenant SaaS control plane with customer-side collectors for beta and V1;
-   - self-hosted enterprise distribution in CA-REL-5.
+   - single-tenant deployments (self-hosted, or a dedicated AU4 Labs-operated instance) for the private alpha, paid pilots and the minimum commercial release (CA-REL-2 to CA-REL-4);
+   - a **hybrid** multi-tenant SaaS control plane with customer-side collectors as an optional capability once its isolation gate passes (CA-MS-18, CA-REL-5);
+   - HA self-hosted enterprise distribution and silo SaaS in the enterprise track (CA-REL-6).
 
-**Recommendation: 3.** It matches the current architecture, defers multi-tenancy risk until value is shown, and keeps one codebase (see CA-PAD-013).
+**Recommendation: 3.** It matches the current architecture, defers multi-tenancy risk until value is shown, does not make shared SaaS a blocker for the first commercial release, and keeps one codebase (see CA-PAD-013). The tenant-aware schema is still built from CA-MS-03, so multi-tenancy is not a retrofit.
 
 **Dependency.** CA-P2-001/D2 must be decided before CA-REL-2 ([CA-OQ-001](RISK-REGISTER.md)).
 
 ## <a id="pad-015"></a>CA-PAD-015: Human identity and authorization
 
 **Recommendation.**
-- OIDC sign-in from CA-REL-3; SAML 2.0 and SCIM provisioning for CA-REL-5.
+- OIDC sign-in from CA-REL-3 (CA-MS-32, single-tenant); SAML 2.0 and SCIM provisioning in the enterprise track (CA-REL-6).
 - Authorization is role-based with resource scopes (organization, tenant, environment, provider account, report, investigation).
 - Today's per-run explicit grants are extended as the most specific scope.
 - Approvals for remediation are a separate permission that cannot be granted by a role that can author the plan being approved (separation of duties).
@@ -358,7 +360,7 @@ SEC-002 forbids exposing tools to model output. The vision requires advanced AI-
    - an RCA report.
 3. **Kubernetes plus all three hyperscalers.** Broad, but too much adapter work before validation.
 
-**Recommendation: 2**, with GCP in CA-REL-3. The choice of the second cloud (Azure or GCP) is [CA-OQ-002](RISK-REGISTER.md) for the product owner. The MVP's investigative wedge is **change-induced incidents**: "what changed, where, and did it cause this?". That is the natural extension of the existing mechanisms and the most evidence-tractable class of cloud incident.
+**Recommendation: 2**, with GCP as an optional capability (CA-REL-5). The provider order (AWS first, Azure second, GCP third) is proposed owner decision [CA-OD-001](OWNER-DECISIONS.md), which answers [CA-OQ-002](RISK-REGISTER.md) if approved. The MVP's investigative wedge is **change-induced incidents**: "what changed, where, and did it cause this?". That is the natural extension of the existing mechanisms and the most evidence-tractable class of cloud incident.
 
 ## <a id="pad-020"></a>CA-PAD-020: Hosting of the SaaS control plane
 
@@ -367,7 +369,7 @@ SEC-002 forbids exposing tools to model output. The vision requires advanced AI-
 2. Plain VMs or a managed container service, with infrastructure as code.
 3. Fully serverless.
 
-**Recommendation: 2 for CA-REL-3 and CA-REL-4.** The process roles in CA-PAD-002 are few, and a managed PostgreSQL service plus a small number of container services is simpler to secure and operate. Kubernetes hosting is reconsidered when the number of process roles, tenants in silo mode, or regional deployments makes orchestration pay for itself. The self-hosted distribution ships container images plus a Helm chart and a single-VM installer, because customers will run it on Kubernetes regardless (CA-MS-21).
+**Recommendation: 2 for AU4 Labs dedicated deployments (CA-REL-2 to CA-REL-4) and for hybrid SaaS when it is built (CA-REL-5).** The process roles in CA-PAD-002 are few, and a managed PostgreSQL service plus a small number of container services is simpler to secure and operate. Kubernetes hosting is reconsidered when the number of process roles, tenants in silo mode, or regional deployments makes orchestration pay for itself. The self-hosted distribution ships container images plus a Helm chart and a single-VM installer, because customers will run it on Kubernetes regardless (CA-MS-21).
 
 ## <a id="pad-021"></a>CA-PAD-021: Documentation and identifier governance
 

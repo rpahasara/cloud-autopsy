@@ -20,39 +20,42 @@
 
 The existing records already follow this policy. For example, the CA-P2-007 evaluations are "developer-authored development-set evidence, not independent accuracy certification".
 
-## 2. Validation layers
+## 2. Validation layers (V1 to V7)
+
+Validation layers say **how a claim was checked**. They are different from **coverage levels C1 to C7** in [PROVIDER-COVERAGE](PROVIDER-COVERAGE.md), which say **what the product does** for a provider and category. Revision 1 of this package used L1 to L7 for both; those labels are retired.
 
 ```mermaid
 flowchart TB
-  L1[L1 Contract and unit tests: vectors, canonical bytes, rules] --> L2[L2 Recorded-response replay: adapters and engine on fixtures]
-  L2 --> L3[L3 Disposable environments: kind clusters, then AU4 sandbox cloud accounts]
-  L3 --> L4[L4 Development-set evaluation: developer-authored scenarios]
-  L4 --> L5[L5 Independent evaluation: sealed held-out families, appointed roles, custody]
-  L5 --> L6[L6 Design-partner shadow mode: real non-production environments, no actions]
-  L6 --> L7[L7 Operational monitoring: calibration, drift, user feedback, incident reviews]
+  V1["V1 Contract and unit tests: vectors, canonical bytes, rules"] --> V2["V2 Recorded-response replay: adapters and engine on fixtures"]
+  V2 --> V3["V3 Disposable environments: kind clusters, then AU4 Labs sandbox accounts"]
+  V3 --> V4["V4 Development-set evaluation: developer-authored scenarios"]
+  V4 --> V5["V5 Independent evaluation: sealed held-out families, appointed roles, custody"]
+  V5 --> V6["V6 Design-partner shadow mode: real non-production environments, no actions"]
+  V6 --> V7["V7 Operational monitoring: calibration, drift, user feedback, incident reviews"]
 ```
 
 | Layer | Exists today | Platform extension | Data |
 |---|---|---|---|
-| L1 | Yes: about 1,250 tests, vectors, independent JS vector check | Per module; tenant-isolation tests; RLS tests; adapter manifest checks | Synthetic |
-| L2 | Yes: recorded Kubernetes responses and bundles | Recorded provider responses per adapter, including throttling and permission errors; schema-change fixtures | Synthetic or sanitized recordings |
-| L3 | Yes: kind jobs with real RBAC and audit checks | AU4 Labs-owned sandbox accounts per cloud with scripted, synthetic workloads and failure injection; permission-denial tests with real identities. **Each sandbox account activation needs a separate GO**; none exists | Synthetic workloads in AU4-owned accounts |
-| L4 | Yes: CA-P2-007a/b (41 runs, timing matrix of 45 runs), one mechanism | Scenario families per mechanism and provider; timing and coverage matrices; negative controls for every mechanism | Synthetic |
-| L5 | Designed and tooled (kit 0.4-product, custody D10), **Blocked** by D1, 007c/D9, S2 and D12 | Same protocol discipline per release; independent roles; held-out families per new mechanism | Synthetic, held out |
-| L6 | No | Design partners' non-production environments, read-only; outcomes compared with their own post-incident reviews | Customer, under agreement |
-| L7 | No | Calibration monitoring; abstention-rate tracking; user-reported wrong conclusions as tracked defects | Customer, under agreement |
+| V1 | Yes: about 1,250 tests, vectors, independent JS vector check | Per module; tenant-isolation tests; RLS tests; adapter manifest checks | Synthetic |
+| V2 | Yes: recorded Kubernetes responses and bundles | Recorded provider responses per adapter, including throttling and permission errors; schema-change fixtures | Synthetic or sanitized recordings |
+| V3 | Yes: kind jobs with real RBAC and audit checks | AU4 Labs-owned sandbox accounts per cloud with scripted, synthetic workloads and failure injection; permission-denial tests with real identities. **Each sandbox account activation needs a separate GO**; none exists | Synthetic workloads in AU4-owned accounts |
+| V4 | Yes: CA-P2-007a/b (41 runs, timing matrix of 45 runs), one mechanism | Scenario families per mechanism and provider; timing and coverage matrices; negative controls for every mechanism | Synthetic |
+| V5 | Designed and tooled (kit 0.4-product, custody D10), **Blocked** by D1, 007c/D9, S2 and D12 | Same protocol discipline per release; independent roles; held-out families per new mechanism | Synthetic, held out |
+| V6 | No | Design partners' non-production environments, read-only; outcomes compared with their own post-incident reviews | Customer, under agreement |
+| V7 | No | Calibration monitoring; abstention-rate tracking; user-reported wrong conclusions as tracked defects | Customer, under agreement |
 
 ## 3. Requirements per release
 
 | Release | Validation required to pass |
 |---|---|
-| CA-REL-0 | L1 to L4 for existing capabilities; CA-MS-02 independent evaluation track progressed as far as its prerequisites allow (blocked items reported, not waived) |
-| CA-REL-1 | L1 to L3 for every MVP adapter and category; L4 scenario families for each new mechanism (positive, negative, gap, timing); replay determinism for all results |
-| CA-REL-2 | L5 independent evaluation of the MVP mechanism catalog under an approved protocol, or an explicit owner decision to proceed with development-set evidence only and to say so to design partners; L6 starts |
-| CA-REL-3 | L6 results from at least the agreed number of design partners ([CA-OQ-005](RISK-REGISTER.md)); calibration study if any confidence score is shown |
-| CA-REL-4 | L5 for the V1 mechanism catalog; published evaluation summary with denominators and failure cases; L7 monitoring in place |
-| CA-REL-6 | Backtests for every predictive model; calibration curves; per-model release records |
-| CA-REL-7 | Remediation red-team; failure-injection tests for every action type; rollback drills; emergency-stop drills |
+| CA-REL-0 | V1 to V4 for existing capabilities; CA-MS-02 independent evaluation track progressed as far as its prerequisites allow (blocked items reported, not waived) |
+| CA-REL-1 | V1 to V3 for every MVP adapter and category, including health states, change alerts and recommendation rules; V4 scenario families for each new mechanism (positive, negative, gap, timing); replay determinism for all results |
+| CA-REL-2 | V5 independent evaluation of the MVP mechanism catalog under an approved protocol, or an explicit owner decision to proceed with development-set evidence only and to say so to design partners; V6 starts |
+| CA-REL-3 | V6 results from at least the agreed number of design partners ([CA-OQ-005](RISK-REGISTER.md)); calibration study if any confidence score is shown |
+| CA-REL-4 | V5 for the commercial mechanism catalog (CA-MS-33); published evaluation summary with denominators and failure cases; V7 monitoring in place. **Currently blocked** by the CA-MS-02 prerequisites ([CA-PRISK-021](RISK-REGISTER.md)) |
+| CA-REL-5 | Per capability: V1 to V3 for GCP and observability adapters; fixtures for posture rules and cost reconciliation; adversarial AI corpora before any AI release; isolation suite for multi-tenant SaaS |
+| CA-REL-7 | Backtests for every predictive model; calibration curves; per-model release records; V5 for cross-provider mechanisms |
+| CA-REL-8 | Remediation red-team; failure-injection tests for every action type; rollback drills; emergency-stop drills that test the stated limits |
 
 ## 4. Carrying the existing evaluation obligations
 

@@ -12,17 +12,17 @@ An adapter is an out-of-process component that:
 5. holds no state that is not in the batch, and never writes to the database directly.
 
 ```mermaid
-flowchart LR
-  subgraph Sandbox[Adapter sandbox: own OS user or container, no inbound network]
-    M[Adapter manifest] --> R[Request planner]
-    R --> L[Rate limiter and retry policy]
-    L --> C[Provider client: allowlisted operations only]
-    C --> N[Normalizer and minimizer]
-    N --> B[Batch writer: coverage, gaps, versions]
+flowchart TB
+  subgraph Sandbox["Adapter sandbox: own identity, no inbound network"]
+    M["Adapter manifest"] --> R["Request planner"]
+    R --> L["Rate limiter and retry policy"]
+    L --> C["Provider client: allowlisted operations only"]
+    C --> N["Normalizer and minimizer"]
+    N --> B["Batch writer: coverage, gaps, versions"]
   end
-  BRK[Credential broker] -->|scoped, expiring credential| C
-  C -->|HTTPS, provider endpoints only| P[Provider APIs]
-  B -->|local channel| ING[Ingest service]
+  BRK["Credential broker"] -->|scoped, expiring credential| C
+  C -->|HTTPS to provider endpoints only| P["Provider APIs"]
+  B -->|local channel| ING["Ingest service"]
 ```
 
 ## 2. Adapter protocol and compatibility contract
@@ -65,12 +65,12 @@ The acquisition batch gains, in a new version:
 
 | Mode | Used for | Credentials held by | Network direction | Default for |
 |---|---|---|---|---|
-| **Agentless, platform-side** | Cloud control-plane APIs (AWS, Azure, GCP, OCI) | Platform broker, via federation (no long-lived keys) | Platform to provider | SaaS (CA-REL-3+) |
+| **Agentless, platform-side** | Cloud control-plane APIs (AWS, Azure, GCP, OCI) | Platform broker, via federation (no long-lived keys) | Platform to provider | AU4 Labs dedicated and SaaS deployments |
 | **Agentless, customer-side edge collector** | Same APIs, for customers who do not federate to AU4 Labs | Customer | Edge to provider; edge to platform (outbound only) | Regulated customers; hybrid mode |
 | **Agent, in-cluster** | Kubernetes clusters, especially private ones | Namespaced or cluster-scoped read ServiceAccount, customer's choice | Agent to platform, outbound only | Kubernetes |
 | **Agent, host or hypervisor** | On-premises and private cloud (vSphere, OpenStack, bare metal) | Customer | Agent to platform, outbound only | On-premises |
 | **Observability query** | Metrics, logs, traces in the customer's existing systems | Platform or edge, per query scope | Query to backend | All, CA-PAD-017 |
-| **Cost export ingestion** | AWS CUR / Data Exports, Azure Cost Management exports, GCP Billing export, OCI cost reports | Read access to the export location | Pull | FinOps (CA-REL-3) |
+| **Cost export ingestion** | AWS CUR / Data Exports, Azure Cost Management exports, GCP Billing export, OCI cost reports | Read access to the export location | Pull | FinOps (CA-REL-5) |
 
 All agents are **outbound-only**: no inbound listener on customer networks. Agent enrolment uses a one-time token and mTLS. Agent binaries are signed, and their manifests are pinned.
 
@@ -121,10 +121,9 @@ Adding a provider requires:
 - a coverage-matrix entry.
 
 No core change is needed. Priority order is in the [master roadmap](MASTER-ROADMAP.md):
-- Kubernetes, AWS and Azure (CA-REL-1);
-- GCP (CA-REL-3);
-- Oracle Cloud and private cloud (VMware vSphere, OpenStack);
-- on-premises (CA-REL-5);
+- Kubernetes, then AWS, then Azure (CA-REL-1; order per [CA-OD-001](OWNER-DECISIONS.md));
+- GCP (CA-REL-5, optional capability);
+- Oracle Cloud, private cloud (VMware vSphere, OpenStack) and on-premises (CA-REL-6);
 - further providers by customer demand.
 
 ## 8. Relationship to the existing collector

@@ -32,24 +32,25 @@ This extends:
 ## 2. Components
 
 ```mermaid
-flowchart LR
-  subgraph Deterministic[Trusted, deterministic]
-    FI[Frozen, verified input] --> ENG[Mechanism engine]
-    ENG --> LED[Hypothesis ledger, gaps, contradictions, outcome]
-    DET[Detectors and correlators] --> INC[Incidents]
-    EVAL[Posture, compliance, cost evaluators] --> FND[Findings]
-    LED & FND --> RECO[Recommendation engine]
-    VAL[Validators]
+flowchart TB
+  subgraph Deterministic["Trusted, deterministic"]
+    FI["Frozen, verified input"] --> ENG["Mechanism engine"]
+    ENG --> LED["Hypotheses, gaps, contradictions, outcome"]
+    DET["Detectors, health rules, correlators"] --> INC["Alerts and incidents"]
+    EVAL["Posture, compliance, cost evaluators"] --> FND["Findings"]
+    LED --> RECO["Recommendation rules"]
+    FND --> RECO
+    VAL["Validators"]
   end
-  subgraph Untrusted[Untrusted computation, sandboxed]
-    GW[Model gateway] --> MOD[Models: local or approved external route]
-    STAT[Anomaly and forecast models]
+  subgraph Untrusted["Untrusted, sandboxed, no credentials"]
+    GW["Model gateway"] --> MOD["Models: local or approved route"]
+    STAT["Anomaly and forecast models"]
   end
   LED -->|minimized evidence view| GW
   MOD -->|typed proposals| VAL
-  VAL -->|admitted candidate hypotheses| ENG
+  VAL -->|admitted candidates| ENG
   VAL -->|validated cited text| LED
-  STAT -->|signals with uncertainty| DET
+  STAT -->|signals, never causes| DET
 ```
 
 ## 3. Deterministic causal investigation
@@ -140,9 +141,25 @@ Models are versioned and evaluated before release on held-out historical data, u
 
 ## 6. Recommendations with explainable risk
 
+### 6.1 Four kinds of forward-looking output
+
+They are labelled differently in every UI, API response and report, and arrive in different releases ([MASTER-ROADMAP §3.1](MASTER-ROADMAP.md)):
+
+| Kind | Produced by | Authority | First release |
+|---|---|---|---|
+| **Deterministic recommendation** | A versioned rule that maps a confirmed mechanism, a health state or a verified configuration to a corrective or preventive action | Advice only, with cited evidence | CA-REL-1 (CA-MS-29) |
+| **AI-generated recommendation** | A model proposal, checked by deterministic validators for citations and facts | Advice only, labelled AI-generated; may be dropped by validation | CA-REL-7 (CA-MS-25) |
+| **Prediction** | Anomaly, risk or forecasting models (§5) | A signal with horizon and interval; never a cause | CA-REL-7 (CA-MS-24) |
+| **Autonomous action** | The remediation plane under a tenant policy | Execution of eligible low-risk actions only; never initiated or approved by a model | CA-REL-8 (CA-MS-27) |
+
+The MVP's deterministic recommendations are deliberately simple. For example, when `config_limit_reduction` is confirmed, the corrective recommendation is to restore the previous value through the source of the change, and the preventive recommendation is a review or policy check on that ConfigMap key. Each rule is versioned in a recommendation catalog beside the mechanism catalog, with fixtures.
+
+### 6.2 Recommendation record
+
 A recommendation is a typed record:
+- **Kind and origin:** one of the kinds in §6.1, with the rule ID and version or the model, prompt and validator versions.
 - **Trigger and evidence:** the finding, incident or forecast that motivates it, with citations.
-- **Proposed change:** a typed action from the action catalog. It is not free text.
+- **Proposed change:** a typed action from the action catalog, or a typed advisory (for example "add a policy check") when no action type applies. It is not free text.
 - **Expected effect:** the metric and direction, with the basis (rule or evidence).
 - **Risk assessment:**
   - blast radius from the dependency graph (resources and services affected);
@@ -153,7 +170,7 @@ A recommendation is a typed record:
 - **Confidence basis:** deterministic rule, or a calibrated model with its evaluation reference.
 - **Status:** proposed, accepted, dismissed (with reason), planned, or executed (via the remediation plane).
 
-Recommendations never execute. Execution follows [REMEDIATION-ARCHITECTURE](REMEDIATION-ARCHITECTURE.md).
+Recommendations never execute. Execution follows [REMEDIATION-ARCHITECTURE](REMEDIATION-ARCHITECTURE.md). No AI component, at any release, holds cloud or cluster credentials or write authority.
 
 ## 7. Evaluation hooks
 

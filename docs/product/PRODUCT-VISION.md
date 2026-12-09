@@ -2,6 +2,8 @@
 
 **Status: PROPOSED.** This records the product owner's vision from the "Cloud Autopsy Universal Platform Architecture and Master Product Roadmap" GO of 2026-12-08. Adopting it as the product direction is [CA-PAD-001](DECISION-REGISTER.md), which is Proposed. Until it is approved, the Phase 1 [product charter](../product-charter.md) remains the governing scope for the existing engine.
 
+The product owner accepted the universal multi-cloud direction **in principle** during the review of PR #54 (revision 2). Individual decisions, requirements and milestones remain Proposed until separately accepted.
+
 ## Vision statement
 
 Cloud Autopsy will be an enterprise-grade, provider-agnostic platform for cloud infrastructure intelligence and operations. It will:
@@ -32,12 +34,12 @@ These are hypotheses to validate. They are not market facts.
 |---|---|---|
 | Platform engineer or SRE (the charter's primary user) | Investigate incidents; understand changes and dependencies | CA-REL-1 |
 | Cloud operations or infrastructure team | Inventory, change history, health across accounts | CA-REL-1 |
-| Engineering manager or incident commander | RCA reports, executive summaries | CA-REL-1 (RCA report), CA-REL-4 (scheduled) |
-| Security engineer | Misconfiguration and posture findings with evidence | CA-REL-3 |
-| FinOps practitioner | Cost attribution, waste, savings | CA-REL-3 |
-| Compliance or GRC lead | Control evidence, assessments | CA-REL-5 |
+| Engineering manager or incident commander | RCA reports, executive summaries | CA-REL-1 (RCA report), CA-REL-2 (executive summary), CA-REL-5 (scheduled) |
+| Security engineer | Misconfiguration and posture findings with evidence | CA-REL-5 |
+| FinOps practitioner | Cost attribution, waste, savings | CA-REL-5 |
+| Compliance or GRC lead | Control evidence, assessments | CA-REL-6 |
 | CTO, VP Engineering, Head of Platform (buyer hypothesis) | Risk, reliability and cost posture | CA-REL-4 |
-| Enterprise administrator | Tenancy, SSO, roles, residency | CA-REL-4 (basic), CA-REL-5 (full) |
+| Enterprise administrator | SSO, roles, residency, tenancy | CA-REL-3 (OIDC and roles), CA-REL-6 (full) |
 
 ## Capability pillars
 
@@ -52,6 +54,25 @@ These are hypotheses to validate. They are not market facts.
 | Report | RCA, executive, health, security, cost, change-impact and risk reports in PDF and machine-readable formats | [REPORTING-ARCHITECTURE](REPORTING-ARCHITECTURE.md) |
 | Act | Typed remediation plans; human-approved execution; policy-governed autonomy for pre-authorized actions | [REMEDIATION-ARCHITECTURE](REMEDIATION-ARCHITECTURE.md) |
 | Operate as an enterprise product | Tenancy, SSO, RBAC, deployment options, residency, billing | [ENTERPRISE-ARCHITECTURE](ENTERPRISE-ARCHITECTURE.md) |
+
+## <a id="full-scope"></a>Full long-term scope
+
+The ultimate product is a provider-agnostic enterprise infrastructure intelligence platform. **This scope is preserved in full and is not reduced to any release.** The minimum commercial release ([MASTER-ROADMAP](MASTER-ROADMAP.md)) is the first step towards it, not a redefinition of it.
+
+| Long-term capability | Where it is designed | First step in the roadmap | Later steps |
+|---|---|---|---|
+| Universal resource coverage across AWS, Azure, Google Cloud, Oracle Cloud, Kubernetes, private cloud and on-premises | [PROVIDER-COVERAGE](PROVIDER-COVERAGE.md), [UNIVERSAL-RESOURCE-MODEL](UNIVERSAL-RESOURCE-MODEL.md) | Kubernetes, AWS, Azure in CA-REL-1 | GCP (CA-REL-5); Oracle, private cloud, on-premises (CA-REL-6); further providers by demand |
+| Continuous monitoring and health intelligence | [INTELLIGENCE-ARCHITECTURE](INTELLIGENCE-ARCHITECTURE.md) | Health states, freshness, change alerts (CA-REL-1) | Observability signals (CA-REL-5); anomaly detection (CA-REL-7) |
+| Multi-cloud dependency mapping | [UNIVERSAL-RESOURCE-MODEL](UNIVERSAL-RESOURCE-MODEL.md) | Graph within and across MVP providers (CA-REL-1) | Cross-provider identity links at scale; more providers |
+| Incident detection and evidence-backed RCA | [INTELLIGENCE-ARCHITECTURE](INTELLIGENCE-ARCHITECTURE.md) | Alert intake, incident lifecycle, change-centric RCA (CA-REL-1) | Cross-cloud causal chains (CA-REL-7) |
+| Advanced AI-assisted reasoning | [INTELLIGENCE-ARCHITECTURE](INTELLIGENCE-ARCHITECTURE.md) | Local synthesis and validated narratives (CA-REL-5) | Hypothesis proposals, natural-language queries, approved external routes (CA-REL-5 to 7) |
+| Security, FinOps and compliance | [SECURITY-ARCHITECTURE](SECURITY-ARCHITECTURE.md) Part B, [FINOPS-ARCHITECTURE](FINOPS-ARCHITECTURE.md) | Posture and FinOps add-ons (CA-REL-5) | Compliance assessments and governance (CA-REL-6); attack paths (CA-REL-7) |
+| Predictive intelligence | [INTELLIGENCE-ARCHITECTURE](INTELLIGENCE-ARCHITECTURE.md) §5 | — | Anomaly detection, change risk, forecasting (CA-REL-7) |
+| Proactive recommendations | [INTELLIGENCE-ARCHITECTURE](INTELLIGENCE-ARCHITECTURE.md) §6 | Deterministic corrective and preventive recommendations (CA-REL-1) | AI-generated and reliability, performance and cost recommendations (CA-REL-5 to 7) |
+| Automated professional reporting and PDF exports | [REPORTING-ARCHITECTURE](REPORTING-ARCHITECTURE.md) | On-demand signed RCA, health and change-impact reports including PDF (CA-REL-1) | Redacted versions (CA-REL-2); scheduling, branding, delivery (CA-REL-5) |
+| Human-approved automated remediation | [REMEDIATION-ARCHITECTURE](REMEDIATION-ARCHITECTURE.md) | Export-only plans (CA-REL-5) | Human-approved execution (CA-REL-8) |
+| Policy-governed autonomous operations | [REMEDIATION-ARCHITECTURE](REMEDIATION-ARCHITECTURE.md) §5 | — | Pre-authorized low-risk actions (CA-REL-8) |
+| Enterprise administration and deployment | [ENTERPRISE-ARCHITECTURE](ENTERPRISE-ARCHITECTURE.md) | Single-tenant self-hosted and dedicated; OIDC and roles (CA-REL-1 to 4) | Multi-tenant SaaS (CA-REL-5); SAML, SCIM, residency, customer keys, HA, silo (CA-REL-6) |
 
 ## Product principles
 

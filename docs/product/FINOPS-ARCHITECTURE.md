@@ -1,6 +1,6 @@
 # FinOps architecture
 
-**Status: PROPOSED. Nothing is implemented.** FinOps capabilities start in CA-REL-3 ([MASTER-ROADMAP](MASTER-ROADMAP.md)). Cost data is customer financial data. It is handled under the same minimization, tenancy and residency rules as all evidence ([ENTERPRISE-ARCHITECTURE](ENTERPRISE-ARCHITECTURE.md)).
+**Status: PROPOSED. Nothing is implemented.** FinOps is an optional commercial capability (CA-REL-5, CA-MS-16) and is not required for the minimum commercial release ([MASTER-ROADMAP](MASTER-ROADMAP.md)). Cost data is customer financial data. It is handled under the same minimization, tenancy and residency rules as all evidence ([ENTERPRISE-ARCHITECTURE](ENTERPRISE-ARCHITECTURE.md)).
 
 ## 1. Objectives
 
@@ -25,15 +25,17 @@ The **FinOps Open Cost and Usage Specification (FOCUS)** is the normalized schem
 ## 3. Data model
 
 ```mermaid
-flowchart LR
-  EXP[Billing exports, observations of kind cost_line] --> NORM[FOCUS-normalized cost records]
-  NORM --> ATTR[Attribution: car resource IDs, tags, accounts, allocation rules]
-  ATTR --> AGG[Cost facts by day, resource, service, team, environment]
-  AGG --> WASTE[Waste and optimization evaluators]
-  AGG --> ANOM[Cost anomaly detection]
-  CHG[Change records from the resource model] --> CAUSE[Cost change attribution]
+flowchart TB
+  EXP["Billing exports: cost_line observations"] --> NORM["FOCUS-normalized cost records"]
+  NORM --> ATTR["Attribution: resource IDs, tags,<br/>accounts, allocation rules"]
+  ATTR --> AGG["Cost facts by day, resource,<br/>service, team, environment"]
+  AGG --> WASTE["Waste and optimization evaluators"]
+  AGG --> ANOM["Cost anomaly signals"]
+  CHG["Change records from the resource model"] --> CAUSE["Cost change attribution"]
   AGG --> CAUSE
-  WASTE & ANOM & CAUSE --> FIND[Findings and recommendations with evidence]
+  WASTE --> FIND["Findings and recommendations with evidence"]
+  ANOM --> FIND
+  CAUSE --> FIND
 ```
 
 - **Cost lines** are observations, with provenance: export file, row digest and billing period. Late corrections from providers arrive as new observations, never as edits.
@@ -84,8 +86,7 @@ Provider-native recommendations (Compute Optimizer, Advisor, Recommender) are in
 
 | Release | FinOps scope |
 |---|---|
-| CA-REL-3 | Cost ingestion for AWS, Azure and GCP; FOCUS normalization; resource attribution; basic waste detectors (unattached, idle); cost dashboard |
-| CA-REL-4 | Rightsizing; commitment analysis; anomalies; change attribution; FinOps report |
-| CA-REL-5 | Kubernetes allocation; showback and chargeback; budgets governance; OCI and private-cloud rate cards |
-| CA-REL-6 | Forecasting; predictive cost risk; optimization plans with blast-radius assessment |
-| CA-REL-7 | Human-approved execution of low-risk optimizations (for example deleting an unattached volume after a snapshot), through the remediation plane |
+| CA-REL-5 (CA-MS-16) | Cost ingestion for AWS and Azure (GCP when CA-MS-14 ships); FOCUS normalization; resource attribution; basic waste detectors (unattached, idle); rightsizing; commitment analysis; anomalies; change attribution; Kubernetes allocation; showback, chargeback and budgets; FinOps report |
+| CA-REL-6 | OCI and private-cloud rate cards with the additional providers (CA-MS-23) |
+| CA-REL-7 | Forecasting; predictive cost risk; optimization recommendations with blast-radius assessment |
+| CA-REL-8 | Human-approved execution of low-risk optimizations (for example deleting an unattached volume after a snapshot), through the remediation plane |
