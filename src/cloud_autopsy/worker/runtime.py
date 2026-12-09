@@ -62,6 +62,7 @@ def _synthetic(name, mode):
 APPROVED_ENTRY_POINTS = {e.name: e for e in (
     _synthetic("synthetic-k8s", "ok"),
     _synthetic("synthetic-k8s-partial", "partial"),
+    _synthetic("synthetic-k8s-failed", "failed"),
     _synthetic("synthetic-fault-out-of-scope", "out_of_scope"),
     _synthetic("synthetic-fault-wrong-tenant", "wrong_tenant"),
     _synthetic("synthetic-fault-undeclared-operation", "undeclared_operation"),
@@ -71,6 +72,7 @@ APPROVED_ENTRY_POINTS = {e.name: e for e in (
     _synthetic("synthetic-fault-exit-nonzero", "exit_nonzero"),
     _synthetic("synthetic-fault-hang", "hang"),
     _synthetic("synthetic-fault-hang-with-child", "hang_with_child"),
+    _synthetic("synthetic-fault-exit-with-child", "exit_with_child"),
     _synthetic("synthetic-fault-stderr-flood", "stderr_flood"),
     _synthetic("synthetic-probe", "probe"),
 )}

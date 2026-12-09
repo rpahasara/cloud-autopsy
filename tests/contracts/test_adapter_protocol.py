@@ -245,5 +245,108 @@ class ResultTests(Base):
         self.assertEqual(P.decode_result(good, self.job(), self.reg, self.binding).status, "complete")
 
 
+class DecodedJobAuthorizationTests(Base):
+    """CA-MS-03 pre-integration finding A: every authorize_job invariant also holds for decoded jobs.
+
+    A job document is untrusted when it is read back (for example from the queue), so decode_job must
+    refuse it on its own, before any adapter runs, and never rely on result validation downstream.
+    """
+
+    def node_job(self):
+        return self.job(types=("k8s.core.node",), ops=("k8s.list_nodes",), subs=())
+
+    def test_incompatible_provider_binding_is_refused(self):
+        job = self.node_job()
+        aws = I.Binding(TENANT_A, self.binding.binding_id, "aws", "kind-synthetic", self.binding.scope, frozenset())
+        self.code(E.JOB_NOT_AUTHORIZED, P.authorize_job, self.manifest, self.reg, aws, JOB_ID, ("k8s.core.node",),
+                  ("k8s.list_nodes",))
+        self.code(E.JOB_NOT_AUTHORIZED, P.decode_job, dict(job.document), self.manifest, self.reg, aws)
+
+    def test_partition_not_served_by_the_manifest_is_refused(self):
+        job = self.node_job()
+        other = binding(partition="prod-cluster", sub_scopes=())
+        self.code(E.JOB_NOT_AUTHORIZED, P.authorize_job, self.manifest, self.reg, other, JOB_ID, ("k8s.core.node",),
+                  ("k8s.list_nodes",))
+        self.code(E.JOB_NOT_AUTHORIZED, P.decode_job, dict(job.document, partition="prod-cluster"), self.manifest,
+                  self.reg, other)
+
+    def test_manifest_bound_to_another_registry_is_refused(self):
+        job = self.node_job()
+        doc = json.loads((VECTORS / "ca-resource-registry-0.1-synthetic.json").read_bytes().decode("utf-8"))
+        doc["types"] = [t for t in doc["types"] if t["type"] != "gcp.storage.bucket"]
+        other = R.from_document(doc)
+        self.assertNotEqual(other.digest, self.reg.digest)
+        self.code(E.REGISTRY_BINDING_MISMATCH, P.authorize_job, self.manifest, other, self.binding, JOB_ID,
+                  ("k8s.core.node",), ("k8s.list_nodes",))
+        self.code(E.REGISTRY_BINDING_MISMATCH, P.decode_job, dict(job.document, registry_digest=other.digest),
+                  self.manifest, other, self.binding)
+
+    def test_types_and_operations_outside_the_authorization_are_refused(self):
+        job = self.node_job()
+        for field, value in (("resource_types", ["k8s.core.secret"]), ("resource_types", ["aws.s3.bucket"]),
+                             ("operations", ["k8s.watch_secrets"]), ("operations", ["k8s.list_pods"])):
+            with self.subTest(field=field, value=value):
+                self.code(E.JOB_NOT_AUTHORIZED, P.decode_job, dict(job.document, **{field: value}), self.manifest,
+                          self.reg, self.binding)
+
+    def test_untrusted_binding_objects_are_refused(self):
+        job = self.node_job()
+        self.code(E.JOB_NOT_AUTHORIZED, P.decode_job, dict(job.document), self.manifest, self.reg,
+                  self.binding.to_record())
+
+    def test_fresh_and_decoded_jobs_agree(self):
+        """Every job authorize_job builds decodes to the same job; every decoded job could have been built."""
+        cases = [(("k8s.core.node",), ("k8s.list_nodes",), ()),
+                 (("k8s.core.pod",), ("k8s.list_pods", "k8s.watch_pods"), ("default",)),
+                 (("k8s.core.pod", "k8s.core.configMap"), ("k8s.list_pods", "k8s.list_configmaps"),
+                  ("default", "payments"))]
+        for types, ops, subs in cases:
+            with self.subTest(types=types):
+                fresh = self.job(types=types, ops=ops, subs=subs)
+                decoded = P.decode_job(copy.deepcopy(fresh.document), self.manifest, self.reg, self.binding)
+                self.assertEqual(decoded, fresh)
+                rebuilt = P.authorize_job(self.manifest, self.reg, self.binding, decoded.job_id, decoded.resource_types,
+                                          decoded.operations, decoded.sub_scopes, limits=decoded.limits)
+                self.assertEqual(rebuilt, decoded)
+
+
+class CoverageClaimTests(Base):
+    """Finding A: coverage claims cannot contradict gaps, and are adapter assertions, never verified coverage."""
+
+    def node_result(self, status, coverage, gaps):
+        job = self.job(types=("k8s.core.node",), ops=("k8s.list_nodes",), subs=())
+        return job, result_for(job, status=status, resources=[], coverage=coverage, gaps=gaps)
+
+    def test_coverage_and_a_gap_for_the_same_scope_are_contradictory(self):
+        full = [{"type": "k8s.core.node", "sub_scope": None, "basis": "full_scan"}]
+        for gaps in ([{"type": "k8s.core.node", "sub_scope": None, "reason": "throttled"}],
+                     [{"type": None, "sub_scope": None, "reason": "timeout"}]):
+            with self.subTest(gaps=gaps):
+                job, doc = self.node_result("partial", full, gaps)
+                self.code(E.RESULT_INVALID, P.validate_result, doc, job, self.reg, self.binding)
+
+    def test_sub_scope_gap_contradicts_coverage_in_that_sub_scope(self):
+        job = self.job(types=("k8s.core.pod",), ops=("k8s.list_pods",), subs=("default", "payments"))
+        doc = result_for(job, status="partial", resources=[],
+                         coverage=[{"type": "k8s.core.pod", "sub_scope": "default", "basis": "full_scan"}],
+                         gaps=[{"type": None, "sub_scope": "default", "reason": "permission_denied"}])
+        self.code(E.RESULT_INVALID, P.validate_result, doc, job, self.reg, self.binding)
+        doc["coverage"][0]["sub_scope"] = "payments"
+        accepted = P.validate_result(doc, job, self.reg, self.binding)
+        self.assertEqual(accepted.status, "partial")
+
+    def test_only_a_complete_result_asserts_complete_coverage_and_none_is_verified(self):
+        full = [{"type": "k8s.core.node", "sub_scope": None, "basis": "full_scan"}]
+        gap = [{"type": "k8s.core.node", "sub_scope": None, "reason": "throttled"}]
+        cases = (("complete", full, [], True), ("partial", [], gap, False), ("failed", [], gap, False))
+        for status, coverage, gaps, asserted in cases:
+            with self.subTest(status=status):
+                job, doc = self.node_result(status, coverage, gaps)
+                accepted = P.validate_result(doc, job, self.reg, self.binding)
+                self.assertIs(accepted.complete_coverage_asserted, asserted)
+                self.assertEqual(accepted.coverage_assertion, "adapter_asserted")
+                self.assertIs(accepted.coverage_verified, False)
+
+
 if __name__ == "__main__":
     unittest.main()

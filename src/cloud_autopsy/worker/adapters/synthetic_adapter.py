@@ -6,8 +6,9 @@ document to standard output. ``argv[1]`` selects a fixed behaviour; the runtime'
 the only place that chooses it, never a manifest or payload. It contacts nothing: every resource it
 returns is generated from the job.
 
-Behaviours: ok, partial, out_of_scope, wrong_tenant, undeclared_operation, too_many, malformed, oversize,
-exit_nonzero, hang, hang_with_child, stderr_flood, probe.
+Behaviours: ok, partial, failed (a valid failed acquisition with typed gaps), out_of_scope, wrong_tenant,
+undeclared_operation, too_many, malformed, oversize, exit_nonzero, hang, hang_with_child, exit_with_child (a
+valid result, then exit while a grandchild keeps standard output open), stderr_flood, probe.
 """
 
 import json
@@ -67,6 +68,10 @@ def main(mode):
         cov = [c for c in coverage(job) if c["type"] != "k8s.core.configMap"]
         gaps = [{"type": "k8s.core.configMap", "sub_scope": ns, "reason": "throttled"} for ns in job["sub_scopes"]]
         emit(envelope(job, "partial", res, cov, gaps))
+    elif mode == "failed":
+        gaps = [{"type": t, "sub_scope": None if t == "k8s.core.node" else ns, "reason": "permission_denied"}
+                for t in job["resource_types"] for ns in ((None,) if t == "k8s.core.node" else job["sub_scopes"])]
+        emit(envelope(job, "failed", [], [], gaps))
     elif mode == "out_of_scope":
         res = resources(job) + [{"type": "k8s.core.pod", "operation": "k8s.list_pods",
                                  "native": {"metadata": {"uid": "pod-x", "namespace": "kube-system"}}}]
@@ -98,6 +103,9 @@ def main(mode):
         sys.stdout.buffer.write(f"{child.pid}\n".encode("ascii"))
         sys.stdout.buffer.flush()
         time.sleep(3600)
+    elif mode == "exit_with_child":
+        subprocess.Popen([sys.executable, "-I", "-S", "-c", "import time; time.sleep(30)"])
+        emit(envelope(job, "complete", resources(job), coverage(job), []))
     elif mode == "stderr_flood":
         for _ in range(256):
             sys.stderr.write("e" * 4096)

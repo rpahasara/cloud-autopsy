@@ -7,9 +7,12 @@ sandboxing: process separation is not a security boundary (see worker/runtime.py
 
 import json
 import os
+import shutil
 import sys
+import threading
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -174,6 +177,110 @@ class IsolationControlTests(RuntimeCase):
         with self.assertRaises(RT.RuntimeConfigError):
             RT.run_process(RT.APPROVED_ENTRY_POINTS["synthetic-k8s"], b"x" * (RT.MAX_INPUT_BYTES + 1),
                            timeout_ms=1000, max_output_bytes=10)
+
+
+def bounded(fn, seconds):
+    """Run ``fn`` in a daemon thread; fail (instead of hanging the suite) if it does not return in time."""
+    box = {}
+
+    def target():
+        try:
+            box["value"] = fn()
+        except BaseException as exc:  # noqa: BLE001 - re-raised in the calling thread
+            box["error"] = exc
+
+    thread = threading.Thread(target=target, daemon=True)
+    start = time.monotonic()
+    thread.start()
+    thread.join(seconds)
+    if thread.is_alive():
+        raise AssertionError(f"the runtime did not return within {seconds} s")
+    if "error" in box:
+        raise box["error"]
+    return box["value"], time.monotonic() - start
+
+
+class BoundedRuntimeTests(RuntimeCase):
+    """CA-MS-03 pre-integration finding E: the whole runtime operation, cleanup included, is bounded."""
+
+    # The job timeout plus the runtime's fixed termination and stream grace, with scheduling margin.
+    BOUND_S = 15
+
+    def test_timeout_with_a_grandchild_holding_the_output_pipe_returns_in_bounded_time(self):
+        report, elapsed = bounded(lambda: self.run_entry("synthetic-fault-hang-with-child", max_runtime_ms=1500),
+                                  self.BOUND_S)
+        self.assertEqual(report.failure, "timeout")
+        self.assertEqual(report.result.status, "failed")
+        self.assertLess(elapsed, self.BOUND_S)
+
+    def test_exit_with_a_grandchild_holding_the_output_pipe_returns_in_bounded_time(self):
+        report, _ = bounded(lambda: self.run_entry("synthetic-fault-exit-with-child", max_runtime_ms=5000),
+                            self.BOUND_S)
+        if os.name == "posix":
+            # The process group is killed after the adapter exits, so the pipe closes and the output is whole.
+            self.assertIsNone(report.failure)
+            self.assertEqual(report.result.status, "complete")
+        else:
+            # The end of the output cannot be confirmed while a grandchild holds the pipe: fail closed.
+            self.assertEqual(report.failure, "orphaned_output")
+            self.assertEqual(report.result.status, "failed")
+
+    def test_output_limit_breach_returns_in_bounded_time(self):
+        report, _ = bounded(lambda: self.run_entry("synthetic-fault-oversize", max_output_bytes=4096), self.BOUND_S)
+        self.assertEqual(report.failure, "output_limit")
+
+    def test_cleanup_failure_is_a_typed_failure(self):
+        made = []
+        real_mkdtemp = RT.tempfile.mkdtemp
+
+        def mkdtemp(*args, **kwargs):
+            made.append(real_mkdtemp(*args, **kwargs))
+            return made[-1]
+
+        try:
+            with mock.patch.object(RT.tempfile, "mkdtemp", mkdtemp),                     mock.patch.object(RT.shutil, "rmtree", lambda *a, **k: None):
+                report = self.run_entry("synthetic-k8s")
+        finally:
+            for path in made:
+                shutil.rmtree(path, ignore_errors=True)
+        self.assertFalse(report.outcome.workdir_removed)
+        self.assertEqual(report.failure, "cleanup_failed")
+        self.assertEqual(report.result.status, "failed")
+        self.assertEqual(report.result.resources, ())
+
+    def test_interruption_terminates_the_child_and_removes_the_working_directory(self):
+        procs, made = [], []
+        real_popen, real_mkdtemp = RT.subprocess.Popen, RT.tempfile.mkdtemp
+
+        def popen(*args, **kwargs):
+            procs.append(real_popen(*args, **kwargs))
+            return procs[-1]
+
+        def mkdtemp(*args, **kwargs):
+            made.append(real_mkdtemp(*args, **kwargs))
+            return made[-1]
+
+        def interrupt(_seconds):
+            raise KeyboardInterrupt
+
+        try:
+            with mock.patch.object(RT.subprocess, "Popen", popen), mock.patch.object(RT.tempfile, "mkdtemp", mkdtemp),                     mock.patch.object(RT.time, "sleep", interrupt):
+                with self.assertRaises(KeyboardInterrupt):
+                    RT.run_process(RT.APPROVED_ENTRY_POINTS["synthetic-fault-hang"], b"{}", timeout_ms=60000,
+                                   max_output_bytes=65536)
+            [proc] = procs
+            try:
+                proc.wait(timeout=5)
+            except RT.subprocess.TimeoutExpired:
+                self.fail("the adapter process survived the interruption")
+            self.assertFalse(os.path.exists(made[0]))
+        finally:
+            for proc in procs:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait(timeout=10)
+            for path in made:
+                shutil.rmtree(path, ignore_errors=True)
 
 
 if __name__ == "__main__":
