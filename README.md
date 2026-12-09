@@ -1,6 +1,6 @@
 # Cloud Autopsy
 
-> **Status (2026-11-11):** synthetic-only development foundation. The repository has a frozen offline prototype and pre-gate implementations of the evidence contracts, a PostgreSQL store, a deterministic investigation engine, verify-on-read results, a loopback read-only API and a local dashboard. Everything runs on synthetic fixtures only. No requirement, architecture decision (CA-DEC-001…008), risk, security control or gate (D, I or E) is approved or signed off. Nothing here is production-ready.
+> **Status (2026-12-09):** synthetic-only development foundation for a single Kubernetes namespace. Nothing here is production-ready, independently evaluated or approved: no requirement, architecture decision (CA-DEC-001…008), risk, security control or gate (D, I or E) is signed off. The product direction beyond this foundation is a **proposed** plan in [`docs/product`](docs/product/README.md), not an implementation.
 
 Cloud Autopsy is an AU4 Labs commercial product concept for deterministic, evidence-first incident reconstruction. It is initially evaluated against Kubernetes incidents.
 
@@ -8,36 +8,64 @@ The product direction is read-only by default. Cloud Autopsy first assembles and
 
 This repository is currently owned by the personal GitHub account `rpahasara` and is intended to transfer to the AU4 Labs organization later. It contains planning and SSDLC artifacts, plus the synthetic-only implementation described below.
 
+## For developers: start here
+
+- **Product plan:** [docs/product/README.md](docs/product/README.md) is the starting point, and [MASTER-ROADMAP.md](docs/product/MASTER-ROADMAP.md) sets the milestone order. Every implementation PR names its milestone, feature IDs, requirements, verification evidence and limitations ([documentation lifecycle](docs/product/README.md#documentation-lifecycle)).
+- **What exists today, capability by capability:** [CURRENT-STATE.md](docs/product/CURRENT-STATE.md).
+- **Tests:** `make test`, `make contracts-test`, `make supply-chain`; the database-backed tests use the hash-locked interpreter in [db/README.md](db/README.md).
+- No implementation starts without a GO for a specific milestone.
+
 ## What is implemented (synthetic only, pre-gate)
 
 The implementation was built under the product owner's [pre-gate development authorization](docs/phase2/ca-p2-003/ca-p2-003b-1.md), which is synthetic-only. It is not a gate approval.
 
+### Internally verified
+
+Implemented on `main` and exercised end to end by developer-authored CI (real PostgreSQL, disposable `kind` clusters) or by the archived development-set evaluations. "Internally verified" never means independently evaluated, accurate in general, secure or production-ready.
+
 | Area | Where | Record |
 |---|---|---|
-| Frozen offline prototype (CA-SPIKE-001, commit `c21b50d`) | `prototype/` | [CA-SPIKE-001](docs/spikes/CA-SPIKE-001.md) |
-| Dependency, licensing and SSDLC foundation; offline supply-chain checks | `supply-chain/`, `tools/supply_chain/` | [CA-P2-001](docs/phase2/ca-p2-001/README.md) |
-| Provisional contracts: canonical JSON, time intervals, evidence identity, run plan, batches, frozen input | `src/cloud_autopsy/contracts/` | [CA-P2-002a](docs/phase2/ca-p2-002/ca-p2-002a.md) to [002d](docs/phase2/ca-p2-002/ca-p2-002d.md) |
-| PostgreSQL schema, roles, ingest and atomic seal (disposable, loopback-only container) | `src/cloud_autopsy/db/` | [CA-P2-003](docs/phase2/ca-p2-003/README.md), [003b-1](docs/phase2/ca-p2-003/ca-p2-003b-1.md) |
-| Deterministic investigation engine (one mechanism catalog); opt-in rule profile 2 orders collector evidence by its `observed` brackets | `src/cloud_autopsy/engine/` | [CA-P2-005a](docs/phase2/ca-p2-005/ca-p2-005a.md), [005b](docs/phase2/ca-p2-005/ca-p2-005b.md) |
-| Immutable results with verify-on-read replay | `src/cloud_autopsy/db/results.py` | [CA-P2-006a](docs/phase2/ca-p2-006/ca-p2-006a.md) |
-| Loopback read-only API with per-run grants | `src/cloud_autopsy/api/` | [CA-P2-006b](docs/phase2/ca-p2-006/ca-p2-006b.md) |
-| Local dashboard and Home overview, including a labelled synthetic preview | `src/cloud_autopsy/api/ui/`, `tools/dashboard_preview.py` | [CA-P2-006c](docs/phase2/ca-p2-006/ca-p2-006c.md), [006d](docs/phase2/ca-p2-006/ca-p2-006d.md) |
-| Creating investigations from evidence bundles (offline, or database-verified on a disposable database) | `src/cloud_autopsy/app/bundle.py`, `create.py`, `tools/create_investigation.py`, `examples/bundles/` | [CA-P2-004a](docs/phase2/ca-p2-004/ca-p2-004a.md) |
-| Run lifecycle: failed seals end `failed`, bounded recovery after lease expiry, fenced stale workers, run-scoped status in the API and dashboard | `src/cloud_autopsy/db/seal.py`, `status.py`, migration `0005`, `api/grants.py`, `api/service.py` | [CA-P2-004b](docs/phase2/ca-p2-004/ca-p2-004b.md) |
-| Offline adapter for recorded Kubernetes responses (Pods, ReplicaSets, Deployment rollouts; Events and ConfigMaps counted as `unsupported_conversion`) | `src/cloud_autopsy/app/k8s_recording.py`, `tools/convert_k8s_recording.py`, `examples/k8s-recordings/` | [CA-P2-004c](docs/phase2/ca-p2-004/ca-p2-004c.md) |
-| Observation kinds 0.2 (`k8s_event`, `configmap_metadata`) beside 0.1; migration `0006`; snapshot-only coverage for recordings | `src/cloud_autopsy/contracts/evidence.py`, `db/migrations/0006_kind_registry_versions.sql`, `app/k8s_recording.py` | [CA-P2-004d](docs/phase2/ca-p2-004/ca-p2-004d.md) |
-| Read-only Kubernetes collector (stdlib HTTPS, allowlisted GET lists, sanitizing projection, recording 0.3, fail-closed `partial` batches); disposable `kind` CI job with negative RBAC tests | `src/cloud_autopsy/collector/`, `tools/collect_k8s.py`, `deploy/kind/` | [CA-P2-004e](docs/phase2/ca-p2-004/ca-p2-004e.md) |
-| List + watch collection with consistent-read progress probes: coverage verified only between a list and a proven probe, every other period a gap; recording 0.4 (facts only, replay-checked); batch 0.2, observation kinds 0.3, contract profile 3, migration `0008`; optional `collector-watch-kind` CI job | `src/cloud_autopsy/collector/watch.py`, `app/k8s_watch_recording.py`, `contracts/resourceversion.py`, `db/migrations/0008_watch_contract_versions.sql`, `deploy/kind/rbac-watch.yaml` | [CA-P2-004f](docs/phase2/ca-p2-004/ca-p2-004f.md) |
+| Versioned evidence contracts: canonical JSON, time intervals, evidence identity, run plan, acquisition batches, frozen input | `src/cloud_autopsy/contracts/` | [CA-P2-002a–e](docs/phase2/ca-p2-002/ca-p2-002a.md), [D13](docs/phase2/ca-p2-007/ca-p2-007c-protocol.md#d13) |
+| PostgreSQL evidence store: append-only schema, ten least-privilege roles, idempotent ingest, two-phase seal, run lifecycle and recovery, verify-on-read results (disposable, loopback-only container) | `src/cloud_autopsy/db/` | [CA-P2-003](docs/phase2/ca-p2-003/README.md), [004b](docs/phase2/ca-p2-004/ca-p2-004b.md), [006a](docs/phase2/ca-p2-006/ca-p2-006a.md) |
+| Read-only Kubernetes collector for one namespace in a disposable `kind` cluster: allowlisted GET lists, list and watch with consistent-read probes, pod-log templates (no message text), declared projection ConfigMaps by name; namespace-scoped RBAC with negative write and Secret tests | `src/cloud_autopsy/collector/`, `tools/collect_k8s.py`, `deploy/kind/` | [004e](docs/phase2/ca-p2-004/ca-p2-004e.md), [004f](docs/phase2/ca-p2-004/ca-p2-004f.md), [004g](docs/phase2/ca-p2-004/ca-p2-004g.md), [D8](docs/phase2/ca-p2-007/ca-p2-007c-d8-draft.md) |
+| Offline conversion of recorded Kubernetes responses, including Events and ConfigMap evidence | `src/cloud_autopsy/app/`, `tools/convert_k8s_recording.py` | [004c](docs/phase2/ca-p2-004/ca-p2-004c.md), [004d](docs/phase2/ca-p2-004/ca-p2-004d.md), [D13](docs/phase2/ca-p2-007/ca-p2-007c-protocol.md#d13) |
+| Deterministic investigation engine with two causal mechanisms (`config_limit_reduction`, `rollout_limit_reduction`), hypothesis ledger and typed abstention; byte-identical replay | `src/cloud_autopsy/engine/` | [005a](docs/phase2/ca-p2-005/ca-p2-005a.md)–[005c](docs/phase2/ca-p2-005/ca-p2-005c.md), [D14](docs/phase2/ca-p2-007/ca-p2-007c-protocol.md#d14) |
+| Loopback-only read API with per-run grants; local dashboard and Home with strict CSP and Trusted Types | `src/cloud_autopsy/api/` | [006b](docs/phase2/ca-p2-006/ca-p2-006b.md)–[006d](docs/phase2/ca-p2-006/ca-p2-006d.md) |
+| Creating investigations from synthetic evidence bundles | `src/cloud_autopsy/app/`, `tools/create_investigation.py` | [004a](docs/phase2/ca-p2-004/ca-p2-004a.md) |
+| Development-set evaluations of `rollout_limit_reduction` (developer-authored, not independent) | `tools/eval/`, archive tag `ca/eval-evidence-archive-ca-p2-007-199d5e1` | [007a](docs/phase2/ca-p2-007/ca-p2-007a.md), [007b](docs/phase2/ca-p2-007/ca-p2-007b.md) |
+| Product evaluation kit 0.4-product with authenticated custody, and the D12 independent-mode lock (in force) | `tools/product_kit/` | [kit record](docs/phase2/ca-p2-007/ca-p2-007c-kit.md) |
 
-**Not implemented:**
-- collectors for any real, shared or existing cluster (CA-P2-004e and 004f collect only from disposable `kind` clusters inside CI);
-- live evidence acquisition: investigations can be created only from synthetic evidence bundles and synthetic recorded Kubernetes responses;
-- export, retention, purge or audit logging;
-- AI synthesis;
-- an independent evaluation scorer or held-out truth (CA-P2-007, and the separate [held-out kit](https://github.com/rpahasara/cloud-autopsy/pull/14), PR #14);
-- production authentication, TLS and deployment.
+### Implemented, partially
 
-Backlog status: [Phase 2 backlog](docs/reviews/phase1d/phase2-backlog.md#status).
+| Area | What exists | What does not |
+|---|---|---|
+| Supply-chain controls | SHA-pinned actions, image digests, hash-locked driver, CycloneDX SBOM, standard-library import allowlist, secret-pattern scan ([CA-P2-001](docs/phase2/ca-p2-001/README.md)) | License reviews, advisory scanning, build provenance |
+| Prometheus and Loki source kinds | Registered in the contracts; used only in synthetic data | No collector |
+
+### Provisional versions
+
+Every contract, profile and catalog is `-provisional` and exact-match versioned: canonical JSON `ca-jcs-profile/0.1`; observation kinds 0.1–0.5; contract profiles 1–5; acquisition batches 0.1–0.3; Kubernetes recordings 0.3–0.8; rule profiles 1–4; mechanism catalogs 0.1 and 0.2; migrations 0001–0010; evaluation kit 0.4-product. None is a stable public interface.
+
+### Unsupported
+
+- collection from any real, shared or existing cluster (collection runs only against disposable `kind` clusters in CI), and Kubernetes resource types beyond pods, deployments, replicasets, events and declared projection ConfigMaps;
+- real applications that do not emit the declared log envelope: they always abstain;
+- any cloud provider (AWS, Azure, GCP or other), metrics or log platforms;
+- AI synthesis (hard-disabled), reporting export (the Reports view is disabled), retention, purge and audit logging;
+- user accounts, SSO, RBAC beyond per-run grants, TLS, multi-tenancy, and any network exposure beyond loopback;
+- any write path to infrastructure.
+
+### Planned product architecture (proposed, not implemented)
+
+The [product documentation](docs/product/README.md) describes the universal platform direction and the [master roadmap](docs/product/MASTER-ROADMAP.md): releases CA-REL-0 to CA-REL-8, milestones, features and requirements. It is a **proposed** baseline. Its decisions (CA-OD, CA-PAD) are not accepted, and no milestone beyond the one named in its own GO is authorized.
+
+### Independent validation and commercial readiness
+
+- **No independent evaluation has taken place.** The CA-P2-007c independent evaluation is blocked (evaluator roles not appointed, trusted provisioning and S2 specialist acceptance outstanding, D12 lock in force). The CA-P2-007 results are developer-authored development-set evidence only.
+- **No security acceptance, gate approval or commercial readiness.** The product's license and distribution model (CA-P2-001/D2) is undecided; there is no disclosure channel ([SECURITY.md](SECURITY.md)), no production deployment and no customer-data authorization.
+- The legacy held-out authoring kit (`docs/evaluation/heldout/`, `tools/heldout/`, from PR #14) is prototype tooling and is **not authorized** for CA-P2-007c ([notice](docs/evaluation/heldout/README.md)).
+
+Backlog status: [Phase 2 backlog](docs/reviews/phase1d/phase2-backlog.md#status-2026-12-09).
 
 **Try it locally:**
 - **Synthetic preview** (no database; results labelled "not verified"): `python -I tools/dashboard_preview.py`
@@ -96,7 +124,7 @@ The [integration record](docs/phase2/integration.md) describes how the draft PR 
 - API contracts and threat coverage;
 - a proposed sign-off checklist.
 
-It is a draft design, not an approved baseline.
+It is a draft design, not an approved baseline. The implemented Phase 2 collection paths differ from it (pod logs through the Kubernetes API rather than Loki; declared ConfigMaps by list and watch as well as get); the differences are recorded in a [dated addendum](docs/architecture/phase1c/collection.md#as-implemented-2026-12-09) without amending or accepting any ADR.
 
 ## Phase 1D final design review
 
@@ -112,11 +140,16 @@ Records, in order:
   - [002c](docs/phase2/ca-p2-002/ca-p2-002c.md)
   - [002d](docs/phase2/ca-p2-002/ca-p2-002d.md)
 - [CA-P2-003 PostgreSQL design](docs/phase2/ca-p2-003/README.md) and [003b-1 implementation](docs/phase2/ca-p2-003/ca-p2-003b-1.md)
-- [CA-P2-005a end-to-end investigation](docs/phase2/ca-p2-005/ca-p2-005a.md)
+- CA-P2-004 investigation creation and collection: [004a](docs/phase2/ca-p2-004/ca-p2-004a.md), [004b](docs/phase2/ca-p2-004/ca-p2-004b.md), [004c](docs/phase2/ca-p2-004/ca-p2-004c.md), [004d](docs/phase2/ca-p2-004/ca-p2-004d.md), [004e](docs/phase2/ca-p2-004/ca-p2-004e.md), [004f](docs/phase2/ca-p2-004/ca-p2-004f.md), [004g](docs/phase2/ca-p2-004/ca-p2-004g.md)
+- CA-P2-005 engine: [005a end-to-end investigation](docs/phase2/ca-p2-005/ca-p2-005a.md), [005b](docs/phase2/ca-p2-005/ca-p2-005b.md), [005c](docs/phase2/ca-p2-005/ca-p2-005c.md)
+- [CA-P2-002e observation kinds 0.4](docs/phase2/ca-p2-002/ca-p2-002e.md) and the [incident milestone plan](docs/phase2/milestone-incident/plan.md)
 - CA-P2-006a–d:
   - [006a results](docs/phase2/ca-p2-006/ca-p2-006a.md)
   - [006b API](docs/phase2/ca-p2-006/ca-p2-006b.md)
   - [006c dashboard](docs/phase2/ca-p2-006/ca-p2-006c.md)
   - [006d Home](docs/phase2/ca-p2-006/ca-p2-006d.md)
+- CA-P2-007 evaluation: [007a](docs/phase2/ca-p2-007/ca-p2-007a.md), [007b](docs/phase2/ca-p2-007/ca-p2-007b.md), [closeout](docs/phase2/ca-p2-007/ca-p2-007-closeout.md), [007c protocol](docs/phase2/ca-p2-007/ca-p2-007c-protocol.md) (D1–D14), [kit 0.4-product](docs/phase2/ca-p2-007/ca-p2-007c-kit.md), [R2 implementation plan](docs/phase2/ca-p2-007/ca-p2-007c-r2-implementation-plan.md)
+- [Integration records](docs/phase2/integration.md), including the [retrospective records for PRs #50–#53](docs/phase2/integration.md#retrospective-50-53)
+- [CA-MS-00 record reconciliation](docs/platform/ca-ms-00/README.md) (2026-12-09)
 
 Nothing in these records is approved. Gate D, Gate I, Gate E and all CA-DEC decisions remain open.

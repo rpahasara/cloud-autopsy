@@ -15,7 +15,7 @@ Requirement traces, acceptance criteria, verification methods and feature depend
 
 | ID | Feature | Milestone | Release | Status | Basis |
 |---|---|---|---|---|---|
-| CA-FEAT-FND-001 | Record reconciliation: status addenda, issue triage, SECURITY.md visibility correction; integration records for PRs #50 to #53 only if the owner authorizes them | CA-MS-00 | CA-REL-0 | Proposed | [CURRENT-STATE §5](CURRENT-STATE.md) |
+| CA-FEAT-FND-001 | Record reconciliation: status addenda, issue triage, SECURITY.md visibility correction; integration records for PRs #50 to #53 only if the owner authorizes them | CA-MS-00 | CA-REL-0 | Implemented, pending integration | [CURRENT-STATE §5](CURRENT-STATE.md); [CA-MS-00 record](../platform/ca-ms-00/README.md) |
 | CA-FEAT-FND-002 | Governance closeout: CA-DEC-008 authorities, CA-PAD and CA-OD dispositions, charter amendment | CA-MS-01 | CA-REL-0 | Proposed | CA-DEC-008 (Proposed) |
 | CA-FEAT-FND-003 | Product licence and distribution decision | CA-MS-01 | CA-REL-0 | Planned | CA-P2-001/D2 (open) |
 | CA-FEAT-FND-004 | Tiered dependency policy with per-tier import allowlists | CA-MS-01 | CA-REL-0 | Proposed | `tools/supply_chain/supply_chain.py` import allowlist |

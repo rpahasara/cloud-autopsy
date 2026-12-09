@@ -286,7 +286,7 @@ Each milestone records eleven fields: objective, features, dependencies, prerequ
 | Security implications | Correct the repository visibility statement in SECURITY.md (GitHub reports the repository as public); confirm no sensitive content in public history |
 | Acceptance criteria | Each stale item in CURRENT-STATE §5 resolved by an addendum or a status update; integration records for PRs #50 to #53 only if the owner authorizes them; issues #1 to #10 triaged with a comment each, closed only by owner decision; PR #14 unchanged |
 | Verification | Documentation validators; owner review |
-| Current status | Proposed |
+| Current status | Implemented, pending integration and owner acceptance (2026-12-09): branch `docs/ca-ms-00-record-reconciliation`; evidence in the [CA-MS-00 record](../platform/ca-ms-00/README.md). Not complete until integrated and accepted |
 | Release target | CA-REL-0 |
 | Outstanding risks | CA-PRISK-010 |
 

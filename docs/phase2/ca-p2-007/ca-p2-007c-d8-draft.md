@@ -4,6 +4,8 @@
 
 Nothing is implemented. R2 implementation is authorized under this scope only **after PR #52 is integrated**, in a separate draft PR with a separate implementation GO. Its exact scope is in the [changed-component plan](ca-p2-007c-r2-implementation-plan.md).
 
+> **Status addendum (2026-12-09, [CA-MS-00 record reconciliation](../../platform/ca-ms-00/README.md)).** "Nothing is implemented" was accurate on 2026-12-07. The preconditions were then met in order: PR #52 was integrated on 2026-12-07 (`c134522`), and the R2 implementation under this D8 scope (with D13 and D14) was built in the separate PR #53 and integrated on 2026-12-08 (`72dac11`) ([integration record](../integration.md#retrospective-50-53)). D8 itself, its narrowing and its refinements are unchanged. Security specialist acceptance (S2) remains pending.
+
 ## Context
 At candidate `7796c08` no live collection can produce `configmap_change` evidence, so a sealed R2 family cannot be attributed correctly and T7 cannot pass (kit page, conflict 1). The product owner approved the R2 development direction in principle and did not authorize implementation or a change to the ConfigMap boundary.
 

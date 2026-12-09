@@ -31,7 +31,7 @@ Verification layers V1 to V7 are defined in [VALIDATION-STRATEGY](VALIDATION-STR
 
 | Feature | Requirements and obligations | Acceptance criterion | Verification | Depends on | Release |
 |---|---|---|---|---|---|
-| FND-001 | CA-OBL-009, CA-PRQ-PRN-006 | Every stale item in CURRENT-STATE §5 has an addendum or a status update; no historical record rewritten | Inspection; documentation validators | — | CA-REL-0 |
+| FND-001 | CA-OBL-009, CA-PRQ-PRN-006 | Every stale item in CURRENT-STATE §5 has an addendum or a status update; no historical record rewritten | Inspection; documentation validators; evidence: [CA-MS-00 reconciliation matrix](../platform/ca-ms-00/README.md#matrix) | — | CA-REL-0 |
 | FND-002 | CA-OBL-007, CA-OBL-010 | A dated decision record, with its authority, for each CA-PAD and CA-OD; charter amendment recorded or explicitly deferred | Inspection of decision records | FND-001 | CA-REL-0 |
 | FND-003 | CA-OBL-008 | CA-P2-001/D2 decided by the owner after legal review; repository licence files changed only by that decision | Inspection | FND-002 | CA-REL-0 |
 | FND-004 | CA-OBL-008, CA-SEC-011 | Policy approved; supply-chain check enforces each tier's allowlist; standard-library rule unchanged for the existing core | Test (V1); inspection | FND-002 | CA-REL-0 |

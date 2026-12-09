@@ -2,6 +2,8 @@
 
 **Status: PROPOSED inventory**, verified against the repository at `main` `72dac1142b732a1caf4b5d3033f03aff742fe162` on 2026-12-08.
 
+**Update (2026-12-09, CA-MS-00, pending integration).** `main` is now `6adfd94` (PR #54 added `docs/product` only, so the capability inventory below is unchanged). The ten stale records in §5 have been reconciled by dated addenda on branch `docs/ca-ms-00-record-reconciliation` ([CA-MS-00 record](../platform/ca-ms-00/README.md)). Until that branch is integrated, the historical records on `main` still carry their old wording.
+
 **Method.** Three read-only reviews were run, one each over governance documents, source code and CI, and Phase 2 records. Their key claims were then spot-checked against the code:
 - the synthesis mode;
 - the mechanism catalog;
@@ -138,7 +140,7 @@ Every piece was built under the product owner's synthetic-only pre-gate developm
 | License reviews, advisory scanning (CA-P2-001/D6), build provenance (CA-P2-001/D9) | Not started | [dependency policy](../phase2/ca-p2-001/dependency-policy.md) |
 | Product evaluation kit 0.4-product with SSH-signature custody | Internally verified; never used for an evaluation | [kit record](../phase2/ca-p2-007/ca-p2-007c-kit.md) |
 | Independent-mode lock D12 (refuses independent seal, execution, truth release and scoring) | Implemented and in force | `pk_custody.py` `UNRESOLVED_INDEPENDENT_PREREQUISITES` = 007c/D9 and S2 |
-| Vulnerability disclosure channel | Not started | [SECURITY.md](../../SECURITY.md) |
+| Vulnerability disclosure channel | Not started: no private reporting channel; GitHub private vulnerability reporting, secret scanning and push protection are disabled (verified 2026-12-09) | [SECURITY.md](../../SECURITY.md), [CA-MS-00 security review](../platform/ca-ms-00/README.md#security-review) |
 
 ## 3. Governance state
 
@@ -176,7 +178,9 @@ These obligations are preserved unchanged. The roadmap carries them as milestone
 
 ## 5. Stale or inconsistent records found
 
-These are reported here and intentionally **not** corrected in this documentation package, so that it does not rewrite historical records. Correcting them is milestone CA-MS-00.
+These were reported here and intentionally **not** corrected in the documentation package, so that it did not rewrite historical records. Correcting them is milestone CA-MS-00.
+
+**Reconciliation (2026-12-09, CA-MS-00, pending integration):** all ten items are resolved by dated addenda, status notes, retrospective integration records, a corrected SECURITY.md and README, and one comment per issue. No historical conclusion was rewritten. The item-by-item evidence and resolution are in the [CA-MS-00 reconciliation matrix](../platform/ca-ms-00/README.md#matrix). The list below is kept as found.
 
 1. **R2 status headers.** The R2 implementation plan, R2 proposal and D8 record still say "implemented in a draft PR… nothing is merged" or "not implemented". PR #53 was merged on 2026-12-08 (`72dac11`) under the "Final R2 integration and milestone closeout" GO. The protocol's D14 section lists "integrating PR #53" as not authorized *by D14*. That remains accurate: integration was authorized by the later GO, which is not recorded in the repository.
 2. **Integration records stop at PR #48.** [integration.md](../phase2/integration.md) has no record for PRs #50 to #53. #52 (`c134522`) and #53 (`72dac11`) were normal merge commits.

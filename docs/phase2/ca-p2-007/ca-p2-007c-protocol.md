@@ -19,6 +19,13 @@
 
 Where this document is more specific, it governs CA-P2-007c only. The documents above are not changed.
 
+> **Status addendum (2026-12-09, [CA-MS-00 record reconciliation](../../platform/ca-ms-00/README.md)).** The status block above describes 2026-12-07. Since then:
+> - the product kit `0.4-product` **was built** in PR #52 and integrated on 2026-12-07 (`c134522`); it is internally verified and **has never been used for an evaluation** ([kit record](ca-p2-007c-kit.md));
+> - the R2 capability under D8, D13 and D14 was integrated in PR #53 on 2026-12-08 (`72dac11`) ([integration record](../integration.md#retrospective-50-53));
+> - still true: **no scenario has been authored or sealed and no evaluation has run**; the independent roles are not appointed (D1); 007c/D9 and S2 are unmet; the D12 independent-mode lock is in force; requalification K1–K4 has not started; T1–T7 and S1–S2 are unchanged; CA-DEC-006 remains Proposed.
+>
+> The decisions in this protocol are not changed by this addendum.
+
 ## <a id="baseline"></a>1. Baseline verified at the time of writing (2026-12-07)
 
 **Repository state:**
@@ -489,3 +496,5 @@ Against the uncorrected code, these tests fail as follows: probe 5, the same 21 
 - **Artifacts:** diagnostics stay in the job log rather than an uploaded artifact, which would add a new third-party action to the supply-chain inventory.
 
 **Not authorized by D14:** changing rule profiles 1–3 or their results; any evaluator appointment, held-out family or independent evaluation; requalification K1–K4; accepting CA-DEC-006; integrating PR #53.
+
+> **Addendum (2026-12-09, [CA-MS-00 record reconciliation](../../platform/ca-ms-00/README.md)).** This list remains accurate: D14 did not authorize integrating PR #53. Integration was authorized separately by the product owner's "Final R2 integration and milestone closeout" GO of 2026-12-08 and happened the same day (`72dac11`); see the [integration record](../integration.md#retrospective-50-53).

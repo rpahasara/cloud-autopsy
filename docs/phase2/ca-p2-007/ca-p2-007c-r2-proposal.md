@@ -10,6 +10,8 @@
 - **Candidate.** `7796c08` is not modified, and stays the frozen candidate for anything sealed against it.
 - **Unchanged:** T1–T7 and S1–S2. CA-DEC-006 remains Proposed.
 
+> **Status addendum (2026-12-09, [CA-MS-00 record reconciliation](../../platform/ca-ms-00/README.md)).** "Not implemented" was accurate when this revision was written. The proposal was since implemented under the [changed-component plan](ca-p2-007c-r2-implementation-plan.md) in PR #53, after PR #52 was integrated, and PR #53 was **integrated into `main`** on 2026-12-08 (`72dac11`; [integration record](../integration.md#retrospective-50-53)). The R2 capability is internally verified on synthetic kind workloads only. No requalification (K1–K4) or independent evaluation has taken place; T1–T7, S1–S2 and CA-DEC-006 (Proposed) are unchanged.
+
 ## 1. Finding: where ConfigMap-change evidence is unavailable at `7796c08`
 
 R2 (`config_limit_reduction`) needs a `configmap_change` observation, `pod` observations whose ConfigMap volumes mount that ConfigMap, and a `CONFIG_LOADED` or `CONFIG_RELOADED` log line whose key and value digest match the change (`engine/mechanisms.py`).

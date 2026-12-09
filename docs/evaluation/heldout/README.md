@@ -1,5 +1,7 @@
 # Independent held-out evaluation authoring kit (CA-SCENARIO-008 to 010)
 
+> **Legacy notice (2026-12-09, [CA-MS-00 record reconciliation](../../platform/ca-ms-00/README.md)).** This kit and its tool `tools/heldout/heldout_kit.py` are **legacy prototype tooling**. They came from PR #14 (still an open, unmerged draft) and reached `main` only because PR #52 was built on its commits. The kit targets the frozen prototype (`c21b50d`, `prototype/ca_spike`) and imports its engine in-process, so it does not meet the D7 execution separation. **It is not authorized for the CA-P2-007c independent evaluation** ([kit record, inherited PR #14 findings](../../phase2/ca-p2-007/ca-p2-007c-kit.md)). CA-P2-007c uses the [007c protocol](../../phase2/ca-p2-007/ca-p2-007c-protocol.md), its twelve families and the product kit `0.4-product` (`tools/product_kit/`). The corpus plan's CA-SCENARIO-008 to 010 are not 007c families. The text below is preserved as written and describes the kit as it was proposed.
+
 Status: exploratory evaluation kit. Using it does not approve any SSDLC gate, ADR or acceptance criterion. Owner of the process: evaluation reviewer under the [corpus plan](../../scenarios/corpus-plan.md).
 
 Frozen evaluation candidate: `c21b50dc5edd6cd07de55d2f3e0bce6103b4d952` (engine `ca-spike-engine/0.2`, scorer `ca-scorer/0.2-spike`). Nothing in the engine, scorer, existing fixtures, truth pins or this kit changes after the seal is published.
