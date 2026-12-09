@@ -114,7 +114,7 @@ def claim(db, tenant_id, worker_id, job_types, lease_seconds=30, limit=1):
                "lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL, updated_at = now(), "
                "completed_at = now() WHERE state = 'leased' AND lease_expires_at <= now() AND attempts >= max_attempts")
         rows = db.run(
-            "WITH picked AS (SELECT job_id FROM ca_platform.job WHERE job_type = ANY(CAST(:types AS text[])) "
+            "WITH picked AS (SELECT job_id FROM ca_platform.job WHERE job_type = ANY(CAST(:jt AS text[])) "
             "AND attempts < max_attempts AND ((state = 'queued' AND available_at <= now()) "
             "OR (state = 'leased' AND lease_expires_at <= now())) "
             "ORDER BY available_at, created_at, job_id LIMIT :n FOR UPDATE SKIP LOCKED) "
@@ -122,7 +122,7 @@ def claim(db, tenant_id, worker_id, job_types, lease_seconds=30, limit=1):
             "lease_token = gen_random_uuid(), lease_expires_at = now() + make_interval(secs => CAST(:s AS double precision)), "
             "updated_at = now() FROM picked WHERE j.job_id = picked.job_id "
             "RETURNING j.tenant_id, j.job_id, j.job_type, j.binding_id, j.payload, j.attempts, j.max_attempts, j.lease_token",
-            types=sorted(job_types), n=int(limit), w=worker_id, s=int(lease_seconds))
+            jt=sorted(job_types), n=int(limit), w=worker_id, s=int(lease_seconds))
     claimed = []
     for r in rows:
         payload = canonical.loads(bytes(r[4]))

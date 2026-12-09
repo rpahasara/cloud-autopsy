@@ -16,8 +16,9 @@ from pathlib import Path
 
 import _db
 
-TENANT_A = "11111111-1111-4111-8111-111111111111"
-TENANT_B = "22222222-2222-4222-8222-222222222222"
+# The tenant IDs contain hex letters, so their upper-case forms differ and must be refused.
+TENANT_A = "a1111111-1111-4111-8111-11111111111a"
+TENANT_B = "b2222222-2222-4222-8222-22222222222b"
 BINDING_A = "aaaaaaaa-0000-4000-8000-000000000001"
 BINDING_B = "bbbbbbbb-0000-4000-8000-000000000001"
 PLATFORM_ROLES = ("ca_platform_admin", "ca_platform_app", "ca_worker", "ca_relay")
@@ -192,6 +193,8 @@ class TenancyTests(unittest.TestCase):
             tenancy.load_binding(self.app, TENANT_A, BINDING_B)  # B's binding is invisible to A
         extra = "aaaaaaaa-0000-4000-8000-0000000000ff"
         tenancy.create_binding(self.admin, k8s_binding(TENANT_A, extra))
+        su = self.superuser()  # closed by its own cleanup, which runs after this one
+        self.addCleanup(su.run, "DELETE FROM ca_platform.provider_binding WHERE binding_id = CAST(:b AS uuid)", b=extra)
         self.superuser().run("UPDATE ca_platform.provider_binding SET sub_scopes = '{default,kube-system}' "
                              "WHERE binding_id = CAST(:b AS uuid)", b=extra)
         with self.assertRaises(tenancy.TenantContextError):
