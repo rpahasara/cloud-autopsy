@@ -40,6 +40,7 @@ PROTOCOL_VERSION = "ca-adapter-protocol/0.1"
 COVERAGE_BASES = ("event_continuity", "full_scan", "sampled")
 GAP_REASONS = ("adapter_error", "api_unavailable", "limit_reached", "permission_denied", "throttled", "timeout")
 STATUSES = ("complete", "failed", "partial")
+COVERAGE_ASSERTION = "adapter_asserted"  # coverage claims are the adapter's assertion, never verified here
 DEPENDENCIES = ("python-stdlib",)  # F-1: no third-party adapter dependency may be declared
 CEILINGS = {"max_resources": 10_000, "max_output_bytes": canonical.CEILING_BYTES, "max_runtime_ms": 600_000}
 MAX_ITEMS = 256  # PROVISIONAL: list lengths in manifests and jobs
@@ -175,17 +176,21 @@ class Job:
     manifest_digest: str
 
 
-def authorize_job(manifest, registry, binding, job_id, resource_types, operations, sub_scopes=(), limits=None,
-                  expected_manifest_digest=None):
-    """Build a job only if everything requested is inside the manifest, registry and trusted binding."""
+def _authorize(manifest, registry, binding, resource_types, operations, sub_scopes, limits):
+    """Every authorization invariant of a job, shared by ``authorize_job`` and ``decode_job``.
+
+    A job is authorized only when its binding is a trusted ``Binding`` of the manifest's provider and of a
+    partition the manifest serves, the manifest was written against this registry, and every requested
+    type, operation, sub-scope and limit is inside the manifest, the registry and the binding.
+    """
     deny = E.JOB_NOT_AUTHORIZED
-    if expected_manifest_digest is not None and manifest.digest != expected_manifest_digest:
-        raise _err(E.MANIFEST_DIGEST_MISMATCH, "manifest digest differs from the approved digest")
     if not isinstance(binding, I.Binding):
         raise _err(deny, "a trusted binding is required")
+    written_against = manifest.document["registry"]
+    if (written_against["registry_id"], written_against["registry_digest"]) != (registry.registry_id, registry.digest):
+        raise _err(E.REGISTRY_BINDING_MISMATCH, "manifest was written against another registry")
     if binding.provider != manifest.provider or binding.partition not in manifest.partitions:
         raise _err(deny, "binding provider or partition is not served by this adapter")
-    resource_types, operations, sub_scopes = tuple(resource_types), tuple(operations), tuple(sub_scopes)
     if not resource_types or not set(resource_types) <= set(manifest.resource_types):
         raise _err(deny, "resource types are not declared by the manifest")
     requested_ops = set()
@@ -197,8 +202,17 @@ def authorize_job(manifest, registry, binding, job_id, resource_types, operation
         raise _err(deny, "sub-scopes are not authorized by the binding")
     if not sub_scopes and any(registry.entry(t).sub_scope_path is not None for t in resource_types):
         raise _err(deny, "sub-scoped resource types need at least one sub-scope")
+    return _limits(limits, deny, manifest.limits)
+
+
+def authorize_job(manifest, registry, binding, job_id, resource_types, operations, sub_scopes=(), limits=None,
+                  expected_manifest_digest=None):
+    """Build a job only if everything requested is inside the manifest, registry and trusted binding."""
+    if expected_manifest_digest is not None and manifest.digest != expected_manifest_digest:
+        raise _err(E.MANIFEST_DIGEST_MISMATCH, "manifest digest differs from the approved digest")
+    resource_types, operations, sub_scopes = tuple(resource_types), tuple(operations), tuple(sub_scopes)
     limits = dict(manifest.limits) if limits is None else limits
-    _limits(limits, deny, manifest.limits)
+    _authorize(manifest, registry, binding, resource_types, operations, sub_scopes, limits)
     document = {"contract_version": PROTOCOL_VERSION, "kind": "job", "job_id": job_id,
                 "tenant_id": binding.tenant_id, "binding_id": binding.binding_id, "adapter_id": manifest.adapter_id,
                 "adapter_version": manifest.adapter_version, "manifest_digest": manifest.digest,
@@ -209,9 +223,15 @@ def authorize_job(manifest, registry, binding, job_id, resource_types, operation
 
 
 def decode_job(doc, manifest, registry, binding):
-    """Re-validate a job document against the manifest, registry and binding it must have come from."""
+    """Re-validate an untrusted job document against the manifest, registry and binding it must come from.
+
+    Every ``authorize_job`` invariant is checked again here (``_authorize``), so a job read back from storage
+    is refused before any adapter runs; nothing relies on result validation to catch an unauthorized job.
+    """
     bad = E.JOB_INVALID
     _envelope(doc, "job", _JOB, bad)
+    if not isinstance(binding, I.Binding):
+        raise _err(E.JOB_NOT_AUTHORIZED, "a trusted binding is required")
     if not isinstance(doc["job_id"], str) or not I.TENANT_ID.fullmatch(doc["job_id"]):
         raise _err(bad, "job_id must be a lowercase UUID")
     if doc["manifest_digest"] != manifest.digest:
@@ -226,18 +246,7 @@ def decode_job(doc, manifest, registry, binding):
     types = _strings(doc["resource_types"], "resource_types", bad, minimum=1)
     ops = _strings(doc["operations"], "operations", bad, minimum=1)
     subs = _strings(doc["sub_scopes"], "sub_scopes", bad)
-    requested_ops = set()
-    for t in types:
-        if t not in manifest.resource_types:
-            raise _err(E.JOB_NOT_AUTHORIZED, "resource types are not declared by the manifest")
-        requested_ops.update(registry.entry(t).operations)
-    if not set(ops) <= (set(manifest.operations) & requested_ops):
-        raise _err(E.JOB_NOT_AUTHORIZED, "operations are not allowlisted for these resource types")
-    if not set(subs) <= binding.sub_scopes:
-        raise _err(E.JOB_NOT_AUTHORIZED, "sub-scopes are not authorized by the binding")
-    if not subs and any(registry.entry(t).sub_scope_path is not None for t in types):
-        raise _err(E.JOB_NOT_AUTHORIZED, "sub-scoped resource types need at least one sub-scope")
-    limits = _limits(doc["limits"], E.JOB_NOT_AUTHORIZED, manifest.limits)
+    limits = _authorize(manifest, registry, binding, types, ops, subs, doc["limits"])
     return Job(doc, doc["job_id"], doc["tenant_id"], doc["binding_id"], types, ops, subs, limits, manifest.digest)
 
 
@@ -252,11 +261,23 @@ class AcceptedResource:
 
 @dataclass(frozen=True)
 class AcceptedResult:
+    """A result accepted inside its job. Coverage here is what the adapter asserts, never verified coverage.
+
+    ``complete_coverage_asserted`` is true only for a ``complete`` result (non-sampled coverage of every
+    requested scope and no gap); a ``partial`` or ``failed`` result never asserts complete coverage.
+    ``coverage_verified`` is always false: no CA-MS-03 component verifies an adapter's coverage claims.
+    """
     job_id: str
     status: str
     resources: tuple
     coverage: tuple  # ((type, sub_scope, basis), ...) adapter claims, not verified coverage
     gaps: tuple      # ((type, sub_scope, reason), ...)
+    coverage_assertion: str = COVERAGE_ASSERTION
+    coverage_verified: bool = False
+
+    @property
+    def complete_coverage_asserted(self):
+        return self.status == "complete"
 
 
 def _scope_value(value, job, entry, what):
@@ -343,6 +364,11 @@ def validate_result(doc, job, registry, binding):
             raise _err(E.RESULT_OUT_OF_SCOPE, "gap reported for a type the job did not request")
         sub = _scope_value(item["sub_scope"], job, registry.entry(item["type"]), "gap")
         gaps.append((item["type"], sub, item["reason"]))
+
+    for t, s, _basis in coverage:
+        for gap_type, gap_sub, _reason in gaps:
+            if (gap_type in (None, t)) and (gap_sub == s or (gap_type is None and gap_sub is None)):
+                raise _err(bad, "coverage is claimed for a scope that the result also reports as a gap")
 
     status = doc["status"]
     required = {(t, s) for t in job.resource_types

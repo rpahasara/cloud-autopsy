@@ -26,6 +26,8 @@ from cloud_autopsy.core import registry as R  # noqa: E402
 from cloud_autopsy.worker import runtime as RT  # noqa: E402
 
 VECTORS = REPO / "src" / "cloud_autopsy" / "core" / "vectors"
+# The runtime supports POSIX only; these tests also run on a Windows development machine, by explicit opt-in.
+DEV = {"allow_unsupported_platform": True}
 TENANT = "11111111-1111-4111-8111-111111111111"
 JOB_ID = "0b000000-0000-4000-8000-0000000000aa"
 
@@ -38,7 +40,7 @@ class RuntimeCase(unittest.TestCase):
         cls.manifest = P.decode_manifest(doc, cls.reg)
         cls.binding = I.Binding(TENANT, "aaaaaaaa-0000-4000-8000-000000000001", "k8s", "kind-synthetic",
                                 ("c0ffee00-0000-4000-8000-000000000001",), frozenset({"default", "payments"}))
-        cls.rt = RT.AdapterRuntime()
+        cls.rt = RT.AdapterRuntime(**DEV)
 
     def job(self, **limits):
         return P.authorize_job(self.manifest, self.reg, self.binding, JOB_ID,
@@ -159,19 +161,26 @@ class IsolationControlTests(RuntimeCase):
             self.rt.run("sh -c id", self.job(), self.reg, self.binding)
         outside = RT.EntryPoint("x", "synthetic-k8s", str(REPO / "tools" / "api_demo.py"))
         with self.assertRaises(RT.RuntimeConfigError):
-            RT.AdapterRuntime({"x": outside})
+            RT.AdapterRuntime({"x": outside}, **DEV)
         traversal = RT.EntryPoint("y", "synthetic-k8s", os.path.join(RT.ADAPTERS_DIR, "..", "runtime.py"))
         with self.assertRaises(RT.RuntimeConfigError):
-            RT.AdapterRuntime({"y": traversal})
+            RT.AdapterRuntime({"y": traversal}, **DEV)
         for args in (("ok; id",), ("$(id)",), ("--x",)):
             with self.subTest(args=args):
                 with self.assertRaises(RT.RuntimeConfigError):
-                    RT.AdapterRuntime({"z": RT.EntryPoint("z", "synthetic-k8s", RT.SYNTHETIC_ADAPTER, args)})
+                    RT.AdapterRuntime({"z": RT.EntryPoint("z", "synthetic-k8s", RT.SYNTHETIC_ADAPTER, args)}, **DEV)
 
     def test_entry_point_must_implement_the_jobs_adapter(self):
         other = RT.EntryPoint("other", "another-adapter", RT.SYNTHETIC_ADAPTER, ("ok",))
         with self.assertRaises(RT.RuntimeConfigError):
-            RT.AdapterRuntime({"other": other}).run("other", self.job(), self.reg, self.binding)
+            RT.AdapterRuntime({"other": other}, **DEV).run("other", self.job(), self.reg, self.binding)
+
+    def test_unsupported_platforms_are_refused_by_default(self):
+        if os.name in RT.SUPPORTED_PLATFORMS:
+            self.assertIsInstance(RT.AdapterRuntime(), RT.AdapterRuntime)
+        else:
+            with self.assertRaises(RT.RuntimeConfigError):
+                RT.AdapterRuntime()
 
     def test_input_is_bounded(self):
         with self.assertRaises(RT.RuntimeConfigError):

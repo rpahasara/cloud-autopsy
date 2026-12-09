@@ -11,11 +11,19 @@ Implemented controls (each exercised by tests/app/test_adapter_runtime.py):
   discarded (never logged, since it may hold secrets).
 * **Timeout** from the job's ``max_runtime_ms`` (and a runtime ceiling), then termination.
 * **Termination and cleanup.** POSIX: the child leads a new session and the whole process group is
-  killed. Windows: the child is killed; grandchildren are *not* guaranteed to be terminated there.
+  killed, on timeout and after a normal exit. Windows: only the child is killed; grandchildren are *not*
+  terminated, so ``AdapterRuntime`` refuses to run there unless a caller opts in for local development
+  (``allow_unsupported_platform=True``): **POSIX is the only supported platform** of this provisional runtime.
+* **Bounded runtime.** A run returns within the job timeout plus ``TERMINATION_GRACE_S`` for the kill and
+  one more ``TERMINATION_GRACE_S`` for the output readers, on every platform. A stream whose reader is still
+  blocked (because a surviving grandchild holds the pipe) is never closed or waited for; the run then fails
+  closed with ``orphaned_output`` because the end of the output cannot be confirmed.
+* **Interruption.** Any exception or interrupt while the child runs kills it and removes its directory.
 * **Controlled environment.** The child gets only ``PATH`` (a fixed system value), ``LC_ALL``,
   ``PYTHONIOENCODING``, ``PYTHONDONTWRITEBYTECODE`` and, on Windows, ``SYSTEMROOT``. Nothing is
   inherited: no database, cloud or platform credential variable reaches an adapter.
-* **Controlled working directory**: a fresh private temporary directory per run, removed afterwards.
+* **Controlled working directory**: a fresh private temporary directory per run, removed afterwards; a run
+  whose directory could not be removed fails with ``cleanup_failed`` and its output is discarded.
 * **Structured failures**: every outcome maps to a typed ``ca-adapter-protocol/0.1`` result.
 
 Not implemented or not verified (deferred to CA-MS-04; see docs/platform/ca-ms-03/implementation-record.md):
@@ -43,6 +51,8 @@ ADAPTERS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "adapter
 SYNTHETIC_ADAPTER = os.path.join(ADAPTERS_DIR, "synthetic_adapter.py")
 MAX_INPUT_BYTES = canonical.CEILING_BYTES
 RUNTIME_CEILING_MS = 600_000
+TERMINATION_GRACE_S = 2.0
+SUPPORTED_PLATFORMS = ("posix",)
 _POLL_SECONDS = 0.02
 
 
@@ -106,8 +116,8 @@ def child_environment():
 
 @dataclass(frozen=True)
 class ProcessOutcome:
-    status: str            # exited | timeout | output_limit | spawn_failed
-    exit_code: object      # int, or None when killed or never started
+    status: str            # exited | timeout | output_limit | spawn_failed | orphaned_output
+    exit_code: object      # int when the child exited by itself, None when killed or never started
     duration_ms: int
     stdout: bytes          # at most the output limit
     stderr_bytes: int      # count only; content is discarded
@@ -158,7 +168,10 @@ def _kill(proc):
 
 
 def run_process(entry, input_bytes, *, timeout_ms, max_output_bytes):
-    """Run one approved entry point once; never raises for adapter misbehaviour."""
+    """Run one approved entry point once; never raises for adapter misbehaviour; always returns in bounded time.
+
+    Bound: ``timeout_ms`` (capped) + ``TERMINATION_GRACE_S`` (kill and reap) + ``TERMINATION_GRACE_S`` (readers).
+    """
     script = _check_entry(entry)
     if not isinstance(input_bytes, bytes) or len(input_bytes) > MAX_INPUT_BYTES:
         raise RuntimeConfigError("input must be bytes within the canonical ceiling")
@@ -168,6 +181,7 @@ def run_process(entry, input_bytes, *, timeout_ms, max_output_bytes):
     argv = [sys.executable, "-I", "-S", "-B", script, *entry.args]
     kwargs = {"start_new_session": True} if os.name == "posix" else \
         {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
+    proc = None
     try:
         try:
             proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -176,12 +190,14 @@ def run_process(entry, input_bytes, *, timeout_ms, max_output_bytes):
             return ProcessOutcome("spawn_failed", None, int((time.monotonic() - start) * 1000), b"", 0,
                                   _remove(workdir))
         out, out_over, out_count, err_count = [], threading.Event(), [0], [0]
-        threads = [threading.Thread(target=_writer, args=(proc.stdin, input_bytes), daemon=True),
-                   threading.Thread(target=_reader, args=(proc.stdout, max_output_bytes, out, out_over, out_count),
-                                    daemon=True),
-                   threading.Thread(target=_reader, args=(proc.stderr, 0, None, None, err_count), daemon=True)]
-        for t in threads:
-            t.start()
+        writer = threading.Thread(target=_writer, args=(proc.stdin, input_bytes), daemon=True)
+        readers = [(proc.stdout, threading.Thread(target=_reader, daemon=True,
+                                                  args=(proc.stdout, max_output_bytes, out, out_over, out_count))),
+                   (proc.stderr, threading.Thread(target=_reader, args=(proc.stderr, 0, None, None, err_count),
+                                                  daemon=True))]
+        writer.start()
+        for _, thread in readers:
+            thread.start()
         deadline = start + timeout_ms / 1000
         status = "exited"
         while proc.poll() is None:
@@ -192,29 +208,40 @@ def run_process(entry, input_bytes, *, timeout_ms, max_output_bytes):
                 status = "timeout"
                 break
             time.sleep(_POLL_SECONDS)
-        if status != "exited":
-            _kill(proc)
-        elif os.name == "posix":
-            # The adapter exited: remove anything it left running in its process group. The group ID is
-            # the child's PID, which is only reused once the group is empty (then this is a no-op).
+        if status != "exited" or os.name == "posix":
+            # POSIX, after a normal exit too: remove anything the adapter left running in its process group.
+            # The group ID is the child's PID, reused only once the group is empty (then this is a no-op).
             _kill(proc)
         try:
-            proc.wait(timeout=10)
+            proc.wait(timeout=TERMINATION_GRACE_S)
         except subprocess.TimeoutExpired:
             pass
-        for t in threads:
-            t.join(timeout=5)
+        readers_deadline = time.monotonic() + TERMINATION_GRACE_S
+        for _, thread in readers:
+            thread.join(timeout=max(0.0, readers_deadline - time.monotonic()))
+        writer.join(timeout=max(0.0, readers_deadline - time.monotonic()))
+        held = [stream for stream, thread in readers if thread.is_alive()]
         if status == "exited" and out_over.is_set():
             status = "output_limit"
-        for stream in (proc.stdout, proc.stderr):
-            try:
-                stream.close()
-            except OSError:
-                pass
-        exit_code = proc.returncode if status == "exited" else None
-        return ProcessOutcome(status, exit_code, int((time.monotonic() - start) * 1000), b"".join(out),
-                              err_count[0], _remove(workdir))
+        elif status == "exited" and held:
+            status = "orphaned_output"  # a surviving process holds the pipe: the output may be incomplete
+        for stream, thread in readers:
+            if not thread.is_alive():  # closing a stream under a blocked reader would deadlock on its lock
+                try:
+                    stream.close()
+                except OSError:
+                    pass
+        exited = status in ("exited", "orphaned_output") and proc.returncode is not None
+        return ProcessOutcome(status, proc.returncode if exited else None, int((time.monotonic() - start) * 1000),
+                              b"".join(out), err_count[0], _remove(workdir))
     except BaseException:
+        # Interruption (or an unexpected error): never leave the adapter running.
+        if proc is not None and proc.poll() is None:
+            _kill(proc)
+            try:
+                proc.wait(timeout=TERMINATION_GRACE_S)
+            except subprocess.TimeoutExpired:
+                pass
         _remove(workdir)
         raise
 
@@ -228,16 +255,21 @@ def _remove(workdir):
 class RunReport:
     result: P.AcceptedResult   # always a typed protocol result (failed when the adapter misbehaved)
     outcome: ProcessOutcome
-    failure: object            # None, or timeout | output_limit | spawn_failed | exit_nonzero | rejected
+    failure: object            # None, or a key of FAILURE_GAPS
     rejection_code: object     # the platform error code when the output was rejected
 
 
-_FAILURE_GAPS = {"timeout": "timeout", "output_limit": "limit_reached", "spawn_failed": "adapter_error",
-                 "exit_nonzero": "adapter_error", "rejected": "adapter_error"}
+# Every runtime failure and the protocol gap reason its platform-side failed result carries.
+FAILURE_GAPS = {"timeout": "timeout", "output_limit": "limit_reached", "spawn_failed": "adapter_error",
+                "exit_nonzero": "adapter_error", "orphaned_output": "adapter_error", "cleanup_failed": "adapter_error",
+                "rejected": "adapter_error"}
 
 
 class AdapterRuntime:
-    def __init__(self, entry_points=None):
+    def __init__(self, entry_points=None, *, allow_unsupported_platform=False):
+        if os.name not in SUPPORTED_PLATFORMS and not allow_unsupported_platform:
+            raise RuntimeConfigError("the adapter runtime supports POSIX only: process-tree termination is not "
+                                     "implemented on this platform (local development may opt in explicitly)")
         table = dict(APPROVED_ENTRY_POINTS if entry_points is None else entry_points)
         for name, entry in table.items():
             if name != entry.name:
@@ -259,13 +291,15 @@ class AdapterRuntime:
             failure = outcome.status
         elif outcome.exit_code != 0:
             failure = "exit_nonzero"
+        elif not outcome.workdir_removed:
+            failure = "cleanup_failed"  # the run did not end cleanly: its output is not accepted
         else:
             try:
                 accepted = P.decode_result(outcome.stdout, job, registry, binding)
                 return RunReport(accepted, outcome, None, None)
             except PlatformError as exc:
                 failure, code = "rejected", exc.code
-        accepted = P.validate_result(P.failed_result(job, _FAILURE_GAPS[failure]), job, registry, binding)
+        accepted = P.validate_result(P.failed_result(job, FAILURE_GAPS[failure]), job, registry, binding)
         if code is not None and code not in E.ALL_CODES:  # defensive: codes are always registered
             code = E.RESULT_INVALID
         return RunReport(accepted, outcome, failure, code)

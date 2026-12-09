@@ -132,6 +132,23 @@ BEGIN
   IF NEW.state = 'leased' AND NEW.attempts <> OLD.attempts + 1 THEN
     RAISE EXCEPTION 'every lease counts one attempt' USING ERRCODE = '23514';
   END IF;
+  -- Lease linearization point: this check runs while the updating transaction holds the job's row lock,
+  -- at clock_timestamp() (not the transaction start), after any lock wait. A live lease cannot be taken
+  -- over; an expired lease can only be re-leased, or failed by the exhausted-attempts recovery; every
+  -- other acknowledgement of an expired lease is refused with SQLSTATE CAL01 and rolls back its transaction.
+  IF OLD.state = 'leased' THEN
+    IF NEW.state = 'leased' THEN
+      IF OLD.lease_expires_at > clock_timestamp() THEN
+        RAISE EXCEPTION 'a live lease cannot be taken over' USING ERRCODE = '55000';
+      END IF;
+    ELSIF NEW.state = 'failed' AND NEW.last_error = 'lease_expired_attempts_exhausted' THEN
+      IF OLD.lease_expires_at > clock_timestamp() OR OLD.attempts < OLD.max_attempts THEN
+        RAISE EXCEPTION 'only an expired lease with exhausted attempts is recovered' USING ERRCODE = '55000';
+      END IF;
+    ELSIF OLD.lease_expires_at <= clock_timestamp() THEN
+      RAISE EXCEPTION 'the lease expired before this acknowledgement' USING ERRCODE = 'CAL01';
+    END IF;
+  END IF;
   RETURN NEW;
 END $$;
 REVOKE ALL ON FUNCTION ca_platform.check_job_update() FROM PUBLIC;

@@ -166,8 +166,10 @@ class ResultTests(Base):
 
     def test_partial_and_failed_results_carry_typed_gaps(self):
         job = self.job()
-        partial = result_for(job, "partial", gaps=[{"type": "k8s.core.configMap", "sub_scope": "payments",
-                                                     "reason": "throttled"}])
+        # The gapped scope carries no coverage claim (a claim and a gap for one scope are contradictory).
+        covered = [c for c in result_for(job)["coverage"] if (c["type"], c["sub_scope"]) != ("k8s.core.configMap", "payments")]
+        partial = result_for(job, "partial", coverage=covered,
+                             gaps=[{"type": "k8s.core.configMap", "sub_scope": "payments", "reason": "throttled"}])
         self.assertEqual(P.validate_result(partial, job, self.reg, self.binding).gaps,
                          (("k8s.core.configMap", "payments", "throttled"),))
         failed = P.validate_result(P.failed_result(job, "permission_denied"), job, self.reg, self.binding)

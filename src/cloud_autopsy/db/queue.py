@@ -4,12 +4,20 @@ Semantics: **at-least-once**. A job may be handed to a worker more than once (a 
 worker is still running, or a worker can crash after doing its work but before completing). Exactly-once
 execution is not provided and not claimed. What the database does guarantee (migration 0011):
 
-* ``enqueue`` is idempotent per ``(tenant, job_type, idempotency_key)``: duplicates return the existing job;
+* ``enqueue`` is idempotent per ``(tenant, job_type, idempotency_key)``. The idempotent request is that key
+  plus its immutable parameters ``(binding_id, payload_digest, max_attempts)``: an identical request returns
+  the existing job; reusing the key with any other parameter is refused (``QueueError``), never answered with
+  an unrelated job;
 * ``claim`` hands each claimable job to one worker at a time (``FOR UPDATE SKIP LOCKED``), counts an attempt,
   and issues a fresh lease token; expired leases are reclaimable, and expired leases whose attempts are
-  exhausted are marked failed;
-* ``complete`` and ``fail`` succeed only with the current lease token on an unexpired lease, so a stale
-  worker's acknowledgement is refused (``StaleLease``) and changes nothing;
+  exhausted are marked failed. A job whose stored payload no longer matches its ``payload_digest`` is never
+  handed out: it is failed with ``payload_digest_mismatch``;
+* ``complete`` and ``fail`` succeed only with the current lease token on a lease that is still valid at the
+  **linearization point**: the job-row trigger of migration 0011, which runs while the acknowledging
+  transaction holds the row lock, after any lock wait, against ``clock_timestamp()``. A stale or expired
+  acknowledgement is refused (``StaleLease``) and its whole transaction, including any ``extra`` effects and
+  outbox events, rolls back. Once that check has passed, the row lock keeps every other worker out until
+  the transaction ends, so a lease that expires during the remaining statements cannot be reclaimed;
 * outbox events are written in the same transaction that completes the job (a trigger enforces this),
   so an event exists if and only if its job completed; at most one event per (job, event type);
 * ``relay`` hands unpublished events to a publisher and marks them published in one transaction; a publisher
@@ -20,6 +28,8 @@ tenant-scoped through ``tenancy.tenant_transaction``; the payload of an ``adapte
 same tenant and binding as the job row, so a payload cannot substitute another tenant.
 """
 
+import re
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 from ..contracts import canonical
@@ -30,6 +40,13 @@ MAX_PAYLOAD_BYTES = 1_048_576
 MAX_EVENT_BYTES = 65_536
 MAX_LEASE_SECONDS = 3600
 MAX_BACKOFF_SECONDS = 3600
+MAX_ATTEMPTS = 20          # matches the CHECK in migration 0011
+MAX_CLAIM_BATCH = 100
+MAX_RELAY_BATCH = 1000
+LEASE_EXPIRED_SQLSTATE = "CAL01"  # raised by the job-row trigger of migration 0011
+IDEMPOTENCY_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", re.ASCII)
+WORKER_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}", re.ASCII)
+ERROR_CODE = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
 
 
 class QueueError(ValueError):
@@ -38,6 +55,23 @@ class QueueError(ValueError):
 
 class StaleLease(RuntimeError):
     """The lease token is not current (expired, reclaimed or already acknowledged). Nothing changed."""
+
+
+def _bounded_int(value, low, high, what):
+    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+        raise QueueError(f"{what} must be an integer in {low}..{high}")
+    return value
+
+
+@contextmanager
+def _acknowledgement():
+    """Map the trigger's lease-expiry refusal to ``StaleLease``; the transaction has already rolled back."""
+    try:
+        yield
+    except Exception as exc:  # noqa: BLE001 - only the driver error with the lease SQLSTATE is translated
+        if getattr(exc, "sqlstate", None) == LEASE_EXPIRED_SQLSTATE:
+            raise StaleLease("lease expired before the acknowledgement; nothing was changed") from None
+        raise
 
 
 def _validate_acquire(payload, tenant_id, binding_id):
@@ -77,6 +111,9 @@ def enqueue(db, tenant_id, binding_id, job_type, idempotency_key, payload, max_a
     validator = JOB_TYPES.get(job_type)
     if validator is None:
         raise QueueError("job type is not registered")
+    if not isinstance(idempotency_key, str) or not IDEMPOTENCY_KEY.fullmatch(idempotency_key):
+        raise QueueError("idempotency key is malformed")
+    _bounded_int(max_attempts, 1, MAX_ATTEMPTS, "max_attempts")
     validator(payload, tenant_id, binding_id)
     try:
         data = canonical.canonical_bytes(payload)
@@ -93,43 +130,59 @@ def enqueue(db, tenant_id, binding_id, job_type, idempotency_key, payload, max_a
             t=tenant_id, b=binding_id, y=job_type, k=idempotency_key, p=data, d=digest, m=max_attempts)
         if rows:
             return _s(rows[0][0]), True
-        existing = db.one("SELECT job_id, payload_digest FROM ca_platform.job WHERE job_type = :y "
-                          "AND idempotency_key = :k", y=job_type, k=idempotency_key)
+        existing = db.one("SELECT job_id, binding_id::text, payload_digest, max_attempts FROM ca_platform.job "
+                          "WHERE job_type = :y AND idempotency_key = :k", y=job_type, k=idempotency_key)
     if existing is None:
         raise QueueError("idempotency conflict could not be resolved")
-    if existing[1] != digest:
-        raise QueueError("idempotency key reused with a different payload")
+    for name, stored, requested in (("binding", existing[1], binding_id), ("payload", existing[2], digest),
+                                    ("max_attempts", existing[3], max_attempts)):
+        if stored != requested:
+            raise QueueError(f"idempotency key reused with a different request ({name} differs)")
     return _s(existing[0]), False
 
 
 def claim(db, tenant_id, worker_id, job_types, lease_seconds=30, limit=1):
     """Lease up to ``limit`` claimable jobs of ``job_types`` to ``worker_id``; returns ``ClaimedJob``s."""
-    if not 1 <= int(lease_seconds) <= MAX_LEASE_SECONDS or not 1 <= int(limit) <= 100:
-        raise QueueError("lease_seconds or limit out of range")
-    if not set(job_types) <= set(JOB_TYPES):
+    _bounded_int(lease_seconds, 1, MAX_LEASE_SECONDS, "lease_seconds")
+    _bounded_int(limit, 1, MAX_CLAIM_BATCH, "limit")
+    if not isinstance(worker_id, str) or not WORKER_ID.fullmatch(worker_id):
+        raise QueueError("worker_id is malformed")
+    if not job_types or not set(job_types) <= set(JOB_TYPES):
         raise QueueError("job type is not registered")
     with tenant_transaction(db, tenant_id):
         # Recovery: an expired lease whose attempts are exhausted can never run again.
         db.run("UPDATE ca_platform.job SET state = 'failed', last_error = 'lease_expired_attempts_exhausted', "
                "lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL, updated_at = now(), "
-               "completed_at = now() WHERE state = 'leased' AND lease_expires_at <= now() AND attempts >= max_attempts")
+               "completed_at = now() WHERE state = 'leased' AND lease_expires_at <= clock_timestamp() "
+               "AND attempts >= max_attempts")
         rows = db.run(
             "WITH picked AS (SELECT job_id FROM ca_platform.job WHERE job_type = ANY(CAST(:jt AS text[])) "
             "AND attempts < max_attempts AND ((state = 'queued' AND available_at <= now()) "
-            "OR (state = 'leased' AND lease_expires_at <= now())) "
+            "OR (state = 'leased' AND lease_expires_at <= clock_timestamp())) "
             "ORDER BY available_at, created_at, job_id LIMIT :n FOR UPDATE SKIP LOCKED) "
             "UPDATE ca_platform.job j SET state = 'leased', attempts = j.attempts + 1, lease_owner = :w, "
-            "lease_token = gen_random_uuid(), lease_expires_at = now() + make_interval(secs => CAST(:s AS double precision)), "
+            "lease_token = gen_random_uuid(), lease_expires_at = clock_timestamp() + make_interval(secs => CAST(:s AS double precision)), "
             "updated_at = now() FROM picked WHERE j.job_id = picked.job_id "
-            "RETURNING j.tenant_id, j.job_id, j.job_type, j.binding_id, j.payload, j.attempts, j.max_attempts, j.lease_token",
-            jt=sorted(job_types), n=int(limit), w=worker_id, s=int(lease_seconds))
-    claimed = []
+            "RETURNING j.tenant_id, j.job_id, j.job_type, j.binding_id, j.payload, j.attempts, j.max_attempts, "
+            "j.lease_token, j.payload_digest",
+            jt=sorted(job_types), n=limit, w=worker_id, s=lease_seconds)
+    claimed, corrupt = [], []
     for r in rows:
-        payload = canonical.loads(bytes(r[4]))
-        job = ClaimedJob(_s(r[0]), _s(r[1]), r[2], _s(r[3]), payload, r[5], r[6], _s(r[7]))
+        job = ClaimedJob(_s(r[0]), _s(r[1]), r[2], _s(r[3]), None, r[5], r[6], _s(r[7]))
         if job.tenant_id != tenant_id:  # defensive: row-level security already guarantees this
             raise QueueError("claimed a job of another tenant")
-        claimed.append(job)
+        try:
+            payload = canonical.loads(bytes(r[4]))
+            intact = canonical.digest(payload) == r[8]
+        except ContractError:
+            intact = False
+        if not intact:  # the stored payload is not the one that was enqueued: never hand it out
+            corrupt.append(job)
+            continue
+        claimed.append(ClaimedJob(job.tenant_id, job.job_id, job.job_type, job.binding_id, payload, job.attempts,
+                                  job.max_attempts, job.lease_token))
+    for job in corrupt:
+        fail(db, job, "payload_digest_mismatch", retryable=False)
     return sorted(claimed, key=lambda j: j.job_id)
 
 
@@ -148,14 +201,14 @@ def complete(db, job, events=(), extra=None):
         if len(data) > MAX_EVENT_BYTES:
             raise QueueError("event payload is too large")
         encoded.append((event_type, data))
-    with tenant_transaction(db, job.tenant_id):
+    with _acknowledgement(), tenant_transaction(db, job.tenant_id):
         if extra is not None:
             extra(db)
         rows = db.run(
             "UPDATE ca_platform.job SET state = 'succeeded', lease_owner = NULL, lease_token = NULL, "
             "lease_expires_at = NULL, last_error = NULL, updated_at = now(), completed_at = now() "
             "WHERE job_id = CAST(:j AS uuid) AND state = 'leased' AND lease_token = CAST(:l AS uuid) "
-            "AND lease_expires_at > now() RETURNING job_id", j=job.job_id, l=job.lease_token)
+            "AND lease_expires_at > clock_timestamp() RETURNING job_id", j=job.job_id, l=job.lease_token)
         if not rows:
             raise StaleLease("lease is not current; nothing was changed")
         for event_type, data in encoded:
@@ -164,19 +217,25 @@ def complete(db, job, events=(), extra=None):
                    t=job.tenant_id, j=job.job_id, e=event_type, p=data)
 
 
-def fail(db, job, error_code, base_delay_seconds=1):
-    """Record a failed attempt: requeue with backoff, or fail permanently when attempts are exhausted."""
-    with tenant_transaction(db, job.tenant_id):
+def fail(db, job, error_code, base_delay_seconds=1, retryable=True):
+    """Record a failed attempt: requeue with backoff, or fail permanently when attempts are exhausted or the
+    failure is not ``retryable`` (retrying cannot change the outcome). Returns the new state."""
+    if not isinstance(error_code, str) or not ERROR_CODE.fullmatch(error_code):
+        raise QueueError("error code is malformed")
+    _bounded_int(base_delay_seconds, 0, MAX_BACKOFF_SECONDS, "base_delay_seconds")
+    if not isinstance(retryable, bool):
+        raise QueueError("retryable must be a boolean")
+    with _acknowledgement(), tenant_transaction(db, job.tenant_id):
         rows = db.run(
-            "UPDATE ca_platform.job SET state = CASE WHEN attempts < max_attempts THEN 'queued' ELSE 'failed' END"
+            "UPDATE ca_platform.job SET state = CASE WHEN :r AND attempts < max_attempts THEN 'queued' ELSE 'failed' END"
             "::ca_platform.job_state, "
-            "available_at = now() + make_interval(secs => LEAST(CAST(:d AS double precision) * power(2, attempts - 1), "
-            "CAST(:cap AS double precision))), "
-            "completed_at = CASE WHEN attempts < max_attempts THEN NULL ELSE now() END, "
+            "available_at = clock_timestamp() + make_interval(secs => "
+            "LEAST(CAST(:d AS double precision) * power(2, attempts - 1), CAST(:cap AS double precision))), "
+            "completed_at = CASE WHEN :r AND attempts < max_attempts THEN NULL ELSE now() END, "
             "lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL, last_error = :e, updated_at = now() "
             "WHERE job_id = CAST(:j AS uuid) AND state = 'leased' AND lease_token = CAST(:l AS uuid) "
-            "AND lease_expires_at > now() RETURNING state::text",
-            d=int(base_delay_seconds), cap=MAX_BACKOFF_SECONDS, e=error_code, j=job.job_id, l=job.lease_token)
+            "AND lease_expires_at > clock_timestamp() RETURNING state::text",
+            r=retryable, d=base_delay_seconds, cap=MAX_BACKOFF_SECONDS, e=error_code, j=job.job_id, l=job.lease_token)
         if not rows:
             raise StaleLease("lease is not current; nothing was changed")
     return rows[0][0]
@@ -193,10 +252,11 @@ class OutboxEvent:
 
 def relay(db, tenant_id, publish, limit=100):
     """Publish up to ``limit`` unpublished events and mark them published, atomically per batch."""
+    _bounded_int(limit, 1, MAX_RELAY_BATCH, "limit")
     with tenant_transaction(db, tenant_id):
         rows = db.run("SELECT event_id, job_id, event_type, payload FROM ca_platform.outbox_event "
                       "WHERE published_at IS NULL ORDER BY created_at, event_id LIMIT :n FOR UPDATE SKIP LOCKED",
-                      n=int(limit))
+                      n=limit)
         events = [OutboxEvent(tenant_id, _s(r[0]), _s(r[1]), r[2], canonical.loads(bytes(r[3]))) for r in rows]
         for event in events:
             publish(event)  # an exception rolls back the whole batch: nothing is marked published

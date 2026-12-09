@@ -22,6 +22,8 @@ from cloud_autopsy.core import registry as R  # noqa: E402
 from cloud_autopsy.worker import runtime as RT  # noqa: E402
 
 VECTORS = REPO / "src" / "cloud_autopsy" / "core" / "vectors"
+# The runtime supports POSIX only; these tests also run on a Windows development machine, by explicit opt-in.
+DEV = {"allow_unsupported_platform": True}
 TENANT = "11111111-1111-4111-8111-111111111111"
 # Synthetic credential-shaped values, built at run time.
 PLANTED = {
@@ -147,7 +149,7 @@ class AdapterTelemetryTests(unittest.TestCase):
         cls.manifest = P.decode_manifest(doc, cls.reg)
         cls.binding = I.Binding(TENANT, "aaaaaaaa-0000-4000-8000-000000000001", "k8s", "kind-synthetic",
                                 ("c0ffee00-0000-4000-8000-000000000001",), frozenset({"default"}))
-        cls.rt = RT.AdapterRuntime()
+        cls.rt = RT.AdapterRuntime(**DEV)
 
     def run_entry(self, name, **limits):
         job = P.authorize_job(self.manifest, self.reg, self.binding, "0b000000-0000-4000-8000-0000000000bb",

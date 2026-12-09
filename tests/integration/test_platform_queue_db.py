@@ -492,8 +492,15 @@ class WorkerEndToEndTests(unittest.TestCase):
         self.assertTrue(all(c.startswith("car:k8s:kind-synthetic:c0ffee00-0000-4000-8000-000000000001") for c in cars))
         events = []
         queue.relay(self.relay_db, self.binding.tenant_id, events.append)
+        # Pre-integration finding B: the event lists its gaps and states that coverage is adapter-asserted
+        # (expected payload updated from {"gaps": 0}; recorded for review).
         self.assertEqual([(e.event_type, e.payload) for e in events],
-                         [("acquisition.completed", {"job_id": job_id, "status": "complete", "resources": 5, "gaps": 0})])
+                         [("acquisition.completed", {"job_id": job_id, "status": "complete", "resources": 5, "gaps": [],
+                                                     "coverage_assertion": "adapter_asserted",
+                                                     "complete_coverage_asserted": True})])
+        self.assertEqual({k: summary[k] for k in ("process", "validation", "acquisition", "state")},
+                         {"process": "exited", "validation": "accepted", "acquisition": "complete",
+                          "state": "succeeded"})
         # A second acquisition of the same synthetic resources records nothing new.
         self.enqueue("acquire-ok-again")
         self.assertEqual(self.step("synthetic-k8s")["new_identities"], 0)
@@ -562,7 +569,10 @@ class WorkerEndToEndTests(unittest.TestCase):
 
     def test_a_valid_failed_acquisition_never_succeeds_the_job_or_publishes_completion(self):
         job_id = self.enqueue("acquire-failed", max_attempts=1)
-        self.step("synthetic-k8s-failed")
+        summary = self.step("synthetic-k8s-failed")
+        self.assertEqual({k: summary[k] for k in ("outcome", "process", "validation", "acquisition", "error", "state")},
+                         {"outcome": "failed", "process": "exited", "validation": "accepted", "acquisition": "failed",
+                          "error": "acquisition_permission_denied", "state": "failed"})
         self.assertEqual(self.job_row(job_id), ("failed", "acquisition_permission_denied"))
         self.assertEqual(self.events(), [])
         self.assertEqual(self.identities(), 0)
@@ -575,7 +585,8 @@ class WorkerEndToEndTests(unittest.TestCase):
 
     def test_a_partial_acquisition_is_never_published_as_complete(self):
         job_id = self.enqueue("acquire-partial")
-        self.step("synthetic-k8s-partial")
+        summary = self.step("synthetic-k8s-partial")
+        self.assertEqual((summary["acquisition"], summary["state"], summary["gaps"]), ("partial", "succeeded", 2))
         self.assertEqual(self.job_row(job_id), ("succeeded", None))
         [(event_type, payload)] = self.events()
         self.assertEqual(event_type, "acquisition.partial")
@@ -590,7 +601,9 @@ class WorkerEndToEndTests(unittest.TestCase):
                            ("acquire-wrong-tenant", "synthetic-fault-wrong-tenant")):
             with self.subTest(entry=entry):
                 job_id = self.enqueue(key, max_attempts=3)
-                self.step(entry)
+                summary = self.step(entry)
+                self.assertEqual((summary["validation"], summary["retryable"], summary["state"]),
+                                 ("rejected", False, "failed"))
                 self.assertEqual(self.job_row(job_id)[0], "failed")
         self.assertEqual(self.events(), [])
         self.assertEqual(self.identities(), 0)
@@ -600,7 +613,8 @@ class WorkerEndToEndTests(unittest.TestCase):
         self.step("synthetic-fault-exit-nonzero")
         self.assertEqual(self.job_row(job_id), ("queued", "exit_nonzero"))
         job_id = self.enqueue("acquire-timeout", max_attempts=3, max_runtime_ms=1000)
-        self.step("synthetic-fault-hang")
+        summary = self.step("synthetic-fault-hang")
+        self.assertEqual((summary["process"], summary["validation"], summary["retryable"]), ("timeout", "not_run", True))
         self.assertEqual(self.job_row(job_id), ("queued", "timeout"))
         self.assertEqual(self.events(), [])
 
