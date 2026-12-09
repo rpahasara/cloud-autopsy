@@ -18,7 +18,7 @@ python -m cloud_autopsy.api.server --grants FILE
 
 The `api` role serves the same API through the same `api.server.build`, adding only an observer and signal handling.
 
-## 2. Configuration
+## <a id="configuration"></a>2. Configuration
 
 **Environment:**
 - `CA_PG_HOST`: default `127.0.0.1`.

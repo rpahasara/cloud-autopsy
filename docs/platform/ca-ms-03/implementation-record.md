@@ -119,8 +119,8 @@ No assertion was removed and no historical expected output was replaced. These e
 | Contract profiles 1 to 5, rule profiles 1 to 4, migrations 0001 to 0010 | Byte-identical; pinned by `tests/app/test_platform_compatibility.py` (hashes in [README §2](README.md)) |
 | Candidate `7796c08`, its manifest, archived evidence | Unchanged (evidence and candidate tree hashes pinned) |
 | Offline replay of the six `examples/bundles` | Identical result digests to the baseline (README §1.4), re-run locally on the branch |
-| Existing local suites | contracts 298 (234 + 64 new), engine 154, api 55, app 101 (66 + 35 new; 4 skipped on Windows), eval 19, collector 195; all OK (after the [§9](#verification) corrections) |
-| Database integration (CI) | 154 tests OK, none skipped (140 before the [§9](#verification) regression tests) |
+| Existing local suites | contracts 298 (234 + 64 new), engine 154, api 55, app 101 (66 + 35 new; 4 skipped on Windows), eval 19, collector 195; all OK (after the [§9](#verification) corrections). Final scope additions: [§15](#final-verification) |
+| Database integration (CI) | 167 tests OK, none skipped (140 before the [§9](#verification) regression tests, 154 after them, 167 with the process-role tests) |
 
 ## <a id="design-choices"></a>5. Implementation-level design choices (for specialist review, not decisions)
 
@@ -349,24 +349,116 @@ Both creation paths run in CI against the corrected 0011:
 - **Fresh creation:** every integration test class applies 0001–0011.
 - **Upgrade from 0010:** `UpgradeFromBaselineTests` applies 0001–0010, seals and investigates a synthetic run, then applies 0011. It confirms that the `ca` schema, the ledger and the result digest are unchanged, and that no tenant is created.
 
-## <a id="completion-matrix"></a>12. Feature completion matrix and deferred acceptance criteria
+## <a id="completion-matrix"></a>12. Final eight-feature acceptance matrix and deferred acceptance criteria
 
-All statuses are pending integration. **CA-MS-03 is not complete.**
+All statuses are pending integration and owner acceptance. "Internally verified" means verified by developer-authored tests in this repository's CI. It is not independent verification and not specialist security acceptance. **CA-MS-03 is not marked complete.**
 
-| Feature | Status | Acceptance criteria met | Deferred criterion | Receiving milestone (proposed) | Verification required there |
-|---|---|---|---|---|---|
-| FND-007 | Implemented, partial | Module tiers and import boundaries enforced (`layers`) | Deployable process roles (API, worker, relay as separate processes with their own database roles) | **CA-MS-03 completion work**, unless the owner moves it | Each role starts as its own process with only its role's credentials; existing CI, kind jobs and replays unchanged |
-| FND-008 | Internally verified | Transactional enqueue; at-least-once delivery; idempotent handlers under connection-loss and restart; lease linearization | Crash injection by killing a real worker process (the tests simulate a crash by closing the connection) | CA-MS-03 completion work | Kill a worker process mid-job in CI; the job is reclaimed and its effects are single |
-| FND-009 | Internally verified for `ca_platform` | Tenant key on every new table; forced RLS for every runtime role; 0001–0010 byte-identical | Tenant keys for the historical `ca` schema (not an FND-009 criterion); independent isolation review | CA-MS-18 (tenancy of evidence); CA-MS-04 (review of S-03-01, S-03-02) | Isolation tests across all data-plane tables; specialist review record |
-| FND-011 | Partial | Signals for the worker and adapter runtime; log scanner finds no planted secrets | Signals for the API and collector roles; exporters | API and collector signals: CA-MS-03 completion work. Exporters: CA-MS-14 (CA-PAD-017 adapter specifics) | Every role emits signals; the scanner runs over every role's logs; exporter tests |
-| ING-001 | Implemented | Exact-version manifests; out-of-scope output rejected; decoded-job authorization | None for synthetic adapters | — | — |
-| ING-003 | Partial; **not a sandbox**; POSIX only | Fixed entry points, separate process, bounded I/O and total runtime, controlled environment and working directory, cleanup, typed failures | Own OS identity, no inbound network, outbound allowlist, escape tests | CA-MS-04 | The adapter runs as its own OS user with network policy; escape tests fail |
-| URM-001 | Implemented | Vectors pass in Python and in the independent checker | None (synthetic vectors only) | — | — |
-| URM-002 | Implemented | Exact-version registry; unknown types rejected; capabilities declared, not verified | Verified capabilities per provider | The provider adapter milestones (CA-MS-05 onwards) | Capability evidence per adapter |
+### <a id="owner-disposition"></a>12.1 Owner scope disposition (final scope GO, 2026-12-09)
 
-**<a id="owner-disposition"></a>For separate owner review (not decided here).** Each deferred criterion above that names CA-MS-03 completion work keeps CA-MS-03 open:
-- FND-007 process roles;
-- FND-008 real-process crash injection;
-- FND-011 API and collector signals.
+**Kept within CA-MS-03 and now implemented:**
+- FND-007: separately runnable API, worker and relay process roles (P9).
+- FND-008: real worker-process crash injection and recovery (P10).
+- FND-011: basic API and collector instrumentation (P11).
 
-The owner may instead record a disposition that moves any of them to a named later milestone and keeps its downstream gate. No criterion is waived in this record.
+**Explicit scope dispositions, approved by the owner:**
+
+| Criterion | Receiving milestone |
+|---|---|
+| External observability exporters | CA-MS-14 |
+| Adapter OS identity, network isolation, filesystem confinement and hostile-code escape verification | CA-MS-04 |
+| Historical evidence-schema tenancy migration | CA-MS-18 |
+| Provider-specific capability verification | The respective provider adapter milestones |
+
+**Runtime platform.** POSIX is the provisional supported adapter-runtime platform. Windows is unsupported for normal runtime execution. The opt-in (`allow_unsupported_platform`, `--allow-unsupported-platform`) is labelled unsupported, for development and test only, in code, help text and [process-roles.md](process-roles.md#configuration).
+
+### 12.2 Matrix
+
+The "Required specialist acceptance" column refers to the security items S-03-01 to S-03-12, listed in [README §5](README.md#security-items) and reviewed in CA-MS-04.
+
+| Feature | Implemented scope | Acceptance criteria (TRACEABILITY §2) | Executed verification | Internal status | Explicit limitations | Deferred criteria → receiving milestone | Required specialist acceptance |
+|---|---|---|---|---|---|---|---|
+| FND-007 | Module tiers with import boundaries; separately runnable `api`, `worker`, `relay` roles with their own database roles, bounded polling, controlled shutdown | Import boundaries enforced per role; existing tests, kind jobs and replays unchanged | `layers` check and `LayerTests`; `test_process_roles.py` (14); `ShutdownTests` (5, real processes, PostgreSQL); full CI and manual dispatch; six replays identical | Internally verified | Process entry points only; no supervisor, deployment manifests or orchestration | None within the CA-MS-03 criteria. Deployment packaging is outside this feature | S-03-09 (process roles), S-03-02 (database roles) |
+| FND-008 | PostgreSQL queue and outbox: idempotent requests, leases, lease linearization at the row trigger, payload-digest check, bounded retries, atomic relay | Transactional enqueue; at-least-once delivery; idempotent handlers proven by crash-injection tests | `test_platform_queue_db.py` (24 queue and 9 end-to-end tests); `CrashRecoveryTests` (8 scenarios with SIGKILLed role processes, [§13](#crash-recovery)) | Internally verified | At-least-once only; exactly-once execution and external side effects are not guaranteed. An adapter orphaned by a killed worker ends on its own (no parent-death signal) | None | S-03-07 (queue, lease, outbox) |
+| FND-009 | Schema `ca_platform` with tenant keys, composite tenant foreign keys, forced RLS, four roles; tenant transactions | Every new data-plane table has a tenant key; RLS on every runtime role; 0001–0010 byte-identical | `test_platform_tenancy_db.py`; `test_platform_compatibility.py`; recovery stays inside the tenant (`test_7`) | Internally verified for `ca_platform` | RLS keys on a tenant the application selects and does not protect against a compromised application role; isolation not independently verified | Historical evidence-schema (`ca`) tenancy migration → **CA-MS-18** (verification: isolation tests across every data-plane table) | S-03-01, S-03-02 |
+| FND-011 | Logs, trace and correlation context, metrics, redaction, failure isolation for the worker, adapter runtime, relay, API and collector; per-metric series cap | Signals emitted for every role; log scanner finds no tokens or secret values | `test_observability.py` (11); `test_api_observability.py` (5); `test_collector_telemetry.py` (7); observed end-to-end worker test; API role process test | Internally verified for in-process signals | No exporter; no cross-process trace propagation; redaction is pattern based | External exporters → **CA-MS-14** (verification: exporter tests with the same label and redaction rules) | S-03-06, S-03-10, S-03-11 |
+| ING-001 | `ca-adapter-protocol/0.1`: manifests, jobs, results, typed gaps; shared authorization of fresh and decoded jobs | Exact-version manifests; observations outside declared types or scope rejected | `test_adapter_protocol.py`; runtime and end-to-end tests | Internally verified with synthetic adapters | Coverage is adapter-asserted, never verified | None | S-03-04 |
+| ING-003 | Separate-process runtime: approved entry points, controlled environment, no inherited descriptors, bounded I/O and total runtime, cleanup, typed failures; **POSIX only** | Own OS identity, no inbound network, outbound allowlist; escape tests fail | `test_adapter_runtime.py` (19); adapter isolation from worker credentials (`test_process_roles.py`) | **Partial; not a sandbox** | A hostile adapter runs with the worker's OS user and network access (CA-PRISK-024); Windows unsupported | OS identity, network isolation, filesystem confinement and escape verification → **CA-MS-04** (verification: the adapter runs as its own OS user under network policy, and escape tests fail) | S-03-03, S-03-12 |
+| URM-001 | `ca-resource-identity/0.1` with synthetic vectors | Identity vectors pass in Python and an independent checker | `test_resource_identity.py`; independent checker (50 vectors) | Internally verified (synthetic vectors) | Synthetic vectors only | None | S-03-05 |
+| URM-002 | `ca-resource-registry/0.1`, 11 synthetic type entries, declared capabilities | Exact-version registry; unknown types rejected | `test_resource_registry.py` | Internally verified; capabilities declared, not verified | Capabilities are declarations | Provider-specific capability verification → **the provider adapter milestones** (CA-MS-05 onwards; verification: capability evidence per adapter) | S-03-08 |
+
+### 12.3 Readiness
+
+**What is satisfied.** Every acceptance criterion assigned to CA-MS-03 is satisfied by internal verification, except those the owner explicitly disposed to later milestones (§12.1). Those are recorded above with their receiving milestone and verification requirement.
+
+**Readiness.** CA-MS-03 is therefore presented as **ready for integration review**.
+
+**Not yet complete.** It is not complete until integration and owner acceptance. ING-003 remains partial by disposition, and nothing here is a specialist security acceptance.
+
+## <a id="crash-recovery"></a>13. Process-crash recovery (P10) results
+
+Each scenario uses genuine role processes against disposable PostgreSQL 18.6 in CI:
+- `python -I tests/integration/_role_driver.py worker|relay ...`, which is `roles.main` plus synchronization points.
+- Each process is killed with SIGKILL at a deterministic synchronization point.
+- Before anything is asserted, the killed process's server backend is awaited in `pg_stat_activity`.
+- Lease expiry is awaited in the database, never slept for.
+
+| # | Scenario | Kill point | Demonstrated | Result |
+|---|---|---|---|---|
+| 1 | Worker terminated after claiming a job | `claimed` (lease committed) | Job stays leased (attempt 1) with no effects. After expiry a new worker process reclaims it (attempt 2) and completes it: 5 identities, one event. The old lease token can neither complete nor fail it | Passed |
+| 2 | Worker terminated during job execution | `adapter_started` | The orphaned adapter ends on its own (no credentials, input closed). No effects. Reclaimed and completed after expiry. Old token refused | Passed |
+| 3 | Worker terminated during the completion transaction before commit | `complete_before_commit` (identities and event already written in the open transaction) | Uncommitted identities and event roll back: none visible, job still leased. Reclaimed, completed once. Old token refused | Passed |
+| 4 | Worker terminated after commit, before recording the completion | `complete_after_commit` (server confirmed COMMIT; `complete` had not returned, so no `job_processed` record) | Committed effects intact (succeeded, 5 identities, one event). A new worker finds nothing to redo (work done 0, attempts stay 1). Old token refused | Passed |
+| 5 | Relay terminated after delivering an event, before committing its acknowledgement | `relay_before_commit` | Acknowledgement rolled back (unpublished, `publish_attempts` 0). The restarted relay redelivers. The consumer records the duplicate and applies the event once. Then published (attempts 1); a third relay delivers nothing | Passed |
+| 6 | Worker restarted after lease expiry | `claimed` | Restarted before expiry with the same worker ID: claims nothing, the live lease is untouched. Restarted after expiry: reclaims (attempt 2) and completes. Old token refused | Passed |
+| 7 | Multiple workers recovering concurrently | `claimed` in seven processes (six jobs of tenant A, one of tenant B) | Three recovery processes for tenant A complete each of the six jobs exactly once (attempts 2, one event each, total work done 6). Tenant B's expired job is untouched until a tenant-B worker recovers it. All old tokens refused | Passed |
+| — | Attempt limit across repeated crashes | `claimed`, twice (max attempts 2) | After the second expiry the job is failed visibly (`lease_expired_attempts_exhausted`, attempts 2), with no effects. Not lost, not retried beyond the limit | Passed |
+
+**Properties shown across the scenarios:**
+- expired jobs are reclaimed;
+- attempt limits are enforced;
+- uncommitted effects roll back;
+- committed effects remain;
+- old lease tokens cannot acknowledge recovered jobs;
+- the outbox stays consistent (one event per completed job, none for uncompleted ones);
+- duplicate delivery is absorbed by the idempotent consumer;
+- no job is silently lost;
+- recovery stays inside the tenant.
+
+Execution and delivery remain **at-least-once**. Exactly-once execution and external side-effect guarantees are not claimed.
+
+**Shutdown and failure handling** (`ShutdownTests`, real processes):
+- SIGTERM while the adapter runs: that job completes, the other two stay queued with 0 attempts, exit 0.
+- SIGTERM while idle: exit 0 within the poll interval.
+- Unreachable database: exactly 3 bounded attempts, then exit 3, with no password in any log.
+- The relay connects as `ca_relay` only.
+- The API role serves on 127.0.0.1 and exits 0 on SIGTERM.
+
+The CI runs are listed in [§15](#final-verification).
+
+## <a id="controls-preserved"></a>14. Previous corrections preserved by the process roles
+
+The roles call the same library paths as the pre-integration-corrected worker. No role has a path around them:
+- **Authorization (A):** `worker` runs `platform_worker.process_one`, which re-authorizes every decoded job (`protocol._authorize`).
+- **Acquisition outcomes (B):** explicit failed and partial outcomes.
+- **Lease validity (C):** checked at the database linearization point.
+- **Idempotent requests (D):** roles never enqueue. Enqueueing stays with `ca_platform_app` and its full request binding.
+- **Payload integrity (F):** `claim` verifies the stored payload digest.
+- **Runtime limits (E):** the runtime's bounds and cleanup are unchanged.
+- **Event payloads (A, B):** the relay publishes the event payloads as stored, so no coverage assertion is added, and none is presented as verified.
+
+All A–F regression tests are retained and pass.
+
+**Defects.** One defect surfaced during this work, in a test (a synchronization point not released, CI run 48348508226). It was fixed in `4a2a3f1`. No product correctness defect was found.
+
+## <a id="final-verification"></a>15. Final verification (final scope GO)
+
+| Check | Result |
+|---|---|
+| Local suites (Windows, Python 3.13.5, `python -I`) | contracts 298, app 115 (4 skipped on Windows), api 60: OK. New offline tests: process roles 14, API observability 5, collector telemetry 7. The integration modules skip locally (no PostgreSQL) and run in CI |
+| Supply-chain check and tests; documentation, traceability and approval-package validators | Pass |
+| Six `examples/bundles` replays | Result digests identical to the baseline (f9934a8b, c95ad803, c9277c48, 080a1cd3, 58e15e48, 98229e03) |
+| Contract profiles 1–5, rule profiles 1–4, migrations 0001–0010, candidate `7796c08` and manifest, archived evidence | Byte-identical (`test_platform_compatibility.py`; evidence and candidate tree hash `e7fcdd8f…`) |
+| Migration 0011 | Unchanged in this scope (SHA-256 `2aba5f05…`, [§11](#migration-lifecycle)); fresh creation and upgrade from 0010 tested in CI |
+| PostgreSQL integration (CI) | 167 tests OK, none skipped, including the 13 process-role tests (run 48351361939, head `4a2a3f1`, code identical to the final head) |
+| Pull-request run on the final head | Listed in the PR #57 description (a commit cannot cite its own CI runs) |
+| Manual dispatch of `spike-ci.yml` on the final head | Listed in the PR #57 description |

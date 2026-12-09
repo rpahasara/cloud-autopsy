@@ -45,7 +45,7 @@ Every piece was built under the product owner's synthetic-only pre-gate developm
 | Security posture, compliance, FinOps | Not started |
 | Reporting and export | Not started (JSON API only) |
 | Remediation | Not started (prohibited by the charter) |
-| Platform core foundation (CA-MS-03: identity, registry, adapter protocol and runtime, tenant schema, queue, observability) | Implemented or internally verified on draft PR #57, pending integration; not on `main` ([§2.8](#platform-core)) |
+| Platform core foundation (CA-MS-03: identity, registry, adapter protocol and runtime, tenant schema, queue, observability) | Implemented or internally verified on draft PR #57, ready for integration review; not on `main` ([§2.8](#platform-core)) |
 | Multi-tenancy, SSO, RBAC, billing | Not started (CA-MS-03 adds a tenant-keyed platform schema foundation only, pending integration) |
 
 ## 2. Capability inventory
@@ -150,13 +150,14 @@ This work exists only on draft PR #57 (branch `feat/ca-ms-03-platform-core`). It
 | Capability | Status | Evidence |
 |---|---|---|
 | Module tiers and import boundaries (`contracts`, `engine`, `core` pure; `worker`, `db`, `api`, `collector`, `synthetic`, `app`) | Implemented, pending integration | `tools/supply_chain/supply_chain.py` `layers` check and `LayerTests` |
+| Separately runnable process roles `api`, `worker`, `relay` (own database roles, bounded polling, controlled shutdown) | Internally verified, pending integration; no deployment manifests or orchestration | `app/roles.py`, [process-roles.md](../platform/ca-ms-03/process-roles.md), `tests/integration/test_platform_processes_db.py` |
 | Resource identity `ca-resource-identity/0.1` (`car:` identifiers) | Implemented, pending integration | `core/identity.py`; 50 synthetic vectors checked in Python and by an independent checker |
 | Resource type registry `ca-resource-registry/0.1` | Implemented, pending integration; 11 synthetic entries with **declared** capabilities only, no provider implemented | `core/registry.py`, `core/vectors/` |
 | Adapter protocol `ca-adapter-protocol/0.1` | Implemented, pending integration; synthetic adapters only | `core/protocol.py`, `tests/contracts/test_adapter_protocol.py` |
 | Adapter runtime (separate process, bounded I/O and total runtime, controlled environment) | Partially implemented, pending integration: **not a sandbox**; POSIX only; OS identity and network controls deferred to CA-MS-04 | `worker/runtime.py`, `tests/app/test_adapter_runtime.py` |
 | Tenant-aware platform schema `ca_platform` (migration 0011, forced row-level security, four roles) | Internally verified, pending integration | `db-integration` CI job against PostgreSQL 18.6 |
-| PostgreSQL job queue and transactional outbox (at-least-once) | Internally verified, pending integration | `tests/integration/test_platform_queue_db.py` |
-| Platform observability (logs, metrics, trace context, redaction) | Partially implemented, pending integration: no exporter | `core/observability.py`, `tests/app/test_observability.py` |
+| PostgreSQL job queue and transactional outbox (at-least-once) | Internally verified, pending integration, including recovery from killed worker and relay processes | `tests/integration/test_platform_queue_db.py`, `test_platform_processes_db.py` |
+| Platform observability (logs, metrics, trace context, redaction) for the worker, relay, API and collector | Internally verified for in-process signals, pending integration; external exporters deferred to CA-MS-14 | `core/observability.py`, `tests/app/test_observability.py`, `tests/api/test_api_observability.py`, `tests/collector/test_collector_telemetry.py` |
 
 Pre-integration verification on 2026-12-09 confirmed and corrected defects in job authorization, failed and partial acquisition handling, lease expiry, idempotent requests, runtime bounds and payload integrity ([record §9](../platform/ca-ms-03/implementation-record.md#verification)). Row-level security keys on a tenant the application selects and does not protect against a compromised application role; tenant isolation is not independently verified ([record §10](../platform/ca-ms-03/implementation-record.md#invariants)).
 

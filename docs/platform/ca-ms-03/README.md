@@ -155,7 +155,7 @@ several requirements, the full list is kept there and in the implementation reco
 Ordinary engineering choices were made within the approved architecture. No design choice
 conflicted with an accepted disposition or F-1, so no stop was required.
 
-## 5. Security-sensitive changes for CA-MS-04 specialist review
+## <a id="security-items"></a>5. Security-sensitive changes for CA-MS-04 specialist review
 
 <a id="security-inventory"></a>
 
@@ -189,4 +189,5 @@ conflicted with an accepted disposition or F-1, so no stop was required.
 | CI fix | pg8000 reserved placeholder; order-independent tenancy tests; discovery expectation | `fix(ca-ms-03): pg8000 reserved placeholder and order-independent tenancy tests` |
 | Verification | Regression probes for pre-integration findings A-F, run against the unchanged implementation | `test(ca-ms-03): regression probes for pre-integration findings A-F` |
 | Corrections | Findings A-F corrected ([record §9](implementation-record.md#verification)) | `fix(ca-ms-03): pre-integration corrections for findings A-F` |
+| P9 to P11 | Process roles, real-process crash recovery, API and collector signals ([record §12 to §14](implementation-record.md#completion-matrix)) | `feat(ca-ms-03): separately runnable process roles, crash recovery tests, API and collector signals` |
 | Docs | Lifecycle documents and CA-MS-01 reconciliation | `docs(ca-ms-03): implementation record and lifecycle updates` |
