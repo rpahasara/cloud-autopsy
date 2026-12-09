@@ -4,6 +4,8 @@
 
 The product owner has accepted the universal multi-cloud direction **in principle** (PR #54 review, revision 2). That is not approval of CA-PAD-001 or any other decision below. Revision 2 updates the release references in CA-PAD-011, 014, 015, 019 and 020 to the revised release scopes; the owner-level choices it raised are in [OWNER-DECISIONS](OWNER-DECISIONS.md).
 
+**CA-MS-01 review (2026-12-09, pending integration).** Recommended dispositions for all 21 decisions, with authorities, blocked milestones and residual risks, are in the [CA-MS-01 architecture decision review](../platform/ca-ms-01/architecture-decisions.md). They are recommendations; every decision below remains Proposed.
+
 When a decision is approved, it is promoted into an ADR file using [the template](../architecture/adr/ADR-000-template.md), with the next free CA-DEC number. Its `CA-PAD` ID is kept as an alias.
 
 ## Decision method

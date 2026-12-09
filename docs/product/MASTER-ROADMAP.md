@@ -286,7 +286,7 @@ Each milestone records eleven fields: objective, features, dependencies, prerequ
 | Security implications | Correct the repository visibility statement in SECURITY.md (GitHub reports the repository as public); confirm no sensitive content in public history |
 | Acceptance criteria | Each stale item in CURRENT-STATE §5 resolved by an addendum or a status update; integration records for PRs #50 to #53 only if the owner authorizes them; issues #1 to #10 triaged with a comment each, closed only by owner decision; PR #14 unchanged |
 | Verification | Documentation validators; owner review |
-| Current status | Implemented, pending integration and owner acceptance (2026-12-09): branch `docs/ca-ms-00-record-reconciliation`; evidence in the [CA-MS-00 record](../platform/ca-ms-00/README.md). Not complete until integrated and accepted |
+| Current status | Completed: integrated by PR #55 (merge commit `aa974a3`, 2026-12-09; push CI run 48272337423, both required jobs passed) and accepted as completed by the product owner in the CA-MS-01 GO of 2026-12-09. Evidence in the [CA-MS-00 record](../platform/ca-ms-00/README.md#completion) |
 | Release target | CA-REL-0 |
 | Outstanding risks | CA-PRISK-010 |
 
@@ -302,7 +302,7 @@ Each milestone records eleven fields: objective, features, dependencies, prerequ
 | Security implications | Without named reviewers, S2 and every security gate stay blocked |
 | Acceptance criteria | Recorded decision (approved, amended or rejected) for each CA-PAD and CA-OD; charter amendment recorded or explicitly deferred; CA-P2-001/D2 decided; tiered dependency policy approved |
 | Verification | Decision records with dates and authorities |
-| Current status | Proposed |
+| Current status | Proposed; decision-preparation package prepared, pending integration and owner dispositions ([CA-MS-01 record](../platform/ca-ms-01/README.md)). Not complete: independent security and licensing reviewers are unappointed. A staged disposition is proposed for separate approval |
 | Release target | CA-REL-0 |
 | Outstanding risks | CA-PRISK-007, CA-PRISK-011 |
 

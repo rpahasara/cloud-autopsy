@@ -15,6 +15,9 @@ Nothing in this package automatically accepts any of the 21 CA-PAD decisions or 
 | [CA-OD-005](#ca-od-005) | Approve self-hosted or dedicated single-tenant initial deployments | Approve | ☐ Approve ☐ Amend ☐ Reject |
 | [CA-OD-006](#ca-od-006) | Approve AU4 Labs-controlled sandbox accounts as the architectural direction, with separately authorized activation and practical spending controls | Approve | ☐ Approve ☐ Amend ☐ Reject |
 | [CA-OD-007](#ca-od-007) | Approve preservation of PR #14 unchanged | Approve | ☐ Approve ☐ Amend ☐ Reject |
+| [CA-OD-008](#ca-od-008) | Adopt the master roadmap as the living product plan, with conditions (added in CA-MS-01 preparation) | Approve | ☐ Approve ☐ Amend ☐ Reject |
+
+Individual decision records with authority, conditions, blocked milestones and residual risk are in the [CA-MS-01 owner-decision records](../platform/ca-ms-01/owner-decisions.md) (prepared 2026-12-09, pending integration).
 
 ### 1.1 How a decision is recorded
 
@@ -35,7 +38,7 @@ Nothing in this package automatically accepts any of the 21 CA-PAD decisions or 
 - **Proposal.** Prefer a proprietary commercial licence for the product core, distributed as a self-hosted licence and as AU4 Labs dedicated deployments. Whether any component (for example the offline report verifier or the adapter SDK) is published under an open licence is a separate later decision.
 - **Conditions.** Subject to licence and legal review, and to the CA-P2-001/D2 decision process (CA-MS-01). The licensing reviewer required by CA-DEC-008 must be named first.
 - **Affects.** CA-P2-001/D2, [CA-OQ-001](RISK-REGISTER.md), dependency licence policy (CA-PAD-003), CA-FEAT-FND-003, COM-001.
-- **Does not authorize.** Any change to repository licence files or repository visibility. The repository is currently public and SECURITY.md says private ([CURRENT-STATE §5](CURRENT-STATE.md)); that inconsistency is a CA-MS-00 item, and visibility stays as it is until the owner decides separately.
+- **Does not authorize.** Any change to repository licence files or repository visibility. The repository is public; the SECURITY.md inconsistency was corrected in CA-MS-00 ([CURRENT-STATE §5](CURRENT-STATE.md)), and visibility stays as it is until the owner decides separately.
 
 ### <a id="ca-od-003"></a>CA-OD-003 No customer data for model training by default
 
@@ -67,6 +70,12 @@ Nothing in this package automatically accepts any of the 21 CA-PAD decisions or 
 - **Proposal.** PR #14 is not modified, rebased, force-pushed, or closed by any automated or documentation process. Its head (`890a03d`) is already an ancestor of `main` through PR #52. Whether it is eventually closed is a separate explicit owner action, not part of any milestone.
 - **Affects.** [CA-OQ-011](RISK-REGISTER.md), CA-MS-00.
 - **Does not authorize.** Any action on PR #14.
+
+### <a id="ca-od-008"></a>CA-OD-008 Master roadmap adopted as the living product plan
+
+- **Proposal.** Adopt [MASTER-ROADMAP](MASTER-ROADMAP.md) as the living product plan: release scopes, milestone order and dependency graph as a plan only. Each milestone still needs its own GO; adoption approves no CA-PAD or CA-DEC decision; changes go through documentation PRs under the [documentation lifecycle](README.md#documentation-lifecycle); CA-MS-02 stays a parallel track.
+- **Affects.** Every milestone GO after CA-MS-01. Full record: [CA-MS-01 owner decisions](../platform/ca-ms-01/owner-decisions.md#ca-od-008).
+- **Does not authorize.** Any milestone, account, provider or implementation.
 
 ## 2. Other decisions waiting for the owner
 
