@@ -1,0 +1,373 @@
+"""CA-MS-03 FND-008 against a real disposable PostgreSQL: job queue, leases, retries and transactional outbox.
+
+Delivery is at-least-once; these tests show what is guaranteed (single claim per lease, stale acknowledgements
+refused, bounded attempts, events only with completion, atomic publication) and also show the duplicate
+execution that at-least-once allows. Each test uses its own synthetic tenant so tests cannot claim each
+other's jobs. The end-to-end test runs the synthetic adapter through the worker runtime.
+"""
+
+import json
+import threading
+import time
+import unittest
+import uuid
+
+import _db
+
+VECTORS = _db.REPO / "src" / "cloud_autopsy" / "core" / "vectors"
+
+if _db.AVAILABLE:
+    from cloud_autopsy.app import platform_worker
+    from cloud_autopsy.core import identity as I
+    from cloud_autopsy.core import protocol as P
+    from cloud_autopsy.core import registry as R
+    from cloud_autopsy.db import queue, tenancy
+    from cloud_autopsy.db.adapter import DbError
+    from cloud_autopsy.worker import runtime as RT
+
+
+def sqlstate(fn, *args, **kwargs):
+    try:
+        fn(*args, **kwargs)
+    except DbError as exc:
+        return exc.sqlstate
+    return None
+
+
+@unittest.skipUnless(_db.AVAILABLE, _db.SKIP_REASON)
+class QueueTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.fx = _db.Fixture()
+        cls.admin = cls.fx.connect("ca_platform_admin")
+        cls.app = cls.fx.connect("ca_platform_app")
+        cls.worker = cls.fx.connect("ca_worker")
+        cls.relay_db = cls.fx.connect("ca_relay")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.fx.close()
+
+    def tenant(self, sub_scopes=("default", "payments")):
+        """A fresh synthetic tenant with one Kubernetes binding; returns the binding."""
+        tenant_id, binding_id = str(uuid.uuid4()), str(uuid.uuid4())
+        tenancy.create_tenant(self.admin, tenant_id, "t-" + tenant_id[:8])
+        binding = I.Binding(tenant_id, binding_id, "k8s", "kind-synthetic", ("c0ffee00-0000-4000-8000-000000000001",),
+                            frozenset(sub_scopes))
+        tenancy.create_binding(self.admin, binding)
+        return binding
+
+    def echo(self, b, n, key=None, max_attempts=5):
+        return queue.enqueue(self.app, b.tenant_id, b.binding_id, "synthetic.echo", key or f"echo-{n}",
+                             {"n": n}, max_attempts=max_attempts)
+
+    def as_worker(self, tenant_id, sql, **params):
+        with tenancy.tenant_transaction(self.worker, tenant_id):
+            return self.worker.run(sql, **params)
+
+    def test_enqueue_is_idempotent_and_typed(self):
+        b = self.tenant()
+        job_id, created = self.echo(b, 1, key="k1")
+        self.assertEqual(self.echo(b, 1, key="k1"), (job_id, False))
+        self.assertTrue(created)
+        with self.assertRaises(queue.QueueError):
+            self.echo(b, 2, key="k1")  # same key, different payload
+        with self.assertRaises(queue.QueueError):
+            queue.enqueue(self.app, b.tenant_id, b.binding_id, "shell.run", "k2", {"cmd": "id"})
+        with self.assertRaises(queue.QueueError):
+            queue.enqueue(self.app, b.tenant_id, b.binding_id, "synthetic.echo", "k3", {"n": 1.5})
+
+    def test_payload_cannot_name_another_tenant_or_binding(self):
+        a, other = self.tenant(), self.tenant()
+        payload = {"kind": "job", "tenant_id": other.tenant_id, "binding_id": other.binding_id}
+        with self.assertRaises(queue.QueueError):
+            queue.enqueue(self.app, a.tenant_id, a.binding_id, "adapter.acquire", "x", payload)
+
+    def test_claim_complete_outbox_and_relay(self):
+        b = self.tenant()
+        job_id, _ = self.echo(b, 7)
+        [job] = queue.claim(self.worker, b.tenant_id, "worker-1", ["synthetic.echo"])
+        self.assertEqual((job.job_id, job.payload, job.attempts), (job_id, {"n": 7}, 1))
+        self.assertEqual(queue.claim(self.worker, b.tenant_id, "worker-2", ["synthetic.echo"]), [])
+        queue.complete(self.worker, job, [("echo.done", {"n": 7})])
+        published = []
+        self.assertEqual(queue.relay(self.relay_db, b.tenant_id, published.append), 1)
+        self.assertEqual([(e.job_id, e.event_type, e.payload) for e in published], [(job_id, "echo.done", {"n": 7})])
+        self.assertEqual(queue.relay(self.relay_db, b.tenant_id, published.append), 0)
+        stats = queue.stats(self.worker, b.tenant_id)
+        self.assertEqual(stats["depth"], {"queued": 0, "leased": 0, "succeeded": 1, "failed": 0})
+
+    def test_concurrent_workers_claim_each_job_exactly_once(self):
+        b = self.tenant()
+        expected = {self.echo(b, n)[0] for n in range(40)}
+        claimed, errors = [], []
+        lock = threading.Lock()
+
+        def work(name):
+            db = self.fx.connect("ca_worker")
+            try:
+                while True:
+                    jobs = queue.claim(db, b.tenant_id, name, ["synthetic.echo"], limit=3)
+                    if not jobs:
+                        return
+                    for job in jobs:
+                        queue.complete(db, job)
+                        with lock:
+                            claimed.append(job.job_id)
+            except Exception as exc:  # reported below; a thread must not swallow failures
+                errors.append(repr(exc))
+
+        threads = [threading.Thread(target=work, args=(f"worker-{n}",)) for n in range(6)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=120)
+        self.assertEqual(errors, [])
+        self.assertEqual(sorted(claimed), sorted(expected))  # every job once, none twice
+        self.assertEqual(queue.stats(self.worker, b.tenant_id)["depth"]["succeeded"], 40)
+
+    def test_expired_lease_is_reclaimed_and_the_stale_worker_is_refused(self):
+        b = self.tenant()
+        self.echo(b, 1)
+        [first] = queue.claim(self.worker, b.tenant_id, "worker-a", ["synthetic.echo"], lease_seconds=1)
+        time.sleep(1.5)
+        other = self.fx.connect("ca_worker")
+        [second] = queue.claim(other, b.tenant_id, "worker-b", ["synthetic.echo"], lease_seconds=60)
+        self.assertEqual(second.job_id, first.job_id)
+        self.assertEqual(second.attempts, 2)
+        self.assertNotEqual(second.lease_token, first.lease_token)
+        with self.assertRaises(queue.StaleLease):
+            queue.complete(self.worker, first, [("echo.done", {"n": 1})])
+        with self.assertRaises(queue.StaleLease):
+            queue.fail(self.worker, first, "worker_crashed")
+        queue.complete(other, second, [("echo.done", {"n": 1})])
+        events = []
+        queue.relay(self.relay_db, b.tenant_id, events.append)
+        self.assertEqual(len(events), 1)
+
+    def test_process_interruption_and_restart_recovery(self):
+        b = self.tenant()
+        self.echo(b, 1)
+        crashed = self.fx.connect("ca_worker")
+        queue.claim(crashed, b.tenant_id, "worker-crash", ["synthetic.echo"], lease_seconds=1)
+        crashed.close()  # the worker process dies holding the lease
+        self.assertEqual(queue.claim(self.worker, b.tenant_id, "worker-new", ["synthetic.echo"]), [])
+        time.sleep(1.5)
+        restarted = self.fx.connect("ca_worker")
+        [job] = queue.claim(restarted, b.tenant_id, "worker-restarted", ["synthetic.echo"])
+        self.assertEqual(job.attempts, 2)
+        queue.complete(restarted, job)
+
+    def test_duplicate_execution_is_possible_and_the_handler_is_idempotent(self):
+        """At-least-once: a crash after an external side effect repeats it; database effects stay single."""
+        b = self.tenant()
+        reg = R.load((VECTORS / "ca-resource-registry-0.1-synthetic.json").read_bytes())
+        ident = reg.extract(b, "k8s.core.pod", {"metadata": {"uid": "pod-dup", "namespace": "default"}})
+        self.echo(b, 1)
+        external = []
+        [attempt1] = queue.claim(self.worker, b.tenant_id, "w1", ["synthetic.echo"], lease_seconds=1)
+        external.append(attempt1.job_id)  # side effect done, then the worker crashes before completing
+        time.sleep(1.5)
+        [attempt2] = queue.claim(self.worker, b.tenant_id, "w2", ["synthetic.echo"])
+        external.append(attempt2.job_id)
+        queue.complete(self.worker, attempt2, [("echo.done", {"n": 1})],
+                       extra=lambda db: tenancy.record_identities(db, [ident, ident]))
+        self.assertEqual(external, [attempt1.job_id] * 2)  # the external effect happened twice
+        rows = self.as_worker(b.tenant_id, "SELECT count(*) FROM ca_platform.resource_identity")
+        self.assertEqual(rows[0][0], 1)
+        events = []
+        queue.relay(self.relay_db, b.tenant_id, events.append)
+        self.assertEqual(len(events), 1)
+
+    def test_retries_are_bounded(self):
+        b = self.tenant()
+        job_id, _ = self.echo(b, 1, max_attempts=2)
+        [job] = queue.claim(self.worker, b.tenant_id, "w", ["synthetic.echo"])
+        self.assertEqual(queue.fail(self.worker, job, "synthetic_error", base_delay_seconds=0), "queued")
+        [job] = queue.claim(self.worker, b.tenant_id, "w", ["synthetic.echo"])
+        self.assertEqual(job.attempts, 2)
+        self.assertEqual(queue.fail(self.worker, job, "synthetic_error", base_delay_seconds=0), "failed")
+        self.assertEqual(queue.claim(self.worker, b.tenant_id, "w", ["synthetic.echo"]), [])
+        row = self.as_worker(b.tenant_id, "SELECT state::text, attempts, last_error FROM ca_platform.job "
+                                          "WHERE job_id = CAST(:j AS uuid)", j=job_id)[0]
+        self.assertEqual(tuple(row), ("failed", 2, "synthetic_error"))
+
+    def test_backoff_delays_the_retry(self):
+        b = self.tenant()
+        self.echo(b, 1)
+        [job] = queue.claim(self.worker, b.tenant_id, "w", ["synthetic.echo"])
+        queue.fail(self.worker, job, "synthetic_error", base_delay_seconds=30)
+        self.assertEqual(queue.claim(self.worker, b.tenant_id, "w", ["synthetic.echo"]), [])
+        self.assertEqual(queue.stats(self.worker, b.tenant_id)["depth"]["queued"], 1)
+
+    def test_expired_lease_with_exhausted_attempts_is_failed(self):
+        b = self.tenant()
+        job_id, _ = self.echo(b, 1, max_attempts=1)
+        queue.claim(self.worker, b.tenant_id, "w", ["synthetic.echo"], lease_seconds=1)
+        time.sleep(1.5)
+        self.assertEqual(queue.claim(self.worker, b.tenant_id, "w", ["synthetic.echo"]), [])
+        row = self.as_worker(b.tenant_id, "SELECT state::text, last_error FROM ca_platform.job "
+                                          "WHERE job_id = CAST(:j AS uuid)", j=job_id)[0]
+        self.assertEqual(tuple(row), ("failed", "lease_expired_attempts_exhausted"))
+
+    def test_rollback_leaves_no_partial_effects(self):
+        b = self.tenant()
+        reg = R.load((VECTORS / "ca-resource-registry-0.1-synthetic.json").read_bytes())
+        ident = reg.extract(b, "k8s.core.pod", {"metadata": {"uid": "pod-rb", "namespace": "default"}})
+        self.echo(b, 1)
+        [job] = queue.claim(self.worker, b.tenant_id, "w", ["synthetic.echo"])
+
+        def boom(db):
+            tenancy.record_identities(db, [ident])
+            raise RuntimeError("synthetic failure inside the completing transaction")
+
+        with self.assertRaises(RuntimeError):
+            queue.complete(self.worker, job, [("echo.done", {"n": 1})], extra=boom)
+        self.assertEqual(self.as_worker(b.tenant_id, "SELECT count(*) FROM ca_platform.resource_identity")[0][0], 0)
+        self.assertEqual(queue.relay(self.relay_db, b.tenant_id, lambda e: None), 0)
+        self.assertEqual(queue.stats(self.worker, b.tenant_id)["depth"]["leased"], 1)
+        queue.complete(self.worker, job, [("echo.done", {"n": 1})])  # the lease is still valid
+
+    def test_outbox_events_exist_only_with_completion(self):
+        b = self.tenant()
+        queued_id, _ = self.echo(b, 1)
+        insert = ("INSERT INTO ca_platform.outbox_event (tenant_id, job_id, event_type, payload) "
+                  "VALUES (CAST(:t AS uuid), CAST(:j AS uuid), 'echo.done', '\\x7b7d')")
+        self.assertEqual(sqlstate(self.as_worker, b.tenant_id, insert, t=b.tenant_id, j=queued_id), "23514")
+        self.echo(b, 2)
+        [job] = queue.claim(self.worker, b.tenant_id, "w", ["synthetic.echo"])
+        queue.complete(self.worker, job)  # completed without events
+        self.assertEqual(sqlstate(self.as_worker, b.tenant_id, insert, t=b.tenant_id, j=job.job_id), "23514")
+
+    def test_state_machine_and_column_privileges(self):
+        b = self.tenant()
+        self.echo(b, 1)
+        [job] = queue.claim(self.worker, b.tenant_id, "w", ["synthetic.echo"])
+        queue.complete(self.worker, job)
+        reopen = ("UPDATE ca_platform.job SET state = 'queued', completed_at = NULL "
+                  "WHERE job_id = CAST(:j AS uuid)")
+        self.assertEqual(sqlstate(self.as_worker, b.tenant_id, reopen, j=job.job_id), "55000")
+        for sql in ("UPDATE ca_platform.job SET payload = '\\x00' WHERE job_id = CAST(:j AS uuid)",
+                    "UPDATE ca_platform.job SET tenant_id = gen_random_uuid() WHERE job_id = CAST(:j AS uuid)",
+                    "DELETE FROM ca_platform.job WHERE job_id = CAST(:j AS uuid)"):
+            with self.subTest(sql=sql[:40]):
+                self.assertEqual(sqlstate(self.as_worker, b.tenant_id, sql, j=job.job_id), "42501")
+
+    def test_relay_failure_publishes_nothing_and_events_are_marked_once(self):
+        b = self.tenant()
+        for n in range(3):
+            self.echo(b, n)
+        for job in queue.claim(self.worker, b.tenant_id, "w", ["synthetic.echo"], limit=3):
+            queue.complete(self.worker, job, [("echo.done", job.payload)])
+        seen = []
+
+        def flaky(event):
+            seen.append(event.event_id)
+            if len(seen) == 2:
+                raise ConnectionError("synthetic publisher failure")
+
+        with self.assertRaises(ConnectionError):
+            queue.relay(self.relay_db, b.tenant_id, flaky)
+        published = []
+        self.assertEqual(queue.relay(self.relay_db, b.tenant_id, published.append), 3)
+        self.assertTrue(set(seen) <= {e.event_id for e in published})  # at-least-once: some delivered twice
+        again = ("UPDATE ca_platform.outbox_event SET published_at = clock_timestamp(), "
+                 "publish_attempts = publish_attempts + 1")
+
+        def mark():
+            with tenancy.tenant_transaction(self.relay_db, b.tenant_id):
+                self.relay_db.run(again)
+        self.assertEqual(sqlstate(mark), "55000")
+
+    def test_tenants_cannot_claim_or_acknowledge_each_others_jobs(self):
+        a, other = self.tenant(), self.tenant()
+        self.echo(a, 1)
+        self.assertEqual(queue.claim(self.worker, other.tenant_id, "w", ["synthetic.echo"]), [])
+        [job] = queue.claim(self.worker, a.tenant_id, "w", ["synthetic.echo"])
+        forged = queue.ClaimedJob(other.tenant_id, job.job_id, job.job_type, job.binding_id, job.payload,
+                                  job.attempts, job.max_attempts, job.lease_token)
+        with self.assertRaises(queue.StaleLease):
+            queue.complete(self.worker, forged)
+        with self.assertRaises(queue.StaleLease):
+            queue.fail(self.worker, forged, "synthetic_error")
+        self.assertEqual(queue.stats(self.worker, other.tenant_id)["depth"],
+                         {"queued": 0, "leased": 0, "succeeded": 0, "failed": 0})
+        queue.complete(self.worker, job)
+
+
+@unittest.skipUnless(_db.AVAILABLE, _db.SKIP_REASON)
+class WorkerEndToEndTests(unittest.TestCase):
+    """Queue -> runtime -> synthetic adapter -> protocol validation -> identities + outbox, in one tenant."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.fx = _db.Fixture()
+        cls.admin = cls.fx.connect("ca_platform_admin")
+        cls.app = cls.fx.connect("ca_platform_app")
+        cls.worker = cls.fx.connect("ca_worker")
+        cls.relay_db = cls.fx.connect("ca_relay")
+        cls.reg = R.load((VECTORS / "ca-resource-registry-0.1-synthetic.json").read_bytes())
+        doc = json.loads((VECTORS / "synthetic-k8s-adapter-manifest.json").read_bytes().decode("utf-8"))
+        cls.manifest = P.decode_manifest(doc, cls.reg)
+        cls.binding = I.Binding("33333333-3333-4333-8333-333333333333", "cccccccc-0000-4000-8000-000000000001",
+                                "k8s", "kind-synthetic", ("c0ffee00-0000-4000-8000-000000000001",),
+                                frozenset({"default", "payments"}))
+        tenancy.create_tenant(cls.admin, cls.binding.tenant_id, "tenant-e2e")
+        tenancy.create_binding(cls.admin, cls.binding)
+        cls.runtime = RT.AdapterRuntime()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.fx.close()
+
+    def enqueue(self, key, max_attempts=1):
+        job = P.authorize_job(self.manifest, self.reg, self.binding, str(uuid.uuid4()),
+                              ("k8s.core.pod", "k8s.core.configMap", "k8s.core.node"),
+                              ("k8s.list_pods", "k8s.list_configmaps", "k8s.list_nodes"), ("default", "payments"))
+        return queue.enqueue(self.app, self.binding.tenant_id, self.binding.binding_id, "adapter.acquire", key,
+                             job.document, max_attempts=max_attempts)[0]
+
+    def step(self, entry):
+        return platform_worker.process_one(self.worker, self.binding.tenant_id, "worker-e2e", self.runtime, self.reg,
+                                           {self.manifest.digest: self.manifest}, {"synthetic-k8s": entry})
+
+    def test_successful_acquisition_records_identities_and_one_event(self):
+        job_id = self.enqueue("acquire-ok")
+        summary = self.step("synthetic-k8s")
+        self.assertEqual((summary["job_id"], summary["outcome"], summary["resources"]), (job_id, "complete", 5))
+        self.assertEqual(summary["new_identities"], 5)
+        with tenancy.tenant_transaction(self.app, self.binding.tenant_id):
+            cars = [r[0] for r in self.app.run("SELECT car FROM ca_platform.resource_identity ORDER BY car")]
+        self.assertEqual(len(cars), 5)
+        self.assertTrue(all(c.startswith("car:k8s:kind-synthetic:c0ffee00-0000-4000-8000-000000000001") for c in cars))
+        events = []
+        queue.relay(self.relay_db, self.binding.tenant_id, events.append)
+        self.assertEqual([(e.event_type, e.payload) for e in events],
+                         [("acquisition.completed", {"job_id": job_id, "status": "complete", "resources": 5, "gaps": 0})])
+        # A second acquisition of the same synthetic resources records nothing new.
+        self.enqueue("acquire-ok-again")
+        self.assertEqual(self.step("synthetic-k8s")["new_identities"], 0)
+
+    def test_out_of_scope_adapter_output_fails_the_job_and_records_nothing(self):
+        with tenancy.tenant_transaction(self.app, self.binding.tenant_id):
+            before = self.app.one("SELECT count(*) FROM ca_platform.resource_identity")[0]
+        job_id = self.enqueue("acquire-bad")
+        summary = self.step("synthetic-fault-out-of-scope")
+        self.assertEqual((summary["job_id"], summary["outcome"], summary["error"], summary["state"]),
+                         (job_id, "failed", "result_out_of_scope", "failed"))
+        with tenancy.tenant_transaction(self.app, self.binding.tenant_id):
+            self.assertEqual(self.app.one("SELECT count(*) FROM ca_platform.resource_identity")[0], before)
+
+    def test_job_naming_an_unapproved_manifest_is_failed(self):
+        job = P.authorize_job(self.manifest, self.reg, self.binding, str(uuid.uuid4()), ("k8s.core.node",),
+                              ("k8s.list_nodes",))
+        doc = dict(job.document, manifest_digest="ca-jcs-profile-sha256/0.1-provisional:" + "4" * 64)
+        queue.enqueue(self.app, self.binding.tenant_id, self.binding.binding_id, "adapter.acquire", "acquire-unapproved",
+                      doc, max_attempts=1)
+        summary = self.step("synthetic-k8s")
+        self.assertEqual((summary["outcome"], summary["error"], summary["state"]),
+                         ("invalid", "manifest_digest_mismatch", "failed"))
+
+
+if __name__ == "__main__":
+    unittest.main()

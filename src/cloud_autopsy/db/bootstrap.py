@@ -1,6 +1,7 @@
 """Development and test bootstrap for a disposable synthetic database (never for shared databases).
 
-Run once per session as the container's bootstrap superuser. It creates the ten roles with
+Run once per session as the container's bootstrap superuser. It creates the roles in ``ROLES`` (ten
+historical roles plus, since CA-MS-03, four platform roles) with
 random per-session passwords written to a private directory outside Git, and creates a database
 owned by ``ca_owner``. Passwords are sent to the server only as SCRAM-SHA-256 verifiers computed
 here, so no plaintext password appears in any SQL statement or server log.
@@ -26,6 +27,11 @@ ROLES = {
     "ca_lifecycle": (True, False),
     "ca_engine": (True, False),  # CA-P2-005a: reads sealed runs only, through views
     "ca_result_writer": (True, False),  # CA-P2-006a: inserts investigation results only
+    # CA-MS-03 (migration 0011, schema ca_platform only; none has any privilege on schema ca):
+    "ca_platform_admin": (True, False),  # registers tenants and provider bindings
+    "ca_platform_app": (True, False),  # reads bindings, records resource identities, enqueues jobs
+    "ca_worker": (True, False),  # claims, completes and fails jobs; writes outbox events
+    "ca_relay": (True, False),  # publishes outbox events and marks them published
 }
 RUNTIME_SETTINGS = {"search_path": "ca, pg_catalog", "statement_timeout": "30s", "lock_timeout": "5s",
                     "idle_in_transaction_session_timeout": "60s"}

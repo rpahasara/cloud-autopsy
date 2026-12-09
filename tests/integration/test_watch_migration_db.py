@@ -120,8 +120,14 @@ class Migration0008Tests(unittest.TestCase):
         engine = cls.fx.connect("ca_engine")
         cls.results_before_0010 = {variant: results.load_verified_result(engine, run_id).result_digest
                                    for variant, run_id in cls.runs.items()}
-        # CA-P2-007c R2 (D13): then 0010 (every remaining migration) is applied to the same database.
-        cls.applied_fourth = migrate.apply(cls.fx.connect("ca_migrator"))
+        # CA-P2-007c R2 (D13): then 0010 alone is applied to the same database. CA-MS-03: this used to apply
+        # "every remaining migration", which was 0010 alone until 0011 existed; it now names the 0001-0010 set
+        # explicitly so the step still applies exactly 0010 (0011 is covered by test_platform_tenancy_db).
+        upto10 = cls.tmp / "migrations-0001-0010"
+        shutil.copytree(upto9, upto10)
+        shutil.copyfile(migrate.MIGRATIONS_DIR / "0010_configmap_change_brackets.sql",
+                        upto10 / "0010_configmap_change_brackets.sql")
+        cls.applied_fourth = migrate.apply(cls.fx.connect("ca_migrator"), upto10)
         admin = _db.superuser(cls.fx.name)
         try:
             cls.after10 = _snapshot(admin)
