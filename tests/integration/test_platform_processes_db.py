@@ -424,6 +424,7 @@ class ShutdownTests(ProcessTestCase):
         user = self.inspector.one("SELECT usename::text, application_name FROM pg_stat_activity WHERE pid = :p",
                                   p=at["backend_pid"])
         self.assertEqual(tuple(user), ("ca_relay", "cloud-autopsy-relay"))
+        proc.go()
         self.assertEqual(proc.finish(), 0)
 
     def test_api_role_starts_on_loopback_and_stops_on_sigterm(self):

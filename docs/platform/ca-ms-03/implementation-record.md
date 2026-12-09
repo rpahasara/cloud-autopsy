@@ -17,12 +17,14 @@ Every status carries the qualifier **pending integration** until the branch is i
 
 ## 2. Feature evidence
 
-### <a id="fnd-007"></a>CA-FEAT-FND-007 Platform module structure: Implemented (partial: process roles)
+### <a id="fnd-007"></a>CA-FEAT-FND-007 Platform module structure and process roles: Implemented
 
 - Tiers: `contracts`, `engine` and `core` are pure (no I/O modules); `worker` may use `contracts` and `core`; `db` may use `contracts`, `core` and `engine`; `api`, `collector` and `synthetic` keep their existing edges; `app` composes all.
 - Enforcement: `tools/supply_chain/supply_chain.py` section `layers` (`LAYER_RULES`, `PURE_LAYERS`, `PURE_FORBIDDEN`), run in `offline-checks`; `LayerTests` (7 tests).
 - `tests/contracts/test_isolation.py` treats `worker` as an I/O package, because it starts processes.
-- **Deferred:** separate deployable process roles (API, worker, relay) as services; only the module boundary and the worker entry point (`app/platform_worker.py`) exist.
+- **Process roles (P9, final scope GO of 2026-12-09):** `app/roles.py` runs `api`, `worker` and `relay` as separate OS processes (`python -I tools/platform_role.py <role>`), each with one responsibility and one least-privilege database role (`ca_engine`, `ca_worker`, `ca_relay`); privileged database roles are refused at connection. Bounded idle polling, bounded and capped reconnection, controlled shutdown on SIGTERM/SIGINT (the step in progress finishes, nothing new is claimed), typed exit codes. Startup, shutdown and local synthetic procedures: [process-roles.md](process-roles.md). The existing API entry point and its loopback-only restriction are unchanged.
+- Evidence: `tests/app/test_process_roles.py` (14 offline tests: configuration refusals, bounded retries, no claim after shutdown, second-signal interrupt, idempotent consumer, adapter receives no database credentials or descriptors) and `tests/integration/test_platform_processes_db.py` `ShutdownTests` (real processes: SIGTERM mid-job and while idle, unreachable database, relay database role, API role on loopback).
+- **Not in scope:** deployment manifests, orchestration, supervisors, service mesh, new infrastructure or public endpoints.
 
 ### <a id="urm-001"></a>CA-FEAT-URM-001 Resource identity `ca-resource-identity/0.1`: Implemented
 
@@ -89,7 +91,13 @@ Implemented (`core/observability.py`, standard library only):
 
 Evidence: `tests/app/test_observability.py` (11 tests, including a log scanner for planted synthetic secrets, raw tenant IDs and native payload values, and failing-sink and failing-metrics cases) and the observed end-to-end worker test in `test_platform_queue_db.py`.
 
-**Deferred:** exporters (Prometheus, OTLP; CA-PAD-017 adapter specifics in CA-MS-14), instrumentation of the API and collector roles, distributed trace propagation across processes. Redaction is pattern based and cannot recognise every secret.
+**API and collector (P11, final scope GO of 2026-12-09):**
+- API: the loopback transport reports every answered request to `Observer.api_request`: `api_requests_total` (method, fixed route template, status class), `api_request_duration_ms` (route), `api_errors_total` (route, error category from the fixed `ERROR_CODES` set, else `other`). A per-request ID is the log correlation ID only: never a label and never sent to the client. Responses are byte-identical with and without instrumentation.
+- Collector: `app/collector_telemetry.py` wraps the transport (`collector_requests_total` and `collector_request_failures_total` by operation category and status class or fixed failure code, `collector_request_duration_ms`) and derives session signals afterwards from what the collector already returned (`collector_session_duration_ms`, `collector_collections_total` by resource, outcome and error, `collector_batches_total` by outcome, `collector_gaps_total` by outcome and typed reason, restarts, reconnects and relists, `collector_withheld_total` by code). `tools/collect_k8s.py --telemetry NEW_FILE` writes them; without it nothing changes. Recordings, bundles and reports are byte-identical with and without it.
+- Cardinality: labels are fixed categories only, and each metric is capped at `MAX_SERIES_PER_METRIC` (200) label sets; excess series are dropped and counted (`metrics_series_dropped_total`).
+- Evidence: `tests/api/test_api_observability.py` (5 tests) and `tests/collector/test_collector_telemetry.py` (7 tests), including byte identity, failing sinks, fixed labels only and scans for tokens, run IDs, paths, namespaces, resourceVersions and planted values.
+
+**Deferred (owner disposition, 2026-12-09):** external exporters (Prometheus, OTLP; CA-PAD-017 specifics) to CA-MS-14. Distributed trace propagation across processes is not implemented. Redaction is pattern based and cannot recognise every secret.
 
 ## 3. Test-expectation changes (recorded for review)
 
