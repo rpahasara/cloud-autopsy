@@ -48,11 +48,15 @@ class Endpoint:
 class Database:
     """One connection for one role. Not thread-safe: use one per thread."""
 
-    def __init__(self, endpoint, user, password, timeout=10, application_name="cloud-autopsy"):
+    def __init__(self, endpoint, user, password, timeout=10, application_name="cloud-autopsy", ssl_context=None):
+        """``ssl_context``: CA-MS-04 secure mode passes ``db.tls.verified_context(...)``; the driver then
+        requires TLS and fails if the server declines it (no plaintext fallback). ``None`` is the historical
+        development behaviour."""
         try:
             self._con = pg8000.native.Connection(
                 user=user, password=password, host=endpoint.host, port=endpoint.port,
-                database=endpoint.database, timeout=timeout, application_name=application_name)
+                database=endpoint.database, timeout=timeout, application_name=application_name,
+                ssl_context=ssl_context)
         except (DatabaseError, InterfaceError, OSError) as exc:
             raise _map(exc) from None
         self.user = user

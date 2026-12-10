@@ -58,6 +58,7 @@ from ..worker import runtime as RT
 from . import platform_worker
 
 LOOPBACK = "127.0.0.1"
+DEVELOPMENT, SECURE = "development", "secure"  # CA-MS-04: CA_SECURITY_MODE (development is the historical default)
 EXIT_OK, EXIT_CONFIG, EXIT_DB_UNAVAILABLE, EXIT_DB_ERROR, EXIT_CONSUMER, EXIT_INTERRUPTED = 0, 2, 3, 4, 5, 130
 IDENTITY_SQL = ("SELECT current_user::text, rolsuper, rolbypassrls, current_setting('default_transaction_read_only') "
                 "FROM pg_roles WHERE rolname = current_user")
@@ -112,6 +113,47 @@ def _tenants(values):
     return tuple(tenants)
 
 
+def security_mode(environ):
+    """``development`` (historical default) or ``secure`` (CA-MS-04), from ``CA_SECURITY_MODE``."""
+    mode = environ.get("CA_SECURITY_MODE", DEVELOPMENT)
+    if mode not in (DEVELOPMENT, SECURE):
+        raise ConfigError(f"CA_SECURITY_MODE must be {DEVELOPMENT!r} or {SECURE!r}")
+    return mode
+
+
+def _secure_password(secret_dir, user, environ):
+    """Secure mode (CA-MS-04 P1/P5): the role's own credential directory, checked on the opened objects.
+
+    Refused (AT-06) if the process can see any migration credential: a migration credential directory in its
+    environment, or a migrator password, or any other role's password file in its directory."""
+    from ..db import credentials
+    if environ.get("CA_PG_MIGRATION_SECRET_DIR"):
+        raise ConfigError("secure mode refuses a process role that is given the migration credential directory")
+    try:
+        names = os.listdir(secret_dir)
+    except OSError:
+        raise ConfigError("cannot list CA_PG_SECRET_DIR") from None
+    foreign = sorted(n for n in names if n != f"{user}.password")
+    if any(n.startswith("ca_migrator") for n in foreign):
+        raise ConfigError("secure mode refuses to start: the migrator credential is readable by this process role")
+    if foreign:
+        raise ConfigError("secure mode requires a credential directory holding only this role's credential")
+    try:
+        return credentials.read_secret(secret_dir, f"{user}.password")
+    except credentials.CredentialError as exc:
+        raise ConfigError(f"the {user} credential file is refused ({exc.check})") from None
+
+
+def tls_settings(environ):
+    """Secure mode: (ssl_context, minimum) from ``CA_PG_SSL_ROOT_CERT`` and ``CA_PG_SSL_MIN_PROTOCOL``."""
+    from ..db import tls
+    minimum = environ.get("CA_PG_SSL_MIN_PROTOCOL", tls.DEFAULT_MINIMUM)
+    try:
+        return tls.verified_context(environ.get("CA_PG_SSL_ROOT_CERT"), minimum), minimum
+    except tls.TlsConfigError as exc:
+        raise ConfigError(f"secure mode TLS configuration: {exc}") from None
+
+
 def database_settings(role, environ):
     """((host, port, database), user, password) for ``role`` from the environment and the secret directory."""
     user, db_var = ROLE_DATABASE[role]
@@ -122,10 +164,13 @@ def database_settings(role, environ):
         port = int(environ.get("CA_PG_PORT", "55432"))
     except ValueError:
         raise ConfigError("CA_PG_PORT must be an integer") from None
-    try:
-        password = (Path(secret_dir) / f"{user}.password").read_text(encoding="ascii").strip()
-    except (OSError, UnicodeDecodeError):
-        raise ConfigError(f"cannot read the {user} password file in CA_PG_SECRET_DIR") from None
+    if security_mode(environ) == SECURE:
+        password = _secure_password(secret_dir, user, environ)
+    else:
+        try:
+            password = (Path(secret_dir) / f"{user}.password").read_text(encoding="ascii").strip()
+        except (OSError, UnicodeDecodeError):
+            raise ConfigError(f"cannot read the {user} password file in CA_PG_SECRET_DIR") from None
     if not password:
         raise ConfigError(f"the {user} password file is empty")
     return (environ.get("CA_PG_HOST", LOOPBACK), port, database), user, password
@@ -150,13 +195,20 @@ def connector(role, environ, timeout=10, refuse=None):
     A rejected connection is closed and ``refuse(reason)`` is raised (default: ``ConfigError``)."""
     endpoint, user, password = database_settings(role, environ)
     refuse = refuse or ConfigError
+    context, minimum = tls_settings(environ) if security_mode(environ) == SECURE else (None, None)
 
     def connect():
         a = _adapter()
         db = a.Database(a.Endpoint(*endpoint), user, password, timeout=timeout,
-                        application_name=f"cloud-autopsy-{role}")
+                        application_name=f"cloud-autopsy-{role}", ssl_context=context)
         try:
             problem = identity_problem(db.one(IDENTITY_SQL), role, user)
+            if problem is None and context is not None:
+                from ..db import tls
+                try:
+                    tls.require_tls(db, minimum)  # the server's own view of this connection
+                except tls.TlsVerificationError as exc:
+                    problem = f"the {role} role refuses the connection: {exc}"
         except BaseException:
             db.close()
             raise
@@ -299,6 +351,9 @@ def run_worker(args, environ, observer, shutdown):
         raise ConfigError("--adapter-entry must name an approved entry point")
     if not queue.WORKER_ID.fullmatch(args.worker_id):
         raise ConfigError("--worker-id is malformed")
+    if security_mode(environ) == SECURE and args.allow_unsupported_platform:
+        # CA-MS-04 P3 (PROC-01 secondary aspect, AT-31): the development escape hatch is refused in secure mode.
+        raise ConfigError("secure mode refuses --allow-unsupported-platform")
     try:
         runtime = RT.AdapterRuntime(allow_unsupported_platform=args.allow_unsupported_platform)
     except RT.RuntimeConfigError as exc:
