@@ -52,7 +52,8 @@ def read_secret(directory, name, *, max_bytes=MAX_SECRET_BYTES, expected_uid=Non
     try:
         dfd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
     except OSError as exc:
-        if exc.errno == errno.ELOOP:
+        # With O_DIRECTORY | O_NOFOLLOW, Linux reports a symbolic link as ENOTDIR (other systems: ELOOP).
+        if exc.errno == errno.ELOOP or (exc.errno == errno.ENOTDIR and os.path.islink(directory)):
             raise CredentialError("directory_symlink", "the credential directory is a symbolic link") from None
         if exc.errno == errno.ENOTDIR:
             raise CredentialError("directory_not_directory", "the credential directory is not a directory") from None

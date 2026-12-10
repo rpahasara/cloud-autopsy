@@ -64,8 +64,8 @@ ERROR_CODES = {
     **{"acquisition_" + reason: RETRYABLE for reason in GAP_REASONS}, "acquisition_failed_mixed": RETRYABLE,
     # queue-internal codes
     "payload_digest_mismatch": FINAL, "worker_crashed": RETRYABLE,
-    # synthetic test code used by the queue test suites (synthetic data only)
-    "synthetic_error": RETRYABLE,
+    # synthetic test codes used by the queue and process test suites (synthetic data only)
+    "synthetic_error": RETRYABLE, "late_acknowledgement": RETRYABLE,
 }
 # Set by the claim-time recovery only (migration 0011 trigger); never accepted from ``fail()``.
 SYSTEM_ERROR_CODES = frozenset({"lease_expired_attempts_exhausted"})

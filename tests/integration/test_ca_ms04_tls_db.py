@@ -36,6 +36,16 @@ COMPOSE = _db.REPO / "db" / "test" / "compose.yaml"
 REQUIRED = os.environ.get("CA_PG_REQUIRE") == "1"
 ADMIN = "ca_tls_admin"
 DATABASE = "ca_tls"
+# Server TLS settings live in a configuration file, not on the command line: command-line settings would
+# override ALTER SYSTEM, and the failure cases switch certificates and protocols with ALTER SYSTEM + reload.
+SERVER_CONF = """listen_addresses = '*'
+ssl = on
+ssl_cert_file = '/certs/server.pem'
+ssl_key_file = '/certs/server.key'
+ssl_min_protocol_version = 'TLSv1.2'
+hba_file = '/certs/pg_hba.conf'
+log_statement = 'none'
+"""
 HBA = "local all all scram-sha-256\nhostssl all all 0.0.0.0/0 scram-sha-256\nhostssl all all ::/0 scram-sha-256\n"
 CA_CONFIG = """[ca]
 default_ca = CA_default
@@ -123,6 +133,7 @@ class VerifiedTlsTests(unittest.TestCase):
         certs.mkdir(mode=0o700)
         Pki(certs)
         (certs / "pg_hba.conf").write_text(HBA, encoding="ascii")
+        (certs / "postgresql.conf").write_text(SERVER_CONF, encoding="ascii")
         cls.admin_password = secrets.token_urlsafe(24)
         pw = certs / "admin_password"
         pw.write_text(cls.admin_password, encoding="ascii")
@@ -138,9 +149,7 @@ class VerifiedTlsTests(unittest.TestCase):
               "-e", f"POSTGRES_USER={ADMIN}", "-e", "POSTGRES_PASSWORD_FILE=/certs/admin_password",
               "-e", f"POSTGRES_DB={DATABASE}", "-e", "POSTGRES_HOST_AUTH_METHOD=scram-sha-256",
               "-e", "POSTGRES_INITDB_ARGS=--auth-local=scram-sha-256 --auth-host=scram-sha-256",
-              _image(), "postgres", "-c", "ssl=on", "-c", "ssl_cert_file=/certs/server.pem",
-              "-c", "ssl_key_file=/certs/server.key", "-c", "ssl_min_protocol_version=TLSv1.2",
-              "-c", "hba_file=/certs/pg_hba.conf", "-c", "log_statement=none"])
+              _image(), "postgres", "-c", "config_file=/certs/postgresql.conf"])
         try:
             port = _run(["docker", "port", cls.name, "5432/tcp"]).stdout.splitlines()[0].strip().rsplit(":", 1)[1]
             cls.port = int(port)
@@ -182,6 +191,8 @@ class VerifiedTlsTests(unittest.TestCase):
             self.admin.run(f"ALTER SYSTEM SET {key} = '{value}'")
         self.admin.run("SELECT pg_reload_conf()")
         time.sleep(1.0)
+        applied = {k: self.admin.one(f"SELECT current_setting('{k}')")[0] for k in settings}
+        self.assertEqual(applied, settings)  # the case is really in effect on the server
 
     def restore(self):
         self.admin.run("ALTER SYSTEM RESET ALL")
@@ -192,7 +203,7 @@ class VerifiedTlsTests(unittest.TestCase):
     def assert_connects(self, **kwargs):
         db = self.connect(ADMIN, self.admin_password, **kwargs)
         try:
-            return tls.require_tls(db)
+            return tls.require_tls(db, kwargs.get("minimum", tls.DEFAULT_MINIMUM))
         finally:
             db.close()
 
