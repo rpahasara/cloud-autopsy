@@ -274,8 +274,11 @@ class MigrationWindowTests(unittest.TestCase):
                 self.controller, lambda: self.migrator(name), migrate.apply, self.audit.append)
             self.assertEqual(applied, [m.filename for m in migrate.discover()])
             self.assertEqual(closed["state"]["login"], False)
+            # CA4-GPT-001: the window the other suites leave open is first closed as a recovery (recorded).
             self.assertEqual([r["event"] for r in self.audit],
-                             ["migration_window.opened", "migration_window.applied", "migration_window.closed"])
+                             ["migration_window.closed", "migration_window.opened", "migration_window.applied",
+                              "migration_window.closed"])
+            self.assertTrue(self.audit[0]["recovered"])
             # A failing apply still closes the window.
             with self.assertRaises(RuntimeError):
                 migration_window.migrate_in_window(self.controller, lambda: self.migrator(name),
