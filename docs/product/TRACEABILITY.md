@@ -441,3 +441,18 @@ Checked for every feature and milestone:
 - no milestone in a sequential release (CA-REL-0 to 4) depends on a milestone in a later release or in a capability track.
 
 Result: no violations. Cross-track dependencies, which are allowed but constrain scheduling, are listed in [MASTER-ROADMAP §5](MASTER-ROADMAP.md#dependency-analysis).
+
+## <a id="ca-ms-03-evidence"></a>6. CA-MS-03 verification evidence (pending integration)
+
+Evidence for the CA-MS-03 features on draft PR #57, against the acceptance criteria in §2. "Met" means met by developer-authored tests on that branch; nothing here is independent verification. Details and limitations: [CA-MS-03 implementation record](../platform/ca-ms-03/implementation-record.md); deferred criteria and their proposed receiving milestones: [record §12](../platform/ca-ms-03/implementation-record.md#completion-matrix).
+
+| Feature | Acceptance criterion (§2) | Evidence | Result |
+|---|---|---|---|
+| FND-007 | Import boundaries enforced per role; existing tests, kind jobs and replays unchanged | `supply_chain.py` `layers` check, `LayerTests`; `test_process_roles.py`; `ShutdownTests` (real role processes); full CI; replay digests in the record | Met: module boundaries and separately runnable `api`, `worker`, `relay` roles |
+| FND-008 | Transactional enqueue; at-least-once delivery; idempotent handlers proven by crash-injection tests | `test_platform_queue_db.py`: idempotent requests, concurrent claims, lease linearization (expiry inside the transaction and during lock waits), restart recovery, rollback, duplicate execution, outbox only with completion | Met against real PostgreSQL, including `CrashRecoveryTests`: worker and relay processes killed at deterministic points ([record §13](../platform/ca-ms-03/implementation-record.md#crash-recovery)); at-least-once; exactly-once not claimed |
+| FND-009 | Every new data-plane table has a tenant key; RLS on every runtime role; 0001 to 0010 byte-identical | `test_platform_tenancy_db.py`; `test_platform_compatibility.py`; tenant-bounded recovery (`CrashRecoveryTests`) | Met for schema `ca_platform`; historical `ca` schema tenancy deferred to CA-MS-18 by owner disposition |
+| FND-011 | Signals emitted for every role; log scanner finds no tokens or secret values | `test_observability.py` log scanner; `test_api_observability.py`; `test_collector_telemetry.py`; observed worker and API role tests | Met for in-process signals of every role (worker, relay, API, collector); external exporters deferred to CA-MS-14 by owner disposition |
+| ING-001 | Exact-version manifests; observations outside declared types or scope rejected | `test_adapter_protocol.py` (including decoded-job authorization and coverage contradictions), `test_adapter_runtime.py` | Met with synthetic adapters |
+| ING-003 | Own OS identity, no inbound network, outbound allowlist; escape tests fail | `test_adapter_runtime.py` (process, bounded total runtime, cleanup, interruption, environment) | Partial, POSIX only, not a sandbox: OS identity, network isolation, filesystem confinement and escape verification deferred to CA-MS-04 by owner disposition |
+| URM-001 | Identity vectors pass in Python and an independent checker | `test_resource_identity.py`; `independent/resource_identity_check.py` (50 vectors) | Met with synthetic vectors |
+| URM-002 | Exact-version registry; unknown types rejected | `test_resource_registry.py` | Met; capabilities declared, not verified (provider-specific verification in the provider adapter milestones) |

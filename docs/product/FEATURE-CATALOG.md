@@ -16,16 +16,16 @@ Requirement traces, acceptance criteria, verification methods and feature depend
 | ID | Feature | Milestone | Release | Status | Basis |
 |---|---|---|---|---|---|
 | CA-FEAT-FND-001 | Record reconciliation: status addenda, issue triage, SECURITY.md visibility correction; integration records for PRs #50 to #53 only if the owner authorizes them | CA-MS-00 | CA-REL-0 | Implemented (completed with CA-MS-00, PR #55, `aa974a3`) | [CURRENT-STATE §5](CURRENT-STATE.md); [CA-MS-00 record](../platform/ca-ms-00/README.md#completion) |
-| CA-FEAT-FND-002 | Governance closeout: CA-DEC-008 authorities, CA-PAD and CA-OD dispositions, charter amendment | CA-MS-01 | CA-REL-0 | Partially implemented, pending integration: Stage 1 owner dispositions recorded 2026-12-09; Stage 2 specialist dispositions outstanding | CA-DEC-008 (Proposed); [CA-MS-01 record](../platform/ca-ms-01/README.md) |
-| CA-FEAT-FND-003 | Product licence and distribution decision | CA-MS-01 | CA-REL-0 | Blocked: D2 deferred until qualified licensing and legal review (owner disposition E-2, 2026-12-09, pending integration); CA-OD-002 direction approved | CA-P2-001/D2 (open); [licensing package](../platform/ca-ms-01/licensing-distribution.md) |
-| CA-FEAT-FND-004 | Tiered dependency policy with per-tier import allowlists | CA-MS-01 | CA-REL-0 | Partially implemented, pending integration: tiered policy framework approved (E-3, 2026-12-09); per-tier enforcement planned in CA-MS-03 and CA-MS-04; no dependency admitted | `tools/supply_chain/supply_chain.py` import allowlist; [tiered policy](../platform/ca-ms-01/dependency-policy.md) |
+| CA-FEAT-FND-002 | Governance closeout: CA-DEC-008 authorities, CA-PAD and CA-OD dispositions, charter amendment | CA-MS-01 | CA-REL-0 | Partially implemented: Stage 1 owner dispositions recorded 2026-12-09 and integrated (PR #56, `e98b59e`); Stage 2 outstanding; Stage 2 specialist dispositions outstanding | CA-DEC-008 (Proposed); [CA-MS-01 record](../platform/ca-ms-01/README.md) |
+| CA-FEAT-FND-003 | Product licence and distribution decision | CA-MS-01 | CA-REL-0 | Blocked: D2 deferred until qualified licensing and legal review (owner disposition E-2, 2026-12-09, integrated via PR #56); CA-OD-002 direction approved | CA-P2-001/D2 (open); [licensing package](../platform/ca-ms-01/licensing-distribution.md) |
+| CA-FEAT-FND-004 | Tiered dependency policy with per-tier import allowlists | CA-MS-01 | CA-REL-0 | Partially implemented: tiered policy framework approved (E-3, 2026-12-09) and integrated (PR #56); per-tier enforcement planned in CA-MS-03 and CA-MS-04; no dependency admitted | `tools/supply_chain/supply_chain.py` import allowlist; [tiered policy](../platform/ca-ms-01/dependency-policy.md) |
 | CA-FEAT-FND-005 | Licence reviews and advisory scanning | CA-MS-01, CA-MS-04 | CA-REL-0 | Blocked (security and licensing reviewers unappointed; D6 not approved) | CA-P2-001/D6, D7 |
 | CA-FEAT-FND-006 | Build provenance and artifact signing | CA-MS-04 | CA-REL-0 | Planned | CA-P2-001/D9 |
-| CA-FEAT-FND-007 | Platform module structure and process roles | CA-MS-03 | CA-REL-0 | Proposed | `src/cloud_autopsy` packages |
-| CA-FEAT-FND-008 | PostgreSQL job queue and outbox | CA-MS-03 | CA-REL-0 | Proposed | — |
-| CA-FEAT-FND-009 | Tenant-aware schema foundation with row-level security as one isolation layer | CA-MS-03 | CA-REL-0 | Proposed | Migrations 0001 to 0010, ten roles |
+| CA-FEAT-FND-007 | Platform module structure and process roles | CA-MS-03 | CA-REL-0 | Internally verified, pending integration (draft PR #57): module boundaries enforced by `supply_chain.py` `layers`; separately runnable `api`, `worker` and `relay` process roles with their own database roles, bounded polling and controlled shutdown; no deployment manifests or orchestration ([record](../platform/ca-ms-03/implementation-record.md#fnd-007)) | `src/cloud_autopsy` packages |
+| CA-FEAT-FND-008 | PostgreSQL job queue and outbox | CA-MS-03 | CA-REL-0 | Internally verified, pending integration (draft PR #57): PostgreSQL queue and outbox, at-least-once, lease linearization at the row trigger, real-PostgreSQL CI tests including crash recovery with SIGKILLed worker and relay processes; exactly-once not claimed ([record](../platform/ca-ms-03/implementation-record.md#fnd-008)) | — |
+| CA-FEAT-FND-009 | Tenant-aware schema foundation with row-level security as one isolation layer | CA-MS-03 | CA-REL-0 | Internally verified, pending integration (draft PR #57): migration 0011 schema `ca_platform` with forced row-level security and four roles; existing `ca` schema not tenant-keyed ([record](../platform/ca-ms-03/implementation-record.md#fnd-009)) | Migrations 0001 to 0010, ten roles |
 | CA-FEAT-FND-010 | Database TLS and data classification beyond `synthetic` | CA-MS-04 | CA-REL-0 | Proposed | `data_classification` table |
-| CA-FEAT-FND-011 | Platform observability (logs, metrics, traces of the platform) | CA-MS-03 | CA-REL-0 | Proposed | API access log discipline |
+| CA-FEAT-FND-011 | Platform observability (logs, metrics, traces of the platform) | CA-MS-03 | CA-REL-0 | Partially implemented, pending integration (draft PR #57): in-process logs, metrics and trace context with redaction for the worker, adapter runtime, relay, API and collector, with bounded label cardinality; external exporters deferred to CA-MS-14 by owner disposition ([record](../platform/ca-ms-03/implementation-record.md#fnd-011)) | API access log discipline |
 | CA-FEAT-FND-012 | Retention, purge and tombstones | CA-MS-04 | CA-REL-0 | Planned | CA-DEC-005, CA-P2-006 gap; roles `ca_lifecycle` exist without grants |
 | CA-FEAT-FND-013 | Platform audit log | CA-MS-04 | CA-REL-0 | Planned | CA-SEC-008; kit attempt log pattern |
 
@@ -49,9 +49,9 @@ Requirement traces, acceptance criteria, verification methods and feature depend
 
 | ID | Feature | Milestone | Release | Status | Basis |
 |---|---|---|---|---|---|
-| CA-FEAT-ING-001 | Adapter protocol 0.1 and manifest | CA-MS-03 | CA-REL-0 | Proposed | Acquisition-batch contract |
+| CA-FEAT-ING-001 | Adapter protocol 0.1 and manifest | CA-MS-03 | CA-REL-0 | Implemented, pending integration (draft PR #57): `ca-adapter-protocol/0.1` with synthetic adapters only ([record](../platform/ca-ms-03/implementation-record.md#ing-001)) | Acquisition-batch contract |
 | CA-FEAT-ING-002 | Credential broker (short-lived, scoped) | CA-MS-06 | CA-REL-1 | Proposed | — |
-| CA-FEAT-ING-003 | Adapter sandbox runtime | CA-MS-03 | CA-REL-0 | Proposed | Kit's separate-OS-user execution pattern |
+| CA-FEAT-ING-003 | Adapter sandbox runtime | CA-MS-03 | CA-REL-0 | Partially implemented, pending integration (draft PR #57): separate-process runtime with bounded total runtime, POSIX only (Windows unsupported; development opt-in only); OS identity, network isolation, filesystem confinement and escape verification deferred to CA-MS-04 by owner disposition; not a security sandbox ([record](../platform/ca-ms-03/implementation-record.md#ing-003)) | Kit's separate-OS-user execution pattern |
 | CA-FEAT-ING-004 | Kubernetes collector refactored as the first adapter | CA-MS-05 | CA-REL-1 | Partially implemented (collector Internally verified; adapter form not started) | `src/cloud_autopsy/collector` |
 | CA-FEAT-ING-005 | Kubernetes real clusters and core types | CA-MS-05 | CA-REL-1 | Proposed | `LIST_PATHS` |
 | CA-FEAT-ING-006 | In-cluster agent, outbound-only | CA-MS-05 | CA-REL-1 | Proposed | — |
@@ -74,8 +74,8 @@ Requirement traces, acceptance criteria, verification methods and feature depend
 
 | ID | Feature | Milestone | Release | Status | Basis |
 |---|---|---|---|---|---|
-| CA-FEAT-URM-001 | Resource identity contract (`car:` identifiers) | CA-MS-03 | CA-REL-0 | Proposed | Evidence identity |
-| CA-FEAT-URM-002 | Resource type registry | CA-MS-03 | CA-REL-0 | Proposed | Observation kind registry |
+| CA-FEAT-URM-001 | Resource identity contract (`car:` identifiers) | CA-MS-03 | CA-REL-0 | Implemented, pending integration (draft PR #57): `ca-resource-identity/0.1` with synthetic vectors and an independent checker ([record](../platform/ca-ms-03/implementation-record.md#urm-001)) | Evidence identity |
+| CA-FEAT-URM-002 | Resource type registry | CA-MS-03 | CA-REL-0 | Implemented, pending integration (draft PR #57): `ca-resource-registry/0.1`, 11 synthetic type entries, declared capabilities only ([record](../platform/ca-ms-03/implementation-record.md#urm-002)) | Observation kind registry |
 | CA-FEAT-URM-003 | Snapshots and change records | CA-MS-08 | CA-REL-1 | Proposed | Watch and ConfigMap change derivation |
 | CA-FEAT-URM-004 | Relationship edges and dependency graph | CA-MS-08 | CA-REL-1 | Proposed | Owner references in pod evidence |
 | CA-FEAT-URM-005 | Historical state reconstruction (as-of queries) | CA-MS-08 | CA-REL-1 | Proposed | Time intervals |

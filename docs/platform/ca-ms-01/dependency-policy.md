@@ -1,6 +1,6 @@
 # CA-MS-01 tiered dependency and supply-chain policy (CA-FEAT-FND-004 and 005, proposed)
 
-**Status: FRAMEWORK APPROVED by the owner (E-3, with CA-PAD-003 framework only, 2026-12-09), pending integration.** No dependency admission, installation, licensing change or scanner activation is authorized. This policy elaborates [CA-PAD-003](architecture-decisions.md#pad-003) option 3 on top of the existing [CA-P2-001 dependency policy](../../phase2/ca-p2-001/dependency-policy.md), which stays in force. It installs, enables or approves **nothing**: no dependency, scanner or GitHub setting is added at this stage. Mechanical enforcement of the tier boundaries is implementation work for CA-MS-03 (CA-FEAT-FND-007) and CA-MS-04 (CA-FEAT-FND-005, 006).
+**Status: FRAMEWORK APPROVED by the owner (E-3, with CA-PAD-003 framework only, 2026-12-09); integrated (PR #56, `e98b59e`).** No dependency admission, installation, licensing change or scanner activation is authorized. This policy elaborates [CA-PAD-003](architecture-decisions.md#pad-003) option 3 on top of the existing [CA-P2-001 dependency policy](../../phase2/ca-p2-001/dependency-policy.md), which stays in force. It installs, enables or approves **nothing**: no dependency, scanner or GitHub setting is added at this stage. Mechanical enforcement of the tier boundaries is implementation work for CA-MS-03 (CA-FEAT-FND-007) and CA-MS-04 (CA-FEAT-FND-005, 006).
 
 ## <a id="today"></a>1. Baseline enforced today
 

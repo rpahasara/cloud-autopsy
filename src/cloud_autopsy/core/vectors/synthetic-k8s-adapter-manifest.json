@@ -1,0 +1,19 @@
+{
+  "contract_version": "ca-adapter-protocol/0.1",
+  "kind": "adapter-manifest",
+  "adapter_id": "synthetic-k8s",
+  "adapter_version": "0.1.0",
+  "provider": "k8s",
+  "partitions": ["kind-synthetic"],
+  "registry": {
+    "registry_id": "synthetic-platform-registry",
+    "registry_digest": "ca-jcs-profile-sha256/0.1-provisional:8ca465eea30861e37191ccca9ad2918065bf2d24199bea5ad05f635874922bfb"
+  },
+  "resource_types": ["k8s.core.configMap", "k8s.core.node", "k8s.core.pod"],
+  "operations": ["k8s.list_configmaps", "k8s.list_nodes", "k8s.list_pods", "k8s.watch_pods"],
+  "required_permissions": ["k8s:list:configmaps", "k8s:list:nodes", "k8s:list:pods", "k8s:watch:pods"],
+  "event_sources": ["k8s.watch_pods"],
+  "limits": {"max_resources": 100, "max_output_bytes": 65536, "max_runtime_ms": 10000},
+  "sensitive_fields": ["k8s.core.configMap#data", "k8s.core.pod#spec.containers"],
+  "dependencies": ["python-stdlib"]
+}

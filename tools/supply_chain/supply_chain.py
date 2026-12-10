@@ -9,11 +9,15 @@ Commands:
   check                 inventory, license policy, workflow pins/permissions, container-image
                         digest pins, hash-pinned dependency manifests matching the inventory,
                         imports (standard library, first-party, or an inventoried package inside
-                        its allowed paths), secret patterns, SBOM drift
+                        its allowed paths), first-party layer boundaries, secret patterns,
+                        SBOM drift
 
 Version 0.2 (CA-P2-003b readiness) adds container-image components pinned by digest,
 python-package components with exact versions, artifact hashes, import names and allowed
 paths, and checks that manifests, imports and image references agree with the inventory.
+CA-MS-03 (FND-007) adds the ``layers`` section: each package under ``src/cloud_autopsy`` may import
+only the first-party packages its layer rule lists, and the pure layers may not import process,
+network or file-system modules of the standard library.
   sbom [--out PATH]     deterministic CycloneDX 1.6 JSON derived from the inventory
 """
 
@@ -61,6 +65,26 @@ SECRET_PATTERNS = {
     "google-api-key": re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b"),
     "openai-or-anthropic-key": re.compile(r"\bsk-(?:ant-)?[A-Za-z0-9_-]{32,}\b"),
 }
+# CA-MS-03 (FND-007): first-party layer rules for src/cloud_autopsy/<package>. Each package may import
+# only itself and the packages listed. The rows for existing packages record the import graph measured
+# at the approved baseline e98b59e; a new package needs an explicit row before it can be imported.
+PRODUCT_PACKAGE = "src/cloud_autopsy"
+LAYER_RULES = {
+    "contracts": (),
+    "engine": ("contracts",),
+    "core": ("contracts",),
+    "worker": ("contracts", "core"),
+    "db": ("contracts", "core", "engine"),
+    "api": ("contracts", "db"),
+    "collector": ("app", "contracts"),
+    "synthetic": ("app", "contracts", "engine"),
+    "app": ("api", "collector", "contracts", "core", "db", "engine", "synthetic", "worker"),
+}
+# Pure layers: no process, network, file-system or native-code modules (contracts stay standard-library
+# only and side-effect free; the causal engine and the platform core stay deterministic).
+PURE_LAYERS = ("contracts", "engine", "core")
+PURE_FORBIDDEN = frozenset({"asyncio", "ctypes", "ftplib", "http", "multiprocessing", "os", "pathlib",
+                            "shutil", "signal", "smtplib", "socket", "ssl", "subprocess", "tempfile", "urllib"})
 BINARY_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".ico", ".pdf", ".svg", ".zip", ".gz"}
 
 
@@ -374,6 +398,61 @@ def check_imports(root, files, inv=None):
     return problems
 
 
+def _first_party_targets(rel_parts, node):
+    """First-party packages (the part after ``cloud_autopsy``) that one import statement reaches."""
+    if isinstance(node, ast.Import):
+        dotted = [a.name.split(".") for a in node.names]
+    elif node.level == 0:
+        dotted = [(node.module or "").split(".") + [a.name] for a in node.names]
+    else:
+        base = list(rel_parts[:-1])
+        base = base[:len(base) - (node.level - 1)] if node.level > 1 else base
+        mod = node.module.split(".") if node.module else []
+        dotted = [base + mod + [a.name] for a in node.names]
+    out = set()
+    for parts in dotted:
+        if len(parts) >= 2 and parts[0] == "cloud_autopsy" and parts[1]:
+            out.add(parts[1])
+    return out
+
+
+def check_layers(root, files):
+    problems = []
+    for path in files:
+        rel = path.relative_to(root).as_posix()
+        if path.suffix != ".py" or not rel.startswith(PRODUCT_PACKAGE + "/"):
+            continue
+        parts = rel.split("/")[1:]  # cloud_autopsy/<package>/...
+        if len(parts) < 3:
+            continue  # modules directly in cloud_autopsy (the package __init__)
+        package = parts[1]
+        if package not in LAYER_RULES:
+            problems.append(f"{rel}: package {package!r} has no layer rule (FND-007)")
+            continue
+        allowed = set(LAYER_RULES[package]) | {package}
+        try:
+            tree = ast.parse(path.read_bytes(), filename=rel)
+        except SyntaxError as exc:
+            problems.append(f"{rel}: cannot parse ({exc.msg})")
+            continue
+        for node in ast.walk(tree):
+            if not isinstance(node, (ast.Import, ast.ImportFrom)):
+                continue
+            for target in sorted(_first_party_targets(parts, node)):
+                if target not in allowed:
+                    problems.append(f"{rel}:{node.lineno}: layer {package!r} may not import {target!r}")
+            if package in PURE_LAYERS:
+                if isinstance(node, ast.Import):
+                    tops = {a.name.split(".", 1)[0] for a in node.names}
+                elif node.level == 0 and node.module:
+                    tops = {node.module.split(".", 1)[0]}
+                else:
+                    tops = set()
+                for top in sorted(tops & PURE_FORBIDDEN):
+                    problems.append(f"{rel}:{node.lineno}: pure layer {package!r} may not import {top!r}")
+    return problems
+
+
 def scan_secrets(root, files):
     findings = []
     for path in files:
@@ -469,6 +548,7 @@ def run_checks(root):
     sections["images"] = check_images(root, files, inv)
     sections["dependency-manifests"] = check_dependency_manifests(root, files, inv)
     sections["imports"] = check_imports(root, files, inv)
+    sections["layers"] = check_layers(root, files)
     sections["secrets"] = scan_secrets(root, files)
     sections["sbom"] = check_sbom(root, inv) if valid else ["skipped: inventory invalid"]
     return sections

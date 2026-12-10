@@ -89,6 +89,8 @@ Cell format: **current status → target release for C1 to C3** (inventory, chan
 | Hybrid and edge | Not started → REL-6 | Not started → REL-6 | Not started → REL-6 | Not started → REL-6 | Not applicable | Not started → REL-6 | Not started → REL-6 |
 | Backup and recovery | Not started → REL-6 | Not started → REL-6 | Not started → REL-6 | Not started → REL-6 | Not applicable | Not started → REL-6 | Not started → REL-6 |
 
+**CA-MS-03 note (pending integration).** The synthetic resource type registry `ca-resource-registry/0.1` on draft PR #57 declares entries for Kubernetes, AWS, Azure and GCP types. A declared capability is not a verified capability: those entries carry synthetic vectors only, no provider adapter exists, and **no cell in this matrix changes**. Coverage cells change only when an adapter reaches the level with evidence ([implementation record](../platform/ca-ms-03/implementation-record.md#urm-002)).
+
 ## 4. Higher coverage levels by release
 
 | Level | CA-REL-1 Internal engineering MVP | CA-REL-4 Minimum commercial release | CA-REL-5 Optional capabilities | CA-REL-6 Enterprise | CA-REL-7 and 8 |

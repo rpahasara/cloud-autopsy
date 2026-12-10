@@ -405,5 +405,49 @@ class ProvisionalDispositionTests(TreeCase):
         self.assertTrue(any("requires an approved specialist review" in p for p in self.problems_for(lgpl)))
 
 
+
+class LayerTests(TreeCase):
+    """CA-MS-03 (FND-007): first-party layer boundaries under src/cloud_autopsy."""
+
+    def layer(self, rel, text):
+        self.write(rel, text)
+        return self.problems("layers")
+
+    def test_allowed_relative_and_absolute_imports_pass(self):
+        self.write("src/cloud_autopsy/contracts/a.py", "import json\n")
+        self.write("src/cloud_autopsy/core/b.py", "from ..contracts import a\nimport cloud_autopsy.contracts.a\n")
+        self.write("src/cloud_autopsy/worker/c.py", "import subprocess\nfrom ..core import b\nfrom . import d\n")
+        self.assertEqual(self.problems("layers"), [])
+
+    def test_pure_layer_may_not_reach_a_higher_layer(self):
+        problems = self.layer("src/cloud_autopsy/contracts/x.py", "from ..db import adapter\n")
+        self.assertTrue(any("layer 'contracts' may not import 'db'" in p for p in problems), problems)
+        problems = self.layer("src/cloud_autopsy/core/y.py", "from cloud_autopsy.worker import runtime\n")
+        self.assertTrue(any("layer 'core' may not import 'worker'" in p for p in problems), problems)
+
+    def test_engine_may_not_import_the_database_layer(self):
+        problems = self.layer("src/cloud_autopsy/engine/z.py", "from .. import db\n")
+        self.assertTrue(any("layer 'engine' may not import 'db'" in p for p in problems), problems)
+
+    def test_deep_relative_import_is_resolved(self):
+        problems = self.layer("src/cloud_autopsy/worker/adapters/s.py", "from ...app import create\n")
+        self.assertTrue(any("layer 'worker' may not import 'app'" in p for p in problems), problems)
+
+    def test_pure_layers_may_not_import_process_network_or_file_modules(self):
+        for module in ("subprocess", "socket", "os", "urllib.request", "pathlib"):
+            with self.subTest(module=module):
+                problems = self.layer("src/cloud_autopsy/core/p.py", f"import {module}\n")
+                self.assertTrue(any("pure layer 'core'" in p for p in problems), problems)
+
+    def test_unknown_package_needs_a_layer_rule(self):
+        problems = self.layer("src/cloud_autopsy/newpkg/m.py", "import json\n")
+        self.assertTrue(any("has no layer rule" in p for p in problems), problems)
+
+    def test_repository_layer_rules_cover_every_package(self):
+        packages = {p.name for p in (REPO / "src" / "cloud_autopsy").iterdir()
+                    if p.is_dir() and p.name != "__pycache__"}
+        self.assertEqual(packages - set(sc.LAYER_RULES), set())
+
+
 if __name__ == "__main__":
     unittest.main()

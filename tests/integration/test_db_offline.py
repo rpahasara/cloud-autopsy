@@ -51,7 +51,9 @@ class MigrationDiscoveryTests(unittest.TestCase):
                                                       "0007_evidence_binding_records.sql",
                                                       "0008_watch_contract_versions.sql",
                                                       "0009_pod_log_kinds.sql",
-                                                      "0010_configmap_change_brackets.sql"])
+                                                      "0010_configmap_change_brackets.sql",
+                                                      # CA-MS-03: 0011 appended; expectation updated, recorded for review.
+                                                      "0011_platform_tenancy_queue.sql"])
         for m in found:
             self.assertEqual(len(m.sha256), 64)
             self.assertTrue(m.sql.isascii())

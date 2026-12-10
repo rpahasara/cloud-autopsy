@@ -1,0 +1,153 @@
+{
+  "contract_version": "ca-resource-registry/0.1",
+  "registry_id": "synthetic-platform-registry",
+  "types": [
+    {
+      "type": "k8s.core.pod",
+      "provider": "k8s",
+      "native_type": "v1/Pod",
+      "category": "container",
+      "identity": {"native_id": "metadata.uid", "kind": "immutable", "case": "sensitive", "sub_scope": "metadata.namespace", "generation": null},
+      "native_schema": "k8s:core/v1#Pod",
+      "normalized_attributes": [
+        {"name": "name", "path": "metadata.name", "type": "string"},
+        {"name": "phase", "path": "status.phase", "type": "string"},
+        {"name": "node_name", "path": "spec.nodeName", "type": "string"}
+      ],
+      "sensitive_fields": [{"path": "spec.containers", "handling": "drop"}],
+      "relationships": [{"name": "runs_on", "target": "k8s.core.node", "cardinality": "one"}],
+      "capabilities": {"declared": ["inventory", "change_events", "logs"]},
+      "acquisition": ["k8s.list_pods", "k8s.watch_pods"]
+    },
+    {
+      "type": "k8s.core.configMap",
+      "provider": "k8s",
+      "native_type": "v1/ConfigMap",
+      "category": "configuration",
+      "identity": {"native_id": "metadata.uid", "kind": "immutable", "case": "sensitive", "sub_scope": "metadata.namespace", "generation": null},
+      "native_schema": "k8s:core/v1#ConfigMap",
+      "normalized_attributes": [{"name": "name", "path": "metadata.name", "type": "string"}],
+      "sensitive_fields": [{"path": "data", "handling": "digest"}, {"path": "binaryData", "handling": "drop"}],
+      "relationships": [],
+      "capabilities": {"declared": ["inventory", "change_events", "configuration_history"]},
+      "acquisition": ["k8s.list_configmaps", "k8s.watch_configmaps"]
+    },
+    {
+      "type": "k8s.core.secret",
+      "provider": "k8s",
+      "native_type": "v1/Secret",
+      "category": "configuration",
+      "identity": {"native_id": "metadata.uid", "kind": "immutable", "case": "sensitive", "sub_scope": "metadata.namespace", "generation": null},
+      "native_schema": "k8s:core/v1#Secret",
+      "normalized_attributes": [{"name": "name", "path": "metadata.name", "type": "string"}, {"name": "secret_type", "path": "type", "type": "string"}],
+      "sensitive_fields": [{"path": "data", "handling": "drop"}, {"path": "stringData", "handling": "drop"}],
+      "relationships": [],
+      "capabilities": {"declared": ["inventory"]},
+      "acquisition": ["k8s.list_secret_metadata"]
+    },
+    {
+      "type": "k8s.core.node",
+      "provider": "k8s",
+      "native_type": "v1/Node",
+      "category": "cluster",
+      "identity": {"native_id": "metadata.uid", "kind": "immutable", "case": "sensitive", "sub_scope": null, "generation": null},
+      "native_schema": "k8s:core/v1#Node",
+      "normalized_attributes": [{"name": "name", "path": "metadata.name", "type": "string"}],
+      "sensitive_fields": [],
+      "relationships": [],
+      "capabilities": {"declared": ["inventory"]},
+      "acquisition": ["k8s.list_nodes"]
+    },
+    {
+      "type": "k8s.apps.deployment",
+      "provider": "k8s",
+      "native_type": "apps/v1/Deployment",
+      "category": "workload",
+      "identity": {"native_id": "metadata.uid", "kind": "immutable", "case": "sensitive", "sub_scope": "metadata.namespace", "generation": null},
+      "native_schema": "k8s:apps/v1#Deployment",
+      "normalized_attributes": [{"name": "name", "path": "metadata.name", "type": "string"}, {"name": "replicas", "path": "spec.replicas", "type": "integer"}],
+      "sensitive_fields": [{"path": "spec.template", "handling": "drop"}],
+      "relationships": [{"name": "owns_pods", "target": "k8s.core.pod", "cardinality": "many"}],
+      "capabilities": {"declared": ["inventory", "change_events"]},
+      "acquisition": ["k8s.list_deployments", "k8s.watch_deployments"]
+    },
+    {
+      "type": "aws.ec2.instance",
+      "provider": "aws",
+      "native_type": "AWS::EC2::Instance",
+      "category": "compute",
+      "identity": {"native_id": "InstanceId", "kind": "immutable", "case": "sensitive", "sub_scope": null, "generation": null},
+      "native_schema": "aws:ec2#Instance",
+      "normalized_attributes": [{"name": "state", "path": "State.Name", "type": "string"}, {"name": "instance_type", "path": "InstanceType", "type": "string"}],
+      "sensitive_fields": [{"path": "UserData", "handling": "drop"}],
+      "relationships": [],
+      "capabilities": {"declared": ["inventory", "change_events"]},
+      "acquisition": ["aws.ec2_describe_instances"]
+    },
+    {
+      "type": "aws.s3.bucket",
+      "provider": "aws",
+      "native_type": "AWS::S3::Bucket",
+      "category": "storage",
+      "identity": {"native_id": "Name", "kind": "name", "case": "sensitive", "sub_scope": null, "generation": "CreationDate"},
+      "native_schema": "aws:s3#Bucket",
+      "normalized_attributes": [{"name": "name", "path": "Name", "type": "string"}],
+      "sensitive_fields": [{"path": "Policy", "handling": "digest"}],
+      "relationships": [],
+      "capabilities": {"declared": ["inventory"]},
+      "acquisition": ["aws.s3_list_buckets"]
+    },
+    {
+      "type": "azure.compute.virtualMachine",
+      "provider": "azure",
+      "native_type": "Microsoft.Compute/virtualMachines",
+      "category": "compute",
+      "identity": {"native_id": "properties.vmId", "kind": "immutable", "case": "insensitive", "sub_scope": "resourceGroup", "generation": null},
+      "native_schema": "azure:Microsoft.Compute/virtualMachines",
+      "normalized_attributes": [{"name": "name", "path": "name", "type": "string"}, {"name": "location", "path": "location", "type": "string"}],
+      "sensitive_fields": [{"path": "properties.osProfile", "handling": "drop"}],
+      "relationships": [],
+      "capabilities": {"declared": ["inventory", "change_events"]},
+      "acquisition": ["azure.resource_graph_query"]
+    },
+    {
+      "type": "azure.storage.storageAccount",
+      "provider": "azure",
+      "native_type": "Microsoft.Storage/storageAccounts",
+      "category": "storage",
+      "identity": {"native_id": "id", "kind": "name", "case": "insensitive", "sub_scope": "resourceGroup", "generation": "systemData.createdAt"},
+      "native_schema": "azure:Microsoft.Storage/storageAccounts",
+      "normalized_attributes": [{"name": "name", "path": "name", "type": "string"}],
+      "sensitive_fields": [],
+      "relationships": [],
+      "capabilities": {"declared": ["inventory"]},
+      "acquisition": ["azure.resource_graph_query"]
+    },
+    {
+      "type": "gcp.compute.instance",
+      "provider": "gcp",
+      "native_type": "compute.googleapis.com/Instance",
+      "category": "compute",
+      "identity": {"native_id": "id", "kind": "immutable", "case": "sensitive", "sub_scope": "zone", "generation": null},
+      "native_schema": "gcp:compute/v1#Instance",
+      "normalized_attributes": [{"name": "name", "path": "name", "type": "string"}, {"name": "status", "path": "status", "type": "string"}],
+      "sensitive_fields": [{"path": "metadata", "handling": "drop"}],
+      "relationships": [],
+      "capabilities": {"declared": ["inventory"]},
+      "acquisition": ["gcp.compute_instances_list"]
+    },
+    {
+      "type": "gcp.storage.bucket",
+      "provider": "gcp",
+      "native_type": "storage.googleapis.com/Bucket",
+      "category": "storage",
+      "identity": {"native_id": "name", "kind": "name", "case": "sensitive", "sub_scope": null, "generation": "timeCreated"},
+      "native_schema": "gcp:storage/v1#Bucket",
+      "normalized_attributes": [{"name": "name", "path": "name", "type": "string"}],
+      "sensitive_fields": [],
+      "relationships": [],
+      "capabilities": {"declared": ["inventory"]},
+      "acquisition": ["gcp.storage_buckets_list"]
+    }
+  ]
+}

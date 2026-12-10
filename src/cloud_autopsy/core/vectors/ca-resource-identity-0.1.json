@@ -1,0 +1,76 @@
+{
+  "contract": "ca-resource-identity/0.1",
+  "status": "Provisional, synthetic and hand-derived. These vectors do not constitute provider integration or verified coverage.",
+  "registry": "ca-resource-registry-0.1-synthetic.json",
+  "tenants": {
+    "a": "11111111-1111-4111-8111-111111111111",
+    "b": "22222222-2222-4222-8222-222222222222"
+  },
+  "bindings": {
+    "k8s-a": {"tenant_id": "11111111-1111-4111-8111-111111111111", "binding_id": "aaaaaaaa-0000-4000-8000-000000000001", "provider": "k8s", "partition": "kind-synthetic", "scope": ["c0ffee00-0000-4000-8000-000000000001"], "sub_scopes": ["default", "payments"]},
+    "k8s-b": {"tenant_id": "22222222-2222-4222-8222-222222222222", "binding_id": "bbbbbbbb-0000-4000-8000-000000000001", "provider": "k8s", "partition": "kind-synthetic", "scope": ["c0ffee00-0000-4000-8000-000000000001"], "sub_scopes": ["default", "payments"]},
+    "aws-use1": {"tenant_id": "11111111-1111-4111-8111-111111111111", "binding_id": "aaaaaaaa-0000-4000-8000-000000000002", "provider": "aws", "partition": "aws", "scope": ["000000000000", "us-east-1"], "sub_scopes": []},
+    "aws-euw1": {"tenant_id": "11111111-1111-4111-8111-111111111111", "binding_id": "aaaaaaaa-0000-4000-8000-000000000003", "provider": "aws", "partition": "aws", "scope": ["000000000000", "eu-west-1"], "sub_scopes": []},
+    "aws-acct2": {"tenant_id": "11111111-1111-4111-8111-111111111111", "binding_id": "aaaaaaaa-0000-4000-8000-000000000004", "provider": "aws", "partition": "aws", "scope": ["000000000001", "us-east-1"], "sub_scopes": []},
+    "azure": {"tenant_id": "11111111-1111-4111-8111-111111111111", "binding_id": "aaaaaaaa-0000-4000-8000-000000000005", "provider": "azure", "partition": "azurecloud", "scope": ["00000000-0000-4000-8000-0000000000aa"], "sub_scopes": ["rg-app"]},
+    "gcp": {"tenant_id": "11111111-1111-4111-8111-111111111111", "binding_id": "aaaaaaaa-0000-4000-8000-000000000006", "provider": "gcp", "partition": "gcp", "scope": ["100000000001"], "sub_scopes": ["us-central1-a"]}
+  },
+  "extract_valid": [
+    {"id": "k8s-pod-tenant-a", "binding": "k8s-a", "type": "k8s.core.pod", "native": {"metadata": {"uid": "7d0f6c2e-0000-4000-8000-000000000101", "namespace": "payments", "name": "api-0", "clusterName": "attacker-claimed"}}, "car": "car:k8s:kind-synthetic:c0ffee00-0000-4000-8000-000000000001/payments:k8s.core.pod:7d0f6c2e-0000-4000-8000-000000000101", "generation": null},
+    {"id": "k8s-pod-tenant-b", "binding": "k8s-b", "type": "k8s.core.pod", "native": {"metadata": {"uid": "7d0f6c2e-0000-4000-8000-000000000101", "namespace": "payments", "name": "api-0"}}, "car": "car:k8s:kind-synthetic:c0ffee00-0000-4000-8000-000000000001/payments:k8s.core.pod:7d0f6c2e-0000-4000-8000-000000000101", "generation": null},
+    {"id": "k8s-node-cluster-scoped", "binding": "k8s-a", "type": "k8s.core.node", "native": {"metadata": {"uid": "9e1a0000-0000-4000-8000-000000000201", "name": "node-1"}}, "car": "car:k8s:kind-synthetic:c0ffee00-0000-4000-8000-000000000001:k8s.core.node:9e1a0000-0000-4000-8000-000000000201", "generation": null},
+    {"id": "aws-ec2-us-east-1", "binding": "aws-use1", "type": "aws.ec2.instance", "native": {"InstanceId": "i-0abc123def4567890", "OwnerId": "999999999999", "Placement": {"AvailabilityZone": "ap-south-1a"}, "State": {"Name": "running"}}, "car": "car:aws:aws:000000000000/us-east-1:aws.ec2.instance:i-0abc123def4567890", "generation": null},
+    {"id": "aws-ec2-eu-west-1", "binding": "aws-euw1", "type": "aws.ec2.instance", "native": {"InstanceId": "i-0abc123def4567890"}, "car": "car:aws:aws:000000000000/eu-west-1:aws.ec2.instance:i-0abc123def4567890", "generation": null},
+    {"id": "aws-ec2-other-account", "binding": "aws-acct2", "type": "aws.ec2.instance", "native": {"InstanceId": "i-0abc123def4567890"}, "car": "car:aws:aws:000000000001/us-east-1:aws.ec2.instance:i-0abc123def4567890", "generation": null},
+    {"id": "aws-s3-first-incarnation", "binding": "aws-use1", "type": "aws.s3.bucket", "native": {"Name": "synthetic-bucket", "CreationDate": "2026-01-01T00:00:00Z"}, "car": "car:aws:aws:000000000000/us-east-1:aws.s3.bucket:synthetic-bucket", "generation": "2026-01-01T00:00:00Z"},
+    {"id": "aws-s3-recreated", "binding": "aws-use1", "type": "aws.s3.bucket", "native": {"Name": "synthetic-bucket", "CreationDate": "2026-03-01T00:00:00Z"}, "car": "car:aws:aws:000000000000/us-east-1:aws.s3.bucket:synthetic-bucket", "generation": "2026-03-01T00:00:00Z"},
+    {"id": "azure-vm-mixed-case", "binding": "azure", "type": "azure.compute.virtualMachine", "native": {"properties": {"vmId": "5B3C0000-0000-4000-8000-0000000000CC"}, "resourceGroup": "RG-App", "name": "vm1"}, "car": "car:azure:azurecloud:00000000-0000-4000-8000-0000000000aa/rg-app:azure.compute.virtualMachine:5b3c0000-0000-4000-8000-0000000000cc", "generation": null},
+    {"id": "azure-vm-lower-case", "binding": "azure", "type": "azure.compute.virtualMachine", "native": {"properties": {"vmId": "5b3c0000-0000-4000-8000-0000000000cc"}, "resourceGroup": "rg-app", "name": "vm1"}, "car": "car:azure:azurecloud:00000000-0000-4000-8000-0000000000aa/rg-app:azure.compute.virtualMachine:5b3c0000-0000-4000-8000-0000000000cc", "generation": null},
+    {"id": "azure-storage-nested-id", "binding": "azure", "type": "azure.storage.storageAccount", "native": {"id": "/subscriptions/00000000-0000-4000-8000-0000000000AA/resourceGroups/rg-app/providers/Microsoft.Storage/storageAccounts/synthsa", "resourceGroup": "rg-app", "name": "synthsa", "systemData": {"createdAt": "2026-02-01T00:00:00.0000000Z"}}, "car": "car:azure:azurecloud:00000000-0000-4000-8000-0000000000aa/rg-app:azure.storage.storageAccount:%2Fsubscriptions%2F00000000-0000-4000-8000-0000000000aa%2Fresourcegroups%2Frg-app%2Fproviders%2Fmicrosoft.storage%2Fstorageaccounts%2Fsynthsa", "generation": "2026-02-01T00:00:00.0000000Z"},
+    {"id": "gcp-instance-string-id", "binding": "gcp", "type": "gcp.compute.instance", "native": {"id": "4096000000000000001", "zone": "us-central1-a", "name": "vm-1"}, "car": "car:gcp:gcp:100000000001/us-central1-a:gcp.compute.instance:4096000000000000001", "generation": null},
+    {"id": "gcp-instance-integer-id", "binding": "gcp", "type": "gcp.compute.instance", "native": {"id": 1234567, "zone": "us-central1-a"}, "car": "car:gcp:gcp:100000000001/us-central1-a:gcp.compute.instance:1234567", "generation": null}
+  ],
+  "extract_invalid": [
+    {"id": "namespace-outside-binding", "binding": "k8s-a", "type": "k8s.core.pod", "native": {"metadata": {"uid": "u-1", "namespace": "kube-system"}}, "error": "identity_scope_violation"},
+    {"id": "missing-native-id", "binding": "k8s-a", "type": "k8s.core.pod", "native": {"metadata": {"namespace": "default"}}, "error": "native_object_invalid"},
+    {"id": "boolean-native-id", "binding": "aws-use1", "type": "aws.ec2.instance", "native": {"InstanceId": true}, "error": "native_object_invalid"},
+    {"id": "negative-integer-native-id", "binding": "gcp", "type": "gcp.compute.instance", "native": {"id": -1, "zone": "us-central1-a"}, "error": "native_object_invalid"},
+    {"id": "name-based-without-generation", "binding": "aws-use1", "type": "aws.s3.bucket", "native": {"Name": "synthetic-bucket"}, "error": "native_object_invalid"},
+    {"id": "malformed-generation", "binding": "aws-use1", "type": "aws.s3.bucket", "native": {"Name": "synthetic-bucket", "CreationDate": "not a generation"}, "error": "identity_generation_invalid"},
+    {"id": "type-of-another-provider", "binding": "k8s-a", "type": "aws.ec2.instance", "native": {"InstanceId": "i-1"}, "error": "identity_provider_mismatch"},
+    {"id": "unregistered-type", "binding": "aws-use1", "type": "aws.ec2.volume", "native": {"VolumeId": "vol-1"}, "error": "resource_type_unknown"},
+    {"id": "case-insensitive-non-ascii", "binding": "azure", "type": "azure.compute.virtualMachine", "native": {"properties": {"vmId": "café"}, "resourceGroup": "rg-app"}, "error": "identity_text_invalid"},
+    {"id": "native-id-with-control-character", "binding": "aws-use1", "type": "aws.ec2.instance", "native": {"InstanceId": "i-1\u0000"}, "error": "identity_text_invalid"},
+    {"id": "native-id-not-nfc", "binding": "aws-use1", "type": "aws.ec2.instance", "native": {"InstanceId": "é"}, "error": "identity_text_invalid"}
+  ],
+  "components": [
+    {"text": "café", "encoded": "caf%C3%A9"},
+    {"text": "a:b/c", "encoded": "a%3Ab%2Fc"},
+    {"text": "100%", "encoded": "100%25"},
+    {"text": "x y", "encoded": "x%20y"},
+    {"text": "😀", "encoded": "%F0%9F%98%80"},
+    {"text": "A~b.c_d-e", "encoded": "A~b.c_d-e"},
+    {"text": "%41", "encoded": "%2541"}
+  ],
+  "parse_invalid": [
+    {"id": "lowercase-hex", "car": "car:k8s:p:s:k8s.core.pod:a%3ab", "error": "identity_encoding_invalid"},
+    {"id": "encoded-unreserved", "car": "car:k8s:p:s:k8s.core.pod:%41", "error": "identity_encoding_invalid"},
+    {"id": "truncated-utf8", "car": "car:k8s:p:s:k8s.core.pod:%C3", "error": "identity_encoding_invalid"},
+    {"id": "overlong-utf8", "car": "car:k8s:p:s:k8s.core.pod:%C0%AF", "error": "identity_encoding_invalid"},
+    {"id": "encoded-surrogate", "car": "car:k8s:p:s:k8s.core.pod:%ED%A0%80", "error": "identity_encoding_invalid"},
+    {"id": "not-nfc", "car": "car:k8s:p:s:k8s.core.pod:e%CC%81", "error": "identity_text_invalid"},
+    {"id": "nul", "car": "car:k8s:p:s:k8s.core.pod:%00", "error": "identity_text_invalid"},
+    {"id": "zero-width-space", "car": "car:k8s:p:s:k8s.core.pod:a%E2%80%8Bb", "error": "identity_text_invalid"},
+    {"id": "five-fields", "car": "car:k8s:p:s:k8s.core.pod", "error": "identity_malformed"},
+    {"id": "seven-fields", "car": "car:k8s:p:s:k8s.core.pod:x:y", "error": "identity_malformed"},
+    {"id": "scheme-case", "car": "CAR:k8s:p:s:k8s.core.pod:x", "error": "identity_malformed"},
+    {"id": "empty-partition", "car": "car:k8s::s:k8s.core.pod:x", "error": "identity_encoding_invalid"},
+    {"id": "empty-scope-segment", "car": "car:k8s:p:a//b:k8s.core.pod:x", "error": "identity_encoding_invalid"},
+    {"id": "provider-upper-case", "car": "car:K8s:p:s:k8s.core.pod:x", "error": "identity_malformed"},
+    {"id": "type-of-other-provider", "car": "car:k8s:p:s:aws.ec2.instance:x", "error": "identity_provider_mismatch"},
+    {"id": "raw-non-ascii", "car": "car:k8s:p:s:k8s.core.pod:café", "error": "identity_encoding_invalid"},
+    {"id": "raw-space", "car": "car:k8s:p:s:k8s.core.pod:x y", "error": "identity_encoding_invalid"},
+    {"id": "too-many-scope-segments", "car": "car:k8s:p:1/2/3/4/5/6/7/8/9:k8s.core.pod:x", "error": "identity_malformed"},
+    {"id": "type-key-trailing-dot", "car": "car:k8s:p:s:k8s.core.:x", "error": "identity_malformed"}
+  ]
+}

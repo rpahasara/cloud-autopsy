@@ -1,6 +1,6 @@
 # CA-MS-01 review of platform architecture decisions CA-PAD-001 to 021 (proposed)
 
-**Status: DISPOSITIONED (2026-12-09), pending integration.** The owner recorded a disposition for all 21 decisions in the CA-MS-01 Stage 1 GO, following these recommendations ([Stage 1 dispositions](dispositions.md#architecture)). Every specialist condition below is preserved. The review text is kept as originally proposed: It re-reads each decision in the [decision register](../../product/DECISION-REGISTER.md) against `main` at `aa974a3` and the [product requirements](../../product/PRODUCT-REQUIREMENTS.md), and recommends a disposition. Not every decision is recommended for approval now: some are split, and some deferred to the milestone that first needs them.
+**Status: DISPOSITIONED (2026-12-09); integrated (PR #56, `e98b59e`).** The owner recorded a disposition for all 21 decisions in the CA-MS-01 Stage 1 GO, following these recommendations ([Stage 1 dispositions](dispositions.md#architecture)). Every specialist condition below is preserved. The review text is kept as originally proposed: It re-reads each decision in the [decision register](../../product/DECISION-REGISTER.md) against `main` at `aa974a3` and the [product requirements](../../product/PRODUCT-REQUIREMENTS.md), and recommends a disposition. Not every decision is recommended for approval now: some are split, and some deferred to the milestone that first needs them.
 
 **Disposition vocabulary.**
 - **Approve:** accept the recommended option as the governing decision.
