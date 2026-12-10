@@ -304,3 +304,21 @@ def stats(db, tenant_id):
     return {"depth": {s: depth.get(s, 0) for s in ("queued", "leased", "succeeded", "failed")},
             "oldest_job_age_seconds": float(row[0]), "expired_leases": int(row[1])}
 
+
+
+def reconcile_delivery(db, tenant_id, consumer_event_ids):
+    """CA-MS-04 P7 (QUEUE-02, AT-19): compare the relay's acknowledgements with what a consumer recorded.
+
+    ``published_at`` means only that the relay reports ``publish()`` returned (relay acknowledgement); it is
+    not independent evidence of delivery. Delivery is established on the consumer side: ``consumer_event_ids``
+    are the event IDs the consumer's own idempotent ledger holds. Read-only; returns
+    ``{"published_not_delivered": [...], "delivered_not_published": [...], "unknown_to_outbox": [...]}``.
+    """
+    consumer = {str(e) for e in consumer_event_ids}
+    with tenant_transaction(db, tenant_id):
+        rows = db.run("SELECT event_id::text, published_at IS NOT NULL FROM ca_platform.outbox_event")
+    published = {e for e, p in rows if p}
+    known = {e for e, _ in rows}
+    return {"published_not_delivered": sorted(published - consumer),
+            "delivered_not_published": sorted((consumer & known) - published),
+            "unknown_to_outbox": sorted(consumer - known)}

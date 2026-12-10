@@ -20,6 +20,19 @@ class SealedRunUnavailable(RuntimeError):
     """The run does not exist, is not sealed, or is not visible to this role."""
 
 
+class EvidencePurgedByPolicy(SealedRunUnavailable):
+    """CA-MS-04 P8: the run's evidence payloads were purged under a retention policy (tombstone present).
+    Replay is unavailable by policy; this is not corruption."""
+
+    reason = "purged_by_policy"
+
+
+class EvidenceCorrupt(RuntimeError):
+    """CA-MS-04 P8: an evidence payload of a sealed run is missing and no tombstone explains it."""
+
+    reason = "evidence_missing_without_tombstone"
+
+
 @dataclass(frozen=True)
 class SealedRun:
     run_id: str
@@ -54,6 +67,15 @@ def read_sealed_run(engine_db, run_id):
                             "ORDER BY evidence_id COLLATE \"C\"", r=run_id)
     clocks = engine_db.one("SELECT declaration_digest, declaration_bytes FROM ca.sealed_clock_declaration "
                            "WHERE run_id = CAST(:r AS uuid)", r=run_id)
+    missing = any(r[0] is None or len(bytes(r[0])) == 0 for r in records)
+    if missing:
+        # A purged payload is NULL (evidence_version) or zero-length (per-binding copy); tell an expired run
+        # apart from a damaged one by its tombstone, read in this same snapshot (migration 0014).
+        tomb = engine_db.one("SELECT state FROM ca_lifecycle.sealed_run_state WHERE run_id = CAST(:r AS uuid)",
+                             r=run_id)
+        if tomb is not None and tomb[0] == "purged":
+            raise EvidencePurgedByPolicy("evidence payloads of this run were purged by retention policy")
+        raise EvidenceCorrupt("an evidence payload is missing and no purge tombstone explains it")
     registry = SourceRegistry.from_record(canonical.loads(bytes(config[1])))
     plan = RunPlan.from_record(canonical.loads(bytes(config[0])), registry)
     frozen = fi.FrozenInput(bytes(root[0]), tuple(bytes(p[0]) for p in pages))
