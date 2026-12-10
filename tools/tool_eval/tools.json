@@ -1,0 +1,104 @@
+{
+ "schema": "ca-tool-evaluation-records/0.1",
+ "disposition": "Owner GO of 2026-12-11, section A: E-1 evaluation of these exact versions, subject to the dependency policy and the six X-EVAL conditions. No runtime dependency or shipped component is admitted.",
+ "permitted_licences": ["0BSD", "Apache-2.0", "BSD-2-Clause", "BSD-2-Clause-Views", "BSD-3-Clause", "CC0-1.0", "ISC", "MIT", "MIT-0", "PSF-2.0", "Unicode-DFS-2016", "Unlicense", "Zlib"],
+ "licence_rule": "Execution is permitted only if every bundled component's licence is in permitted_licences. Copyleft (including weak copyleft such as MPL-2.0 and LGPL), Creative Commons licences other than CC0-1.0, and unknown or unreported licences refuse execution until the licensing reviewer approves them (dependency policy section 2; X-EVAL condition 2; GO section A).",
+ "tools": {
+  "nsjail": {
+   "kind": "source-build",
+   "version": "3.6",
+   "repository": "google/nsjail",
+   "tag": "3.6",
+   "commit": "f78475530b46d0186111a9096b30725f816b55fe",
+   "submodules": {"kafel": {"url": "https://github.com/google/kafel.git", "commit": "76d0f41bf3eb5c4008713d64b9767b461a9129a3", "licence": "Apache-2.0"}},
+   "licence": "Apache-2.0",
+   "licence_source": "GitHub licence API for google/nsjail and google/kafel",
+   "build": "make, with libnl absent so the optional MACVLAN support (libnl-route-3, LGPL-2.1) is not linked",
+   "linked_libraries": {
+    "libprotobuf.so": "BSD-3-Clause",
+    "libabsl_": "Apache-2.0",
+    "libz.so": "Zlib",
+    "libstdc++.so": "platform:GPL-3.0-with-GCC-exception",
+    "libgcc_s.so": "platform:GPL-3.0-with-GCC-exception",
+    "libc.so": "platform:LGPL-2.1-or-later",
+    "libm.so": "platform:LGPL-2.1-or-later",
+    "ld-linux-x86-64.so": "platform:LGPL-2.1-or-later",
+    "linux-vdso.so": "platform:kernel"
+   },
+   "platform_rule": "Libraries marked platform: are the operating system's C and C++ runtime, dynamically linked by every program on the runner (CPython included); they are recorded, not bundled, and not counted as tool components. This interpretation is for owner review.",
+   "privileges": "root (sudo) on the disposable runner, to create namespaces, mount tmpfs and use cgroup v2",
+   "endpoints": ["github.com (git clone of the tag and the kafel submodule)", "Ubuntu archive mirror of the runner (apt build dependencies)"]
+  },
+  "pip-audit": {
+   "kind": "python-package",
+   "package": "pip-audit",
+   "version": "2.10.1",
+   "repository": "pypa/pip-audit",
+   "tag": "v2.10.1",
+   "commit": "8894eb8cee033531a1fbd9f2fb160892531c14e3",
+   "artifact": {"name": "pip_audit-2.10.1-py3-none-any.whl", "sha256": "99ef3f600a317c1945f1e89e227ef26e1c2d618429b8bd3fa6f4f7c440c4611a", "size": 62023},
+   "licence": "Apache-2.0",
+   "licence_source": "GitHub licence API for pypa/pip-audit (PyPI metadata carries no licence expression)",
+   "licence_overrides": {"pip-audit@2.10.1": ["Apache-2.0"], "defusedxml@0.7.1": ["PSF-2.0"]},
+   "privileges": "unprivileged",
+   "endpoints": ["pypi.org and files.pythonhosted.org (dependency resolution only, nothing installed)", "advisory endpoints (pypi.org JSON API or api.osv.dev): only if execution is permitted"]
+  },
+  "osv-scanner": {
+   "kind": "go-binary",
+   "version": "2.7.1",
+   "repository": "google/osv-scanner",
+   "tag": "v2.7.1",
+   "commit": "02f96a40691c2d155fdda799af436e111231e365",
+   "main_module": "github.com/google/osv-scanner/v2",
+   "artifact": {"name": "osv-scanner_linux_amd64", "url": "https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64", "sha256": "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8", "size": 58187936},
+   "licence": "Apache-2.0",
+   "licence_source": "GitHub licence API for google/osv-scanner",
+   "privileges": "unprivileged",
+   "endpoints": ["github.com release download", "api.osv.dev and osv-vulnerabilities.storage.googleapis.com: only if execution is permitted"]
+  },
+  "gitleaks": {
+   "kind": "go-binary",
+   "version": "8.30.1",
+   "repository": "gitleaks/gitleaks",
+   "tag": "v8.30.1",
+   "commit": "83d9cd684c87d95d656c1458ef04895a7f1cbd8e",
+   "main_module": "github.com/zricethezav/gitleaks/v8",
+   "artifact": {"name": "gitleaks_8.30.1_linux_x64.tar.gz", "url": "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz", "sha256": "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb", "size": 8230402, "member": "gitleaks"},
+   "licence": "MIT",
+   "licence_source": "GitHub licence API for gitleaks/gitleaks",
+   "privileges": "unprivileged",
+   "endpoints": ["github.com release download", "none at execution (offline)"]
+  },
+  "syft": {
+   "kind": "go-binary",
+   "version": "1.57.2",
+   "repository": "anchore/syft",
+   "tag": "v1.57.2",
+   "commit": "1a72047fd46c72e0a12ee77e24b23d2316753d08",
+   "main_module": "github.com/anchore/syft",
+   "artifact": {"name": "syft_1.57.2_linux_amd64.tar.gz", "url": "https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_amd64.tar.gz", "sha256": "ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b", "size": 31486443, "member": "syft"},
+   "licence": "Apache-2.0",
+   "licence_source": "GitHub licence API for anchore/syft",
+   "privileges": "unprivileged (reads a locally pulled, digest-pinned image)",
+   "endpoints": ["github.com release download", "the image registry of the digest-pinned image: only if execution is permitted"]
+  },
+  "cosign": {
+   "kind": "go-binary",
+   "version": "3.1.6",
+   "repository": "sigstore/cosign",
+   "tag": "v3.1.6",
+   "commit": "252f10a80ba871152a12e5ee324ad1e02c85d079",
+   "main_module": "github.com/sigstore/cosign/v3",
+   "artifact": {"name": "cosign-linux-amd64", "url": "https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64", "sha256": "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6", "size": 147143814},
+   "licence": "Apache-2.0",
+   "licence_source": "GitHub licence API for sigstore/cosign",
+   "privileges": "unprivileged",
+   "endpoints": ["github.com release download", "none at execution: offline signing with ephemeral keys, no transparency log, no OIDC"]
+  }
+ },
+ "not_evaluated": {
+  "openssl": "3.0.13 from the runner image (/usr/bin/openssl): existing test-only use acknowledged by the owner (TR-01); not re-evaluated here",
+  "pgbouncer": "deferred (TR-07)",
+  "bubblewrap": "may be compared on paper; not executed (TR-02)"
+ }
+}
