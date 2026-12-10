@@ -113,7 +113,7 @@ class JobInsertCorrectedTests(unittest.TestCase):
         cls.fx.close()
 
     def test_at04b_non_initial_inserts_are_refused(self):
-        self.assertEqual(self.fx.applied[-1], "0012_job_insert_initial_state.sql")
+        self.assertIn("0012_job_insert_initial_state.sql", self.fx.applied)
         tenant_id, binding_id = new_tenant(self.admin)
         observed = {case: sqlstate(raw_insert, self.app, tenant_id, binding_id, case) for case in NON_INITIAL}
         print(f"\nAT-04b after 0012, ca_platform_app inserts: {observed}")

@@ -55,33 +55,36 @@ CREATE TABLE ca_lifecycle.run_tombstone (
 CREATE FUNCTION ca_lifecycle.guard_change() RETURNS trigger LANGUAGE plpgsql
   SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
+  -- Nested per table: a record's fields are referenced only for the table that has them.
   IF TG_OP = 'UPDATE' AND current_setting('ca_lifecycle.purge_active', true) = 'on' THEN
-    IF TG_TABLE_NAME = 'evidence_version' AND OLD.payload_state = 'available' AND NEW.payload_state = 'purged'
-       AND NEW.record_bytes IS NULL
-       AND (NEW.evidence_id, NEW.content_digest, NEW.contract_version)
-           = (OLD.evidence_id, OLD.content_digest, OLD.contract_version) THEN
-      RETURN NEW;
-    END IF;
-    IF TG_TABLE_NAME = 'evidence_binding_record' AND octet_length(OLD.record_bytes) > 0
-       AND octet_length(NEW.record_bytes) = 0
-       AND (NEW.evidence_id, NEW.content_digest, NEW.source_binding_digest)
-           = (OLD.evidence_id, OLD.content_digest, OLD.source_binding_digest) THEN
-      RETURN NEW;
-    END IF;
-    IF TG_TABLE_NAME = 'acquisition_batch' AND octet_length(OLD.record_bytes) > 0
-       AND octet_length(NEW.record_bytes) = 0
-       AND (NEW.run_id, NEW.plan_digest, NEW.source_id, NEW.query_id, NEW.batch_key, NEW.batch_digest,
-            NEW.contract_version, NEW.sequence, NEW.outcome, NEW.coverage_start_ms, NEW.coverage_end_ms,
-            NEW.truncated, NEW.observation_count, NEW.canonical_size)
-           IS NOT DISTINCT FROM
-           (OLD.run_id, OLD.plan_digest, OLD.source_id, OLD.query_id, OLD.batch_key, OLD.batch_digest,
-            OLD.contract_version, OLD.sequence, OLD.outcome, OLD.coverage_start_ms, OLD.coverage_end_ms,
-            OLD.truncated, OLD.observation_count, OLD.canonical_size) THEN
-      RETURN NEW;
-    END IF;
-    IF TG_TABLE_NAME = 'run_tombstone' AND OLD.state = 'marked' AND NEW.state = 'purged'
-       AND (NEW.run_id, NEW.policy_class, NEW.marked_at) = (OLD.run_id, OLD.policy_class, OLD.marked_at) THEN
-      RETURN NEW;
+    IF TG_TABLE_NAME = 'evidence_version' THEN
+      IF OLD.payload_state = 'available' AND NEW.payload_state = 'purged' AND NEW.record_bytes IS NULL
+         AND (NEW.evidence_id, NEW.content_digest, NEW.contract_version)
+             = (OLD.evidence_id, OLD.content_digest, OLD.contract_version) THEN
+        RETURN NEW;
+      END IF;
+    ELSIF TG_TABLE_NAME = 'evidence_binding_record' THEN
+      IF octet_length(OLD.record_bytes) > 0 AND octet_length(NEW.record_bytes) = 0
+         AND (NEW.evidence_id, NEW.content_digest, NEW.source_binding_digest)
+             = (OLD.evidence_id, OLD.content_digest, OLD.source_binding_digest) THEN
+        RETURN NEW;
+      END IF;
+    ELSIF TG_TABLE_NAME = 'acquisition_batch' THEN
+      IF octet_length(OLD.record_bytes) > 0 AND octet_length(NEW.record_bytes) = 0
+         AND (NEW.run_id, NEW.plan_digest, NEW.source_id, NEW.query_id, NEW.batch_key, NEW.batch_digest,
+              NEW.contract_version, NEW.sequence, NEW.outcome, NEW.coverage_start_ms, NEW.coverage_end_ms,
+              NEW.truncated, NEW.observation_count, NEW.canonical_size)
+             IS NOT DISTINCT FROM
+             (OLD.run_id, OLD.plan_digest, OLD.source_id, OLD.query_id, OLD.batch_key, OLD.batch_digest,
+              OLD.contract_version, OLD.sequence, OLD.outcome, OLD.coverage_start_ms, OLD.coverage_end_ms,
+              OLD.truncated, OLD.observation_count, OLD.canonical_size) THEN
+        RETURN NEW;
+      END IF;
+    ELSIF TG_TABLE_NAME = 'run_tombstone' THEN
+      IF OLD.state = 'marked' AND NEW.state = 'purged'
+         AND (NEW.run_id, NEW.policy_class, NEW.marked_at) = (OLD.run_id, OLD.policy_class, OLD.marked_at) THEN
+        RETURN NEW;
+      END IF;
     END IF;
   END IF;
   RAISE EXCEPTION 'ca.% is append-only', TG_TABLE_NAME USING ERRCODE = 'insufficient_privilege';
