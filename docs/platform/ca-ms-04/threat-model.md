@@ -1,6 +1,6 @@
 # CA-MS-04 proposed platform threat model
 
-**Status: PROPOSED; AI-ASSISTED; NOT REVIEWED BY A SECURITY SPECIALIST.** This is the P0 starting point for CA-FEAT-PSEC-001. Its acceptance criterion is "reviewed by the named security reviewer" (CA-PRQ-PSEC-001), and that criterion **is not met**. The model covers the platform as integrated at `b71e41c` plus the CA-MS-04 additions proposed in the [security architecture](security-architecture.md). It refines the product-level trust boundaries PTB-0 to PTB-9 in [SECURITY-ARCHITECTURE](../../product/SECURITY-ARCHITECTURE.md) and does not replace the Phase 1 threat model (`docs/security/threat-model.md`), which stays unchanged.
+**Status: PROPOSED; AI-ASSISTED; NOT REVIEWED BY A SECURITY SPECIALIST; REVISED 2026-12-10 for the 25-finding reconciliation.** This is the P0 starting point for CA-FEAT-PSEC-001. Its acceptance criterion is "reviewed by the named security reviewer" (CA-PRQ-PSEC-001), and that criterion **is not met**. The model covers the platform as integrated at `b71e41c` plus the CA-MS-04 additions proposed in the [security architecture](security-architecture.md). It refines the product-level trust boundaries PTB-0 to PTB-9 in [SECURITY-ARCHITECTURE](../../product/SECURITY-ARCHITECTURE.md) and does not replace the Phase 1 threat model (`docs/security/threat-model.md`), which stays unchanged.
 
 ## <a id="scope"></a>1. Scope and assumptions
 
@@ -50,9 +50,9 @@ IDs are local to this milestone (CA4-T-nn) and do not extend the Phase 1 `CA-THR
 |---|---|---|---|---|---|---|---|---|
 | CA4-T-01 | CB-2 | I, T | A compromised application role sets another tenant's context | Forced RLS; composite keys; switch-in-transaction rollback | Application chooses the tenant | Decision record, alternatives B and C; limitation test | P1 | RLS-01, S-03-01 |
 | CA4-T-02 | CB-2 | I | A session-level tenant setting leaks through a pooled connection | Transaction-local setting; reuse test | No static or start-of-transaction check | Static check; assert empty context at start | P1 | RLS-02 |
-| CA4-T-03 | CB-7 | E | A runtime process reads the migrator password and gains owner DDL | Owner `NOLOGIN`; `SET ROLE` only | Shared secret directory | Separate credential; time-boxed `LOGIN` | P1 | ROLE-02, S-03-09 |
+| CA4-T-03 | CB-7 | E | A runtime process reads the migrator password and gains owner DDL | Owner `NOLOGIN`; `SET ROLE` only | Shared secret directory | Separate credential; explicit privilege window with session termination at closure | P1 | ROLE-02, S-03-09 |
 | CA4-T-04 | CB-2 | T | The app role inserts jobs in a non-initial state | Row constraints | `INSERT` not column-restricted | Column-level `INSERT` (new migration) | P1 | CA4-OBS-01 |
-| CA4-T-05 | CB-2 | I, T | Network observer reads or alters database traffic | Loopback only | No TLS | Verified TLS, no fallback | P2 | TLS-01, FND-010 |
+| CA4-T-05 | CB-2 | I, T | Network observer reads or alters database traffic | Loopback only | No explicit verified-TLS configuration (plaintext not yet demonstrated; to be observed) | Verified TLS, no fallback | P2 | TLS-01, FND-010 |
 | CA4-T-06 | CB-3 | I, E | A hostile adapter reads files or uses the network as the worker user | Fixed environment; descriptors closed | No OS identity, no namespace, no filesystem confinement | Dedicated UID, user and network namespaces, Landlock or bind-mount confinement | P3, P4 | S-03-03, CA-PRISK-024 |
 | CA4-T-07 | CB-3 | D | A hostile adapter exhausts memory, CPU or process slots | Output and runtime bounds; process-group kill | No rlimits or cgroup limits | rlimits; cgroup v2 limits where available | P4 | S-03-03 |
 | CA4-T-08 | CB-4 | T, S | An adapter returns resources outside its scope or forges identity | Scope and type validation; identity from the trusted binding | Coverage asserted only | Keep labelled; fuzz the validator | P12 | ARCH-01, S-03-04 |
@@ -65,6 +65,9 @@ IDs are local to this milestone (CA4-T-nn) and do not extend the Phase 1 `CA-THR
 | CA4-T-15 | Audit | R, T | Security-relevant actions are unrecorded, or records are edited | None at platform level | No audit log | Append-only, hash-chained, tenant-scoped log | P7 | FND-013, AUDIT-01 |
 | CA4-T-16 | CB-9 | T, R | Purge removes data outside policy, or erases evidence of tampering | None; `ca_lifecycle` has no grants | No purge | Policy-driven purge, tombstones, audit checkpoints | P8 | FND-012, CA-DEC-005 |
 | CA4-T-17 | Process | S | A disclosure reporter has no channel | `SECURITY.md` without a channel | Private reporting not enabled (G-1, not executed) | Disclosure policy text; enabling stays a separate action | P11 | PSEC-005 |
+| CA4-T-18 | CB-2 | S, I | A credential file is substituted by a symlink, readable by others, or owned by another user | Identity check after connecting | No file checks | Ownership, mode, link and symlink checks before reading | P5 | CRED-02, S-03-09 |
+| CA4-T-19 | CB-2 | T | An error code outside the known set changes retry behaviour or misreports failures | Format check in database and application | No closed vocabulary | Error-code registry with retry classes | P1 | QUEUE-01, S-03-07 |
+| CA4-T-20 | CB-7 | E | A migrator session opened during a window outlives it | None | `VALID UNTIL` does not end sessions | Closure terminates sessions and verifies none remain | P1 | ROLE-02 |
 
 ## <a id="residual"></a>5. Residual risks after the proposed controls (synthetic scope)
 

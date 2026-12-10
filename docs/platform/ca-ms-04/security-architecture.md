@@ -1,13 +1,13 @@
 # CA-MS-04 proposed security architecture
 
-**Status: PROPOSED; DESIGN ONLY; NOT IMPLEMENTED; NOT SECURITY-ACCEPTED.** This is the design behind the [threat model](threat-model.md) and the [work packages](implementation-plan.md). Every element is a proposal for owner review, with AI-assisted preparation. Elements that need specialist acceptance are marked **[S]**.
+**Status: PROPOSED; DESIGN ONLY; NOT IMPLEMENTED; NOT SECURITY-ACCEPTED; REVISED AFTER THE F-2 DISPOSITION (2026-12-10).** This is the design behind the [threat model](threat-model.md) and the [work packages](implementation-plan.md). Every element is a proposal for owner review, with AI-assisted preparation. Elements that need specialist acceptance are marked **[S]**.
 
 ## <a id="principles"></a>1. Principles
 
 1. **Fail closed.** Missing configuration, missing certificates, an unverified identity or an unknown field means refusal, never a degraded mode.
 2. **One privilege set per process.** Each process role has its own database login, its own credential file and nothing else.
 3. **Controls are tests.** A control exists when a CI test fails without it.
-4. **Standard library first.** A new dependency or tool is proposed only when the standard library cannot provide the control, and then only through the [requests](dependency-requests.md).
+4. **Mature mechanisms over home-grown ones for security boundaries.** A security mechanism is chosen on security properties, operational complexity and maintenance. Avoiding a dependency is not a reason to prefer first-party code. Every tool goes through the [requests](dependency-requests.md) and the [F-2 dependency categories](governance-amendment-f2.md#dependency-categories).
 5. **Additive schema change.** Migrations `0001` to `0011` are frozen; corrections are new migrations.
 6. **No over-claiming.** Asserted coverage, process separation and RLS keep their limitation labels until verified.
 
@@ -18,12 +18,13 @@
 - **Tenant authority model** [S]: the decision record described in [CA-AIR-001 §5.2](reviews/CA-AIR-001-deepseek.md#c2). Alternative A is documented for CA-REL-0 and CA-REL-1, C is recommended for initial external deployments and B as the multi-tenant path, with the decision at CA-MS-18.
 - **Migration `0012` (proposed, additive):** replace table-level `INSERT` on `ca_platform.job` for `ca_platform_app` with column-level `INSERT` on the enqueue columns (CA4-OBS-01). No other privilege change is proposed without a test that shows it is needed.
 - **Credential separation:** bootstrap writes runtime-role passwords and the migrator password to separate directories; process roles refuse to start if a migrator credential is readable.
-- **Migrator activation:** `ca_migrator` is `NOLOGIN` by default and gets `LOGIN VALID UNTIL <short deadline>` only for a migration window, which is audited.
+- **Migrator privilege window** (required control, owner disposition 2026-12-10): `ca_migrator` is `NOLOGIN` and without the `SET` option on `ca_owner` outside a window. Closing a window removes both, terminates every remaining `ca_migrator` session and verifies that none remain. `VALID UNTIL` is at most an extra limit, never the control ([CA-AIR-001 §5.15](reviews/CA-AIR-001-deepseek.md#c15)).
+- **CA4-OBS-01:** reproduce on real PostgreSQL first (AT-04a), then correct in migration `0012` (AT-04b).
 - **Pooling rules:** [CA-AIR-001 §5.3](reviews/CA-AIR-001-deepseek.md#c3).
 
 ### <a id="tls"></a>2.2 Verified PostgreSQL TLS (P2)
 
-As specified in [CA-AIR-001 §5.12](reviews/CA-AIR-001-deepseek.md#c12): `ssl.create_default_context` with a configured CA, `CERT_REQUIRED`, hostname checking, TLS 1.2 minimum, passed as pg8000's `ssl_context`, no plaintext fallback for non-loopback hosts, and `hostnossl` rejection on the server. Certificate lifecycle [S].
+As specified in [CA-AIR-001 §5.12](reviews/CA-AIR-001-deepseek.md#c12): `ssl.create_default_context` with a configured CA, `CERT_REQUIRED`, hostname checking, TLS 1.2 minimum, passed as pg8000's `ssl_context`. In the new secure operating mode, **verified TLS is required for every connection, loopback included**, with no insecure fallback and `hostnossl` rejected on the server. The actual connection state is observed (`pg_stat_ssl`) before and after the change: the absence of explicit TLS configuration is not treated as demonstrated plaintext. Certificate lifecycle [S].
 
 ### <a id="sandbox"></a>2.3 Linux adapter sandbox and filesystem confinement (P3) [S]
 
@@ -37,7 +38,7 @@ The deferred CA-MS-03 scope: own OS identity per adapter, no inbound network, ou
 | Syscalls | Seccomp filter [S]: needs either a tool (bubblewrap or nsjail) or a reviewed first-party BPF program; see [requests](dependency-requests.md) | Documented gap until decided |
 | No new privileges | `PR_SET_NO_NEW_PRIVS` before exec | Refuse |
 
-A first-party launcher with no dependency is preferred. Bubblewrap or nsjail are the fallback options if the review finds the first-party option weaker.
+**No mechanism is preferred in advance.** The table above lists the controls to obtain. The mechanism that provides them (a first-party launcher, bubblewrap, nsjail, gVisor or a hardened container) is selected by the comparison and prototype in [CA-AIR-001 §5.21](reviews/CA-AIR-001-deepseek.md#c21), on security properties, operational complexity and maintenance, and the selection goes to the security reviewer (CA-PAD-008).
 
 ### <a id="network"></a>2.4 Network isolation and resource limits (P4)
 
@@ -47,7 +48,7 @@ A first-party launcher with no dependency is preferred. Bubblewrap or nsjail are
 
 ### <a id="credentials"></a>2.5 Credential and sensitive-field protection (P5)
 
-- Per-role credential files, mode 0600, owned by the role's OS user in deployments; never in the environment.
+- Per-role credential files, never in the environment. Before reading one, the process verifies directory and file ownership, permissions, hard links and size, and opens without following symlinks (`O_NOFOLLOW` relative to a directory descriptor, then `fstat`), on POSIX, the supported platform ([CA-AIR-001 §5.19](reviews/CA-AIR-001-deepseek.md#c19)) (CRED-02).
 - Real-socket descriptor test (CRED-01).
 - Registry `0.2` with `drop` replacing `digest`; keyed digest only on an approved requirement and key lifecycle [S].
 - Brokered short-lived credentials stay Tier 2 (CA-PAD-009) [S].
@@ -85,6 +86,7 @@ A first-party launcher with no dependency is preferred. Bubblewrap or nsjail are
 
 - Build a source distribution and wheel reproducibly in CI. Generate the CycloneDX SBOM with the existing `supply_chain.py sbom`.
 - Provenance and signature: either GitHub artifact attestations (needs `id-token: write` and `attestations: write` permissions, which the supply-chain check currently forbids, so it needs a policy and workflow change) or keyless Sigstore signing. Both are tool requests.
+- Scope is **signed release artifacts** (SC-01). Signed Git commits are a separate control, for new commits only if adopted. No historical commit is rewritten, and existing tags and evidence are untouched.
 - Verification instructions and a CI job that verifies the signature of the artifact it just built.
 
 ### <a id="disclosure"></a>2.11 Vulnerability disclosure policy (P11)

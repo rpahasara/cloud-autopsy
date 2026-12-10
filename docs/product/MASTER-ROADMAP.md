@@ -345,12 +345,12 @@ Each milestone records eleven fields: objective, features, dependencies, prerequ
 | Objective | Raise SSDLC controls to platform level before external code and data arrive |
 | Features | CA-FEAT-FND-005, CA-FEAT-FND-006, CA-FEAT-FND-010, CA-FEAT-FND-012, CA-FEAT-FND-013, CA-FEAT-PSEC-001, CA-FEAT-PSEC-005 |
 | Dependencies | CA-MS-01, CA-MS-03 |
-| Prerequisites | Security reviewer named (mandatory; unchanged by the F-1 staged exception), plus every other applicable specialist approval. **Proposed, not effective:** amendment F-2 would allow a separate synthetic-only internal engineering GO before the appointment and move the reviewer gate to CA-MS-04 acceptance and the start of CA-MS-05 onwards ([F-2](../platform/ca-ms-04/governance-amendment-f2.md)) |
+| Prerequisites | Security reviewer named (mandatory; unchanged by the F-1 staged exception), plus every other applicable specialist approval. **Amendment F-2, approved with amendments 2026-12-10, not yet effective** (effective after controlled integration and owner acceptance): CA-MS-04 and later milestones may receive separate synthetic-only internal engineering GOs without a human specialist appointment; the security reviewer is then required for security acceptance and for any real-infrastructure or external-release authorization ([F-2](../platform/ca-ms-04/governance-amendment-f2.md)) |
 | Architecture decisions | CA-PAD-003, 009 |
 | Security implications | Advisory scanning and provenance (CA-P2-001/D6 and D9); database TLS; retention, purge and audit log foundations; platform threat model |
 | Acceptance criteria | Advisory scanning in CI; signed build artifacts; database TLS; purge and tombstones for the existing store (CA-DEC-005 as dispositioned); audit log module; threat model with PTB boundaries reviewed |
 | Verification | CI checks; CA-TEST-SEC-005, 007 and 008 extended |
-| Current status | Proposed. Preparation recorded 2026-12-10 (documentation only): F-2 proposal, AI-assisted review CA-AIR-001, proposed threat model and work packages P0 to P12 ([record](../platform/ca-ms-04/README.md)). Not started; no GO |
+| Current status | Proposed. Preparation recorded 2026-12-10 (documentation only): F-2 approved with amendments (not yet effective), AI-assisted review CA-AIR-001 (25 original findings reconciled), proposed threat model and work packages P0 to P12 ([record](../platform/ca-ms-04/README.md)). Not started; no GO |
 | Release target | CA-REL-0 |
 | Outstanding risks | CA-PRISK-004; carried from CA-MS-03: CA-PRISK-024, CA-PRISK-025 and S-03-01 to S-03-12 |
 

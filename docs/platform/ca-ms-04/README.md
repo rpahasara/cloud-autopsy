@@ -1,6 +1,6 @@
 # CA-MS-04 Security and supply-chain foundation: governance amendment and review preparation
 
-**Status: PREPARATION ONLY; CA-MS-04 NOT STARTED; NOTHING HERE IS APPROVED.** This package prepares a proposed governance amendment (F-2), records an AI-assisted security review and proposes a CA-MS-04 plan. It is documentation only. No security control is implemented, no tool is installed, no dependency is admitted and no specialist review is marked completed. Under the current records, CA-MS-04 cannot start until a security reviewer is appointed. Under F-2, if it is approved and integrated, it could start on a separate internal engineering GO.
+**Status: PREPARATION ONLY; CA-MS-04 NOT STARTED; F-2 APPROVED WITH AMENDMENTS (2026-12-10) BUT NOT YET EFFECTIVE.** This package records the amended governance amendment F-2, the AI-assisted security review CA-AIR-001 with all 25 original findings reconciled, and the proposed CA-MS-04 plan. It is documentation only. No security control is implemented, no tool is installed, no dependency is admitted and no specialist review is marked completed. F-2 takes effect only after controlled integration of this record and owner acceptance. CA-MS-04 then still needs its own synthetic-only internal engineering GO.
 
 | Field | Value |
 |---|---|
@@ -14,10 +14,11 @@
 
 | Deliverable | Record | State |
 |---|---|---|
-| Proposed F-2 governance amendment, with every affected decision and prerequisite | [governance-amendment-f2.md](governance-amendment-f2.md) | Proposed |
-| DeepSeek AI-assisted review record and complete finding disposition matrix | [reviews/CA-AIR-001-deepseek.md](reviews/CA-AIR-001-deepseek.md) | Recorded; reconciliation proposed |
+| F-2 governance amendment, with every affected decision and prerequisite | [governance-amendment-f2.md](governance-amendment-f2.md) | Approved with amendments 2026-12-10; not yet effective |
+| DeepSeek AI-assisted review record and complete finding disposition matrix (25 original findings and CA4-OBS-01) | [reviews/CA-AIR-001-deepseek.md](reviews/CA-AIR-001-deepseek.md) | Recorded; reconciliation proposed |
+| Original DeepSeek source report, kept separately | [reviews/source/](reviews/source/README.md) | Metadata recorded; file not yet stored; checksum not yet verified |
 | Twelve-security-item reconciliation (S-03-01 to S-03-12) | [CA-AIR-001 §4](reviews/CA-AIR-001-deepseek.md#s-03) | Proposed; all items stay open |
-| Mandatory technical reconciliation (18 items) | [CA-AIR-001 §5](reviews/CA-AIR-001-deepseek.md#technical) | Proposed |
+| Technical reconciliation, including the owner's additional dispositions | [CA-AIR-001 §5](reviews/CA-AIR-001-deepseek.md#technical) | Proposed |
 | Proposed threat model | [threat-model.md](threat-model.md) | Proposed; not specialist-reviewed |
 | Security architecture design | [security-architecture.md](security-architecture.md) | Proposed |
 | Work packages P0 to P12, with traceability | [implementation-plan.md](implementation-plan.md#packages) | Proposed; not authorized |
@@ -50,29 +51,30 @@ The [CA-MS-03 implementation record](../ca-ms-03/implementation-record.md#integr
 
 | ID | Blocker | Blocks | Resolved by |
 |---|---|---|---|
-| B-01 | F-2 not approved | Any CA-MS-04 start without a security-reviewer appointment | Owner disposition of F-2 and its integration |
+| B-01 | F-2 approved with amendments but not yet effective | Any CA-MS-04 start | Controlled integration of PR #58 and owner acceptance |
 | B-02 | No CA-MS-04 internal engineering GO | All P0 to P12 work | Separate owner GO |
-| B-03 | Security reviewer unappointed | CA-MS-04 security acceptance (AC-6 review; CA-PAD-008 sandbox, CA-PAD-009; D3, D5, D6, D9, D10; CA-DEC-004); CA-MS-05 onwards | Appointment with the evidence in [register §3](../ca-ms-01/authority-register.md#appointment-requirements) |
+| B-03 | Security reviewer unappointed | Once F-2 is effective: CA-MS-04 **security acceptance** (AC-6 review; CA-PAD-008 sandbox, CA-PAD-009; D3, D5, D6, D9, D10; CA-DEC-004) and every real-infrastructure or external-release authorization. Not synthetic-only engineering GOs | Appointment with the evidence in [register §3](../ca-ms-01/authority-register.md#appointment-requirements) |
 | B-04 | Database and privacy specialist unappointed | CA-DEC-005; AC-4 acceptance | Appointment |
-| B-05 | Licensing reviewer unappointed; D2 deferred | Admission of any tool in [dependency-requests](dependency-requests.md) beyond `ci-only` with a permissive, `pending` licence | Appointment |
+| B-05 | Licensing reviewer unappointed; D2 deferred | E-3 admission and E-4 distribution of any tool in [dependency-requests](dependency-requests.md); E-1 evaluation of tools whose tier needs a specialist, unless the X-EVAL exception is approved | Appointment |
 | B-06 | Independent High and Critical risk acceptance authority unappointed | Acceptance of any High or Critical residual risk (RLS-01, ROLE-02, TLS-01 before Tier 2; sandbox escape) | Appointment |
 | B-07 | Workflow and setting changes need explicit approval | P2 CI certificates, P9 scanning jobs, P10 signing permissions; ruleset coverage | Owner approval naming each change |
-| B-AIR-1 | Original DeepSeek report not archived; baseline and date unconfirmed; identifiers implied by the numbering (for example SC-01, QUEUE-01) not supplied | Closing CA-AIR-001 | Owner supplies the report or its SHA-256 and confirms the baseline and date |
+| B-AIR-1 | **Partly resolved.** Baseline `b71e41c`, supply date and the 25-finding inventory confirmed by the owner. **Open:** the source file (28,028 bytes, SHA-256 `f0a85514…4573`) has not reached the preparer, so it is not stored and its checksum is not verified; original severities are not yet recorded | Closing CA-AIR-001 | Store the file under [reviews/source/](reviews/source/README.md) and verify the checksum |
 | B-08 | CA-MS-01 Stage 2 outstanding | CA-MS-01 completion | Specialist dispositions (unchanged) |
 | B-09 | CA-MS-02 blocked (007c/D1, 007c/D9, S2; D12 lock) | CA-MS-33, CA-REL-4 | Unchanged |
+| B-11 | X-EVAL narrow evaluation exception and TR-01 to TR-07 not dispositioned | E-1 tool evaluation that needs a specialist | Owner disposition |
 | B-10 | X-1 to X-6 not executed | Private vulnerability reporting (P11 channel), secret scanning and push protection settings | Separate authorization |
 
 ## <a id="updates"></a>3. Roadmap and traceability updates in this change
 
 | Document | Change |
 |---|---|
-| [MASTER-ROADMAP](../../product/MASTER-ROADMAP.md#ca-ms-03) | CA-MS-03 status: completed within F-1. CA-MS-04 status: preparation recorded; F-2 proposed |
+| [MASTER-ROADMAP](../../product/MASTER-ROADMAP.md#ca-ms-03) | CA-MS-03 status: completed within F-1. CA-MS-04 status: preparation recorded; F-2 approved with amendments, not yet effective |
 | [FEATURE-CATALOG](../../product/FEATURE-CATALOG.md) | CA-MS-03 features lose the "pending integration" qualifier; statuses otherwise unchanged |
 | [CURRENT-STATE](../../product/CURRENT-STATE.md#platform-core) | CA-MS-03 work is on `main` |
 | [TRACEABILITY](../../product/TRACEABILITY.md#ca-ms-03-evidence) | §6 evidence marked integrated; CA-MS-04 preparation evidence added |
 | [RISK-REGISTER](../../product/RISK-REGISTER.md) | CA-PRISK-009 qualifier updated |
-| [DECISION-REGISTER](../../product/DECISION-REGISTER.md) and [OWNER-DECISIONS](../../product/OWNER-DECISIONS.md) | CA-MS-03 integrated; F-2 listed as a proposal waiting for the owner |
-| [CA-MS-01 README](../ca-ms-01/README.md#blockers) | CA-MS-03 row completed; CA-MS-04 row notes F-2 as proposed |
+| [DECISION-REGISTER](../../product/DECISION-REGISTER.md) and [OWNER-DECISIONS](../../product/OWNER-DECISIONS.md) | CA-MS-03 integrated; F-2 approved with amendments, not yet effective |
+| [CA-MS-01 README](../ca-ms-01/README.md#blockers), [dispositions](../ca-ms-01/dispositions.md#f-1), [authority register](../ca-ms-01/authority-register.md#staged-disposition) | CA-MS-03 row completed; dated F-2 addenda; historical text kept |
 | [Product README](../../product/README.md) | Status table rows for CA-MS-03 and CA-MS-04 |
 
 No requirement, feature, acceptance criterion or decision status is changed. CA-FEAT-ING-003 stays partially implemented, and its deferred scope stays in CA-MS-04.
