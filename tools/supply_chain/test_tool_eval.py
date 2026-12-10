@@ -28,7 +28,7 @@ def uvarint(n):
 
 
 def synthetic_binary(modinfo, version="go1.25.0"):
-    sentinel = b"0" * 16
+    sentinel = bytes.fromhex("3077af0c9274080241e1c107e6d618e6")  # Go's real sentinel bytes are not UTF-8
     mod = sentinel + modinfo.encode() + sentinel
     header = EVAL.MAGIC + bytes([8, 0x2]) + b"\0" * 16
     return b"\x7fELF-synthetic" + b"\0" * 50 + header + uvarint(len(version)) + version.encode() + \

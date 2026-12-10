@@ -78,9 +78,10 @@ def _parse_buildinfo(data, i):
         raise ValueError("not a Go version string")
     pos += n
     n, pos = _uvarint(data, pos)
-    mod = data[pos:pos + n].decode("utf-8")
-    if len(mod) >= 33 and mod[-17] == "\n":
+    mod = data[pos:pos + n]
+    if len(mod) >= 33 and mod[-17] == 0x0A:  # strip the 16-byte binary sentinels before decoding
         mod = mod[16:-16]
+    mod = mod.decode("utf-8")
     main, deps = None, []
     for line in mod.splitlines():
         parts = line.split("\t")
@@ -174,7 +175,7 @@ def gate_python(name, tool, known, permitted, work):
     for item in report.get("install", []):
         meta = item["metadata"]
         closure.append(f"{meta['name'].lower().replace('_', '-')}@{meta['version']}")
-        if meta["name"].lower() == tool["package"]:
+        if re.sub(r"[-_.]+", "-", meta["name"]).lower() == tool["package"]:
             url = item["download_info"]["url"]
             record["artifact_url"] = url
             if url.startswith("https://files.pythonhosted.org/") and url.endswith("/" + tool["artifact"]["name"]):
