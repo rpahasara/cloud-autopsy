@@ -57,6 +57,9 @@ ARCHES = {
                     userfaultfd=282, io_uring_setup=425, unshare=97, setns=268, mount=40, keyctl=219,
                     add_key=217, request_key=218),
 }
+# The ELF program interpreter: execve opens it for execution, so Landlock must allow executing that one file.
+ELF_INTERPRETERS = {"x86_64": "/lib64/ld-linux-x86-64.so.2", "aarch64": "/lib/ld-linux-aarch64.so.1"}
+
 DENIED = ("socket", "socketpair", "fork", "vfork", "ptrace", "process_vm_readv", "process_vm_writev", "bpf",
           "perf_event_open", "userfaultfd", "io_uring_setup", "unshare", "setns", "mount", "keyctl", "add_key",
           "request_key")
@@ -234,7 +237,10 @@ def launch(policy, target):
         raise IsolationError("no_new_privs")
     read_only = [os.path.realpath(sys.base_prefix), "/usr", "/lib", "/lib64", "/etc/ld.so.cache",
                  os.path.realpath(policy["adapters_dir"])]
-    _install_landlock(libc, abi, [os.path.dirname(interpreter)], read_only, [workdir], ["/dev/null"])
+    loader = os.path.realpath(ELF_INTERPRETERS[arch])
+    if not os.path.isfile(loader):
+        raise IsolationError("elf_interpreter_missing")
+    _install_landlock(libc, abi, [os.path.dirname(interpreter), loader], read_only, [workdir], ["/dev/null"])
     _install_seccomp(libc, arch)
     if libc.prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) != 1 or libc.prctl(PR_GET_SECCOMP, 0, 0, 0, 0) != 2:
         raise IsolationError("verification")
@@ -259,7 +265,16 @@ def main(argv):
         if sep != 2 or not target or not isinstance(policy.get("workdir"), str):
             raise IsolationError("usage")
         launch(policy, target)
-    except BaseException:  # noqa: BLE001 - fail closed; nothing is reported on the adapter's streams
+    except BaseException as exc:  # noqa: BLE001 - fail closed before the adapter runs
+        # A fixed stage token only (never a path, value or message) on stderr, which the runtime counts and
+        # discards; tests and operators run the launcher directly to read it.
+        stage = str(exc) if isinstance(exc, IsolationError) else type(exc).__name__
+        if isinstance(exc, OSError) and exc.errno:
+            stage += ":" + errno.errorcode.get(exc.errno, str(exc.errno))
+        try:
+            os.write(2, f"ca-isolation-failed: {stage}\n".encode("ascii", "replace"))
+        except OSError:
+            pass
         os._exit(EXIT_ISOLATION_FAILED)
     return EXIT_ISOLATION_FAILED
 

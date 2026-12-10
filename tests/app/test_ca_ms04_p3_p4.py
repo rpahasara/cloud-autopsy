@@ -36,6 +36,17 @@ NEEDS = unittest.skipUnless(REPORT.get("available"),
                             "(NOT verified here; see the fail-closed tests)")
 
 
+def diagnose(isolation=ISO.DEFAULT_POLICY):
+    """Run the launcher directly around a no-op interpreter and return its fixed stage token, if any."""
+    import subprocess
+    with tempfile.TemporaryDirectory(prefix="ca-iso-diag-") as workdir:
+        policy = dict(isolation, workdir=workdir, adapters_dir=os.path.dirname(CONTAIN.script))
+        done = subprocess.run([sys.executable, "-I", "-S", "-B", ISO.__file__, json.dumps(policy), "--",
+                               sys.executable, "-I", "-S", "-c", "pass"], capture_output=True, timeout=30,
+                              env=RT.child_environment())
+    return done.returncode, done.stderr.decode("ascii", "replace").strip()
+
+
 def probe(spec, isolation=ISO.DEFAULT_POLICY, timeout_ms=15000):
     outcome = RT.run_process(CONTAIN, json.dumps(spec).encode(), timeout_ms=timeout_ms, max_output_bytes=262144,
                              isolation=isolation)
@@ -130,10 +141,15 @@ class ContainmentTests(unittest.TestCase):
             os.unlink(os.path.join(cls.secret_dir, name))
         os.rmdir(cls.secret_dir)
 
+    def test_the_launcher_runs_a_trivial_interpreter(self):
+        self.assertEqual(diagnose(), (0, ""))
+
     def pair(self, spec, control=None, **kwargs):
         """(isolated outcome and report, unisolated positive-control report). The control repeats only the
         harmless probes (``control``), never a write outside the working directory or a large allocation."""
         isolated = probe(spec, **kwargs)
+        if isolated[0].status == "isolation_unavailable":
+            self.fail(f"the launcher refused: {diagnose()}")
         control = probe(spec if control is None else control, isolation=None)
         self.assertIsNotNone(control[1], "the positive control must run")
         return isolated, control[1]
