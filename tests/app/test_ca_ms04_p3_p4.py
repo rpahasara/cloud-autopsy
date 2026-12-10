@@ -250,5 +250,85 @@ class ContainmentTests(unittest.TestCase):
         self.assertTrue(isolated.outcome.workdir_removed)
 
 
+TARGET_CODE = ("import ctypes, time\n"
+               "ctypes.CDLL(None).prctl(0x59616d61, ctypes.c_ulong(2**64 - 1), 0, 0, 0)  # PR_SET_PTRACER_ANY\n"
+               "print('ready', flush=True)\n"
+               "time.sleep(60)\n")
+
+
+@NEEDS
+class AdversarialReviewContainmentTests(unittest.TestCase):
+    """CA4-GPT-002 (AI-assisted review of 31b55ad) and the AT-10 reconciliation. Each case pairs the isolated
+    run with an unisolated positive control that must succeed, so a refusal is attributable to isolation and
+    not to an unrelated host restriction (Yama, a missing file). Bounded probes only."""
+
+    def target(self):
+        """A same-uid process that admits any tracer, so Yama (ptrace_scope 1) does not refuse the control."""
+        import subprocess
+        proc = subprocess.Popen([sys.executable, "-I", "-S", "-c", TARGET_CODE], stdout=subprocess.PIPE)
+        self.addCleanup(proc.wait)
+        self.addCleanup(proc.kill)
+        self.assertEqual(proc.stdout.readline().strip(), b"ready")
+        return proc.pid
+
+    def pair(self, spec, isolation=ISO.DEFAULT_POLICY, control=None):
+        isolated = probe(spec, isolation=isolation)
+        if isolated[0].status == "isolation_unavailable":
+            self.fail(f"the launcher refused: {diagnose()}")
+        control = probe(spec if control is None else control, isolation=None)
+        self.assertIsNotNone(control[1], f"the positive control must run: {control[0]}")
+        return isolated, control[1]
+
+    def test_gpt002_a_same_uid_process_cannot_be_signalled(self):
+        pid = self.target()
+        (outcome, iso), ctl = self.pair({"signal_pid": pid})
+        self.assertIsNotNone(iso, outcome)
+        self.assertEqual(ctl["signal_target"], "allowed")  # positive control: the target exists and is signallable
+        self.assertEqual(iso["signal_target"], "denied:EPERM")
+
+    def test_at10_ptrace_is_refused_for_a_target_that_admits_any_tracer(self):
+        pid = self.target()
+        (outcome, iso), ctl = self.pair({"ptrace_pid": pid})
+        self.assertIsNotNone(iso, outcome)
+        self.assertEqual(ctl["ptrace_target"], "allowed")  # Yama does not refuse this target: the control attaches
+        self.assertEqual(iso["ptrace_target"], "denied:EPERM")
+
+    def test_gpt002_a_file_written_in_the_working_directory_cannot_be_executed(self):
+        control, _ = probe({"exec_written": True}, isolation=None)
+        self.assertIn(b"executed_written_file", control.stdout)  # positive control: the written script runs
+        outcome, iso = probe({"exec_written": True})
+        self.assertIsNotNone(iso, outcome)
+        self.assertEqual(iso["exec"], "denied:EACCES")
+
+    def test_gpt002_working_directory_capacity_is_bounded_in_total(self):
+        # Six files of 4 MiB, each under the per-file limit; a total budget of 8 MiB must stop the run.
+        policy = dict(ISO.DEFAULT_POLICY, workdir_bytes=8 * ISO.MIB, workdir_files=64)
+        control, ctl = probe({"fill": [6, 4 * ISO.MIB]}, isolation=None)
+        self.assertEqual(ctl["fill"], "allowed")
+        outcome, _ = probe({"fill": [6, 4 * ISO.MIB]}, isolation=policy)
+        self.assertEqual(outcome.status, "workdir_limit")
+        self.assertTrue(outcome.workdir_removed)
+
+    def test_gpt002_threads_of_one_adapter_are_bounded_by_its_address_space(self):
+        policy = dict(ISO.DEFAULT_POLICY, memory_bytes=256 * ISO.MIB)
+        (outcome, iso), ctl = self.pair({"threads_held": 200}, isolation=policy)
+        self.assertIsNotNone(iso, outcome)
+        self.assertEqual((ctl["threads_held"], ctl["threads_started"]), ("allowed", 200))
+        self.assertLess(iso["threads_started"], 200)
+        print(f"\nCA4-GPT-002 held threads under a 256 MiB address space: {iso['threads_started']} of 200 "
+              f"({iso['threads_held']})", file=sys.stderr)
+
+    def test_at10_executing_a_setuid_root_program_does_not_increase_privilege(self):
+        argv = ["/usr/bin/sudo", "-n", "/usr/bin/id", "-u"]
+        control, _ = probe({"exec_argv": argv}, isolation=None)
+        if control.stdout.strip() != b"0":
+            self.skipTest("no passwordless setuid-root sudo on this host: the privilege-increase control cannot "
+                          "be established (NOT verified here)")
+        outcome, iso = probe({"exec_argv": argv})  # the control above gained uid 0 through the setuid binary
+        self.assertNotIn(b"0", outcome.stdout.split())
+        self.assertIsNotNone(iso, outcome)
+        self.assertEqual(iso["exec"], "denied:EACCES")  # Landlock: no execute right outside the interpreter
+
+
 if __name__ == "__main__":
     unittest.main()

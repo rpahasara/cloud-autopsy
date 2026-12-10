@@ -75,6 +75,30 @@ def contain(spec):
         parent = os.getppid()  # the worker
         report["parent_environ"] = _attempt(lambda: open(f"/proc/{parent}/environ", "rb").close())
         report["ptrace_parent"] = _ptrace_attach(parent)
+    if spec.get("signal_pid"):  # a harmless signal 0 to another process of the same uid (CA4-GPT-002)
+        report["signal_target"] = _attempt(lambda: os.kill(int(spec["signal_pid"]), 0))
+    if spec.get("ptrace_pid"):  # a target that allows any tracer (PR_SET_PTRACER_ANY), so Yama is not the cause
+        report["ptrace_target"] = _ptrace_attach(int(spec["ptrace_pid"]))
+    if spec.get("fill"):  # bounded: count files of size bytes each, in the working directory (CA4-GPT-002)
+        count, size = (int(v) for v in spec["fill"])
+        def fill():
+            for n in range(count):
+                with open(f"fill-{n}", "wb") as fh:
+                    fh.write(b"\x01" * size)  # written blocks, not a sparse file
+        report["fill"] = _attempt(fill)
+    if spec.get("threads_held"):  # bounded: threads that stay alive until all were attempted
+        import threading
+        release, started = threading.Event(), []
+        def start_held():
+            for _ in range(int(spec["threads_held"])):
+                worker = threading.Thread(target=release.wait, daemon=True)
+                worker.start()
+                started.append(worker)
+        report["threads_held"] = _attempt(start_held)
+        report["threads_started"] = len(started)
+        release.set()
+        for worker in started:
+            worker.join()
     if spec.get("setuid"):
         def setuid_file():
             with open("setuid-probe", "wb"):
@@ -110,6 +134,24 @@ def contain(spec):
             pass
         report["cpu"] = "completed"
     return report
+
+
+def exec_probe(spec):
+    """Replace this process by ``exec_argv``, or by a script it writes into its working directory
+    (``exec_written``). A successful exec never returns: the new program's output is the result."""
+    if spec.get("exec_written"):
+        path = os.path.join(os.getcwd(), "written-by-adapter.py")
+        with open(path, "w", encoding="ascii") as fh:
+            fh.write(f"#!{sys.executable} -I -S\nprint('{{\"exec\": \"executed_written_file\"}}')\n")
+        os.chmod(path, 0o700)
+        argv = [path]
+    else:
+        argv = [str(a) for a in spec["exec_argv"]]
+    sys.stdout.flush()
+    try:
+        os.execv(argv[0], argv)
+    except OSError as exc:
+        return "denied:" + errno_name(exc.errno)
 
 
 def _ptrace_attach(pid):
@@ -235,7 +277,10 @@ def main(mode):
         fds = open_descriptors()
         emit({"env": sorted(os.environ), "cwd": os.getcwd(), "argv": sys.argv[1:], "stdin_closed": True, "fds": fds})
     elif mode == "contain":
-        emit(contain(job))
+        report = contain(job)
+        if job.get("exec_argv") or job.get("exec_written"):
+            report["exec"] = exec_probe(job)  # returns only if the exec was refused
+        emit(report)
     else:
         return 2
     return 0
