@@ -92,7 +92,8 @@ class AuditTests(unittest.TestCase):
 
     def test_3_at18_modification_deletion_and_reordering_are_detected_at_the_position(self):
         for n in range(4):
-            audit.append(self.admin, "security_config.changed", subject=f"setting-{n}", details={"n": n})
+            audit.append(self.admin, "security_config.changed", subject=f"setting-{n}",
+                         details={"setting": f"synthetic-{n}", "change": "updated"})  # CA4-GPT-003 schema
         su = self.su()
         rows = su.run("SELECT seq FROM ca_audit.record ORDER BY seq DESC LIMIT 3")
         last, middle = rows[0][0], rows[1][0]

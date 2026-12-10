@@ -126,7 +126,8 @@ BEGIN
   END IF;
   INSERT INTO ca_lifecycle.run_tombstone (run_id, policy_class, state, marked_at)
     VALUES (p_run, p_policy, 'marked', clock_timestamp());
-  PERFORM ca_audit.append('lifecycle.marked', NULL, p_run::text, jsonb_build_object('policy', p_policy));
+  PERFORM ca_audit.write_record('lifecycle.marked', 'database', NULL, p_run::text,
+                                jsonb_build_object('policy', p_policy));
   RETURN 'marked';
 END $$;
 
@@ -180,7 +181,8 @@ BEGIN
   UPDATE ca_lifecycle.run_tombstone SET state = 'purged', purged_at = clock_timestamp(), payloads_purged = v_count
     WHERE run_id = p_run;
   PERFORM set_config('ca_lifecycle.purge_active', '', true);
-  PERFORM ca_audit.append('lifecycle.purged', NULL, p_run::text, jsonb_build_object('payloads_purged', v_count));
+  PERFORM ca_audit.write_record('lifecycle.purged', 'database', NULL, p_run::text,
+                                jsonb_build_object('payloads_purged', v_count));
   RETURN v_count;
 END $$;
 

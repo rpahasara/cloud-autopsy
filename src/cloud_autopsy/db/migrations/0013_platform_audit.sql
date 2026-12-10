@@ -14,19 +14,28 @@
 -- same database and are therefore not such a trusted anchor.
 --
 -- Job state transitions are audited by an AFTER UPDATE trigger on ca_platform.job.
+--
+-- Event authorization (CA4-GPT-003). Every record carries its origin. 'database' records are written only by
+-- database code (triggers and lifecycle functions) through ca_audit.write_record, which no role may call.
+-- 'application_assertion' records come through ca_audit.append, which accepts only the event types
+-- ca_audit.event_policy declares assertable, only from the roles it names for that event, and only with
+-- details that conform to that event's closed schema (declared keys; integer, boolean, identifier or enumerated
+-- values; no free text). An assertion is what a role claims happened: the hash chain shows that a record has not
+-- been altered since it was written, never that the claim is true.
 
 CREATE SCHEMA ca_audit;
 REVOKE ALL ON SCHEMA ca_audit FROM PUBLIC;
 
 CREATE TABLE ca_audit.record (
   seq             bigint PRIMARY KEY CHECK (seq >= 1),
-  record_version  text NOT NULL CHECK (record_version = 'ca-audit-record/0.1-provisional'),
+  record_version  text NOT NULL CHECK (record_version = 'ca-audit-record/0.2-provisional'),
   recorded_at     timestamptz NOT NULL,
   event_type      text NOT NULL CHECK (event_type IN (
                     'migration_window.opened', 'migration_window.applied', 'migration_window.closed',
                     'job.state_changed', 'authorization.denied', 'security_config.changed',
                     'lifecycle.marked', 'lifecycle.purged', 'audit.checkpoint', 'audit.purged',
                     'process.started', 'process.stopped', 'adapter.isolation_refused', 'relay.reconciled')),
+  origin          text NOT NULL CHECK (origin IN ('database', 'application_assertion')),
   actor_role      text NOT NULL CHECK (actor_role ~ '^[a-z][a-z0-9_]{0,62}$'),
   tenant_id       uuid,
   subject         text CHECK (subject IS NULL OR subject ~ '^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$'),
@@ -43,19 +52,92 @@ CREATE TABLE ca_audit.checkpoint (
   created_at      timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 
+-- Which events may be asserted, by whom, with which details. Database events have no asserting role.
+CREATE TABLE ca_audit.event_policy (
+  event_type     text PRIMARY KEY,
+  origin         text NOT NULL CHECK (origin IN ('database', 'application_assertion')),
+  roles          text[] NOT NULL,
+  detail_schema  jsonb NOT NULL CHECK (jsonb_typeof(detail_schema) = 'object'),
+  CHECK (origin = 'application_assertion' OR roles = '{}')
+);
+INSERT INTO ca_audit.event_policy VALUES
+  ('job.state_changed', 'database', '{}', '{}'),
+  ('lifecycle.marked', 'database', '{}', '{}'),
+  ('lifecycle.purged', 'database', '{}', '{}'),
+  ('audit.checkpoint', 'database', '{}', '{}'),
+  ('audit.purged', 'database', '{}', '{}'),
+  ('migration_window.opened', 'application_assertion', '{ca_platform_admin,ca_lifecycle}',
+   '{"login": "bool", "owner_set": "bool", "backends": "int", "recovered": "bool"}'),
+  ('migration_window.applied', 'application_assertion', '{ca_platform_admin,ca_lifecycle}',
+   '{"migrations": "ident_array"}'),
+  ('migration_window.closed', 'application_assertion', '{ca_platform_admin,ca_lifecycle}',
+   '{"login": "bool", "owner_set": "bool", "backends": "int", "terminated_sessions": "int", "recovered": "bool",
+     "migrator_close_failed": "bool"}'),
+  ('authorization.denied', 'application_assertion', '{ca_platform_app,ca_platform_admin,ca_worker,ca_relay}',
+   '{"operation": "ident", "reason": "ident"}'),
+  ('security_config.changed', 'application_assertion', '{ca_platform_admin}',
+   '{"setting": "ident", "change": ["enabled", "disabled", "updated"]}'),
+  ('process.started', 'application_assertion', '{ca_platform_app,ca_platform_admin,ca_worker,ca_relay}',
+   '{"role": ["api", "worker", "relay"], "mode": ["development", "secure"]}'),
+  ('process.stopped', 'application_assertion', '{ca_platform_app,ca_platform_admin,ca_worker,ca_relay}',
+   '{"role": ["api", "worker", "relay"], "reason": "ident"}'),
+  ('adapter.isolation_refused', 'application_assertion', '{ca_worker}', '{"adapter": "ident", "stage": "ident"}'),
+  ('relay.reconciled', 'application_assertion', '{ca_relay}',
+   '{"published_not_delivered": "int", "delivered_not_published": "int", "unknown_to_outbox": "int"}');
+CREATE TRIGGER event_policy_append_only BEFORE UPDATE OR DELETE ON ca_audit.event_policy
+  FOR EACH ROW EXECUTE FUNCTION ca.forbid_mutation();
+
+-- Does an assertion's details object conform to its event's closed schema? Every key must be declared; values
+-- are non-negative integers, booleans, identifiers ([a-z0-9][a-z0-9_.:/<>-]{0,63}), arrays of at most 64
+-- identifiers, or one of an enumerated list of strings.
+CREATE FUNCTION ca_audit.details_conform(p_schema jsonb, p_details jsonb) RETURNS boolean
+  LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE k text; v jsonb; t jsonb;
+BEGIN
+  IF jsonb_typeof(p_details) IS DISTINCT FROM 'object' THEN
+    RETURN false;
+  END IF;
+  FOR k, v IN SELECT e.key, e.value FROM jsonb_each(p_details) e LOOP
+    t := p_schema -> k;
+    IF t IS NULL THEN
+      RETURN false;
+    ELSIF t = '"int"' THEN
+      IF jsonb_typeof(v) <> 'number' OR (v #>> '{}') !~ '^[0-9]{1,9}$' THEN RETURN false; END IF;
+    ELSIF t = '"bool"' THEN
+      IF jsonb_typeof(v) <> 'boolean' THEN RETURN false; END IF;
+    ELSIF t = '"ident"' THEN
+      IF jsonb_typeof(v) <> 'string' OR (v #>> '{}') !~ '^[a-z0-9][a-z0-9_.:/<>-]{0,63}$' THEN RETURN false; END IF;
+    ELSIF t = '"ident_array"' THEN
+      IF jsonb_typeof(v) <> 'array' OR jsonb_array_length(v) > 64 OR EXISTS (
+           SELECT 1 FROM jsonb_array_elements(v) a(e)
+           WHERE jsonb_typeof(a.e) <> 'string' OR (a.e #>> '{}') !~ '^[a-z0-9][a-z0-9_.:/<>-]{0,63}$') THEN
+        RETURN false;
+      END IF;
+    ELSIF jsonb_typeof(t) = 'array' THEN
+      IF jsonb_typeof(v) <> 'string' OR NOT (t @> jsonb_build_array(v)) THEN RETURN false; END IF;
+    ELSE
+      RETURN false;
+    END IF;
+  END LOOP;
+  RETURN true;
+END $$;
+REVOKE ALL ON FUNCTION ca_audit.details_conform(jsonb, jsonb) FROM PUBLIC;
+
 -- The canonical digest of one record. Time is hashed as integer microseconds since the epoch, so the digest
 -- does not depend on the session's TimeZone or DateStyle.
-CREATE FUNCTION ca_audit.record_digest(p_seq bigint, p_version text, p_at timestamptz, p_event text, p_actor text,
-                                       p_tenant uuid, p_subject text, p_details jsonb, p_prev text)
+CREATE FUNCTION ca_audit.record_digest(p_seq bigint, p_version text, p_at timestamptz, p_event text, p_origin text,
+                                       p_actor text, p_tenant uuid, p_subject text, p_details jsonb, p_prev text)
   RETURNS text LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT encode(sha256(convert_to(concat_ws(E'\x1f', p_seq::text, p_version,
-           (extract(epoch FROM p_at) * 1000000)::bigint::text, p_event, p_actor, coalesce(p_tenant::text, ''),
-           coalesce(p_subject, ''), p_details::text, p_prev), 'UTF8')), 'hex')
+           (extract(epoch FROM p_at) * 1000000)::bigint::text, p_event, p_origin, p_actor,
+           coalesce(p_tenant::text, ''), coalesce(p_subject, ''), p_details::text, p_prev), 'UTF8')), 'hex')
 $$;
-REVOKE ALL ON FUNCTION ca_audit.record_digest(bigint, text, timestamptz, text, text, uuid, text, jsonb, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION ca_audit.record_digest(bigint, text, timestamptz, text, text, text, uuid, text, jsonb, text)
+  FROM PUBLIC;
 
-CREATE FUNCTION ca_audit.append(p_event text, p_tenant uuid, p_subject text, p_details jsonb)
-  RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+-- The only writer of records. Not granted to any role: called by ca_audit.append and by database code.
+CREATE FUNCTION ca_audit.write_record(p_event text, p_origin text, p_tenant uuid, p_subject text, p_details jsonb)
+  RETURNS bigint LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   v_seq bigint;
   v_prev text;
@@ -74,12 +156,32 @@ BEGIN
     END IF;
   END IF;
   v_seq := v_seq + 1;
-  INSERT INTO ca_audit.record (seq, record_version, recorded_at, event_type, actor_role, tenant_id, subject,
+  INSERT INTO ca_audit.record (seq, record_version, recorded_at, event_type, origin, actor_role, tenant_id, subject,
                                details, prev_hash, record_hash)
-  VALUES (v_seq, 'ca-audit-record/0.1-provisional', v_at, p_event, v_actor, p_tenant, p_subject, v_details, v_prev,
-          ca_audit.record_digest(v_seq, 'ca-audit-record/0.1-provisional', v_at, p_event, v_actor, p_tenant,
-                                 p_subject, v_details, v_prev));
+  VALUES (v_seq, 'ca-audit-record/0.2-provisional', v_at, p_event, p_origin, v_actor, p_tenant, p_subject, v_details,
+          v_prev, ca_audit.record_digest(v_seq, 'ca-audit-record/0.2-provisional', v_at, p_event, p_origin, v_actor,
+                                         p_tenant, p_subject, v_details, v_prev));
   RETURN v_seq;
+END $$;
+REVOKE ALL ON FUNCTION ca_audit.write_record(text, text, uuid, text, jsonb) FROM PUBLIC;
+
+-- The generic append for roles: application assertions only, from a permitted role, with conforming details.
+CREATE FUNCTION ca_audit.append(p_event text, p_tenant uuid, p_subject text, p_details jsonb)
+  RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE v_policy ca_audit.event_policy;
+BEGIN
+  SELECT * INTO v_policy FROM ca_audit.event_policy p WHERE p.event_type = p_event;
+  IF v_policy.event_type IS NULL OR v_policy.origin <> 'application_assertion' THEN
+    RAISE EXCEPTION 'this audit event type cannot be asserted by a role' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF NOT (session_user::text = ANY (v_policy.roles)
+          OR coalesce((SELECT r.rolsuper FROM pg_roles r WHERE r.rolname = session_user), false)) THEN
+    RAISE EXCEPTION 'this role may not assert this audit event' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF NOT ca_audit.details_conform(v_policy.detail_schema, coalesce(p_details, '{}'::jsonb)) THEN
+    RAISE EXCEPTION 'audit details do not conform to the event schema' USING ERRCODE = '22023';
+  END IF;
+  RETURN ca_audit.write_record(p_event, 'application_assertion', p_tenant, p_subject, coalesce(p_details, '{}'));
 END $$;
 REVOKE ALL ON FUNCTION ca_audit.append(text, uuid, text, jsonb) FROM PUBLIC;
 
@@ -141,8 +243,8 @@ BEGIN
   DELETE FROM ca_audit.record r WHERE r.seq <= p_upto;
   GET DIAGNOSTICS v_count = ROW_COUNT;
   PERFORM set_config('ca_audit.purge_upto', '', true);
-  PERFORM ca_audit.append('audit.purged', NULL, 'ca_audit.record',
-                          jsonb_build_object('upto', p_upto, 'deleted', v_count));
+  PERFORM ca_audit.write_record('audit.purged', 'database', NULL, 'ca_audit.record',
+                                jsonb_build_object('upto', p_upto, 'deleted', v_count));
   RETURN v_count;
 END $$;
 REVOKE ALL ON FUNCTION ca_audit.purge_before(bigint, interval) FROM PUBLIC;
@@ -152,7 +254,7 @@ CREATE FUNCTION ca_platform.audit_job_transition() RETURNS trigger LANGUAGE plpg
   SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   IF NEW.state IS DISTINCT FROM OLD.state OR NEW.lease_token IS DISTINCT FROM OLD.lease_token THEN
-    PERFORM ca_audit.append('job.state_changed', NEW.tenant_id, NEW.job_id::text,
+    PERFORM ca_audit.write_record('job.state_changed', 'database', NEW.tenant_id, NEW.job_id::text,
       jsonb_build_object('from', OLD.state::text, 'to', NEW.state::text, 'attempts', NEW.attempts,
                          'error', NEW.last_error));
   END IF;
@@ -167,7 +269,7 @@ CREATE TRIGGER job_audit AFTER UPDATE ON ca_platform.job
 GRANT USAGE ON SCHEMA ca_audit TO ca_platform_admin, ca_platform_app, ca_worker, ca_relay, ca_lifecycle;
 GRANT EXECUTE ON FUNCTION ca_audit.append(text, uuid, text, jsonb)
   TO ca_platform_admin, ca_platform_app, ca_worker, ca_relay, ca_lifecycle;
-GRANT SELECT ON ca_audit.record, ca_audit.checkpoint TO ca_lifecycle;
-GRANT EXECUTE ON FUNCTION ca_audit.record_digest(bigint, text, timestamptz, text, text, uuid, text, jsonb, text)
+GRANT SELECT ON ca_audit.record, ca_audit.checkpoint, ca_audit.event_policy TO ca_lifecycle;
+GRANT EXECUTE ON FUNCTION ca_audit.record_digest(bigint, text, timestamptz, text, text, text, uuid, text, jsonb, text)
   TO ca_lifecycle;
 GRANT EXECUTE ON FUNCTION ca_audit.checkpoint(), ca_audit.purge_before(bigint, interval) TO ca_lifecycle;
