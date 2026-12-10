@@ -2,6 +2,8 @@
 
 **Status: PROPOSED inventory**, verified against the repository at `main` `72dac1142b732a1caf4b5d3033f03aff742fe162` on 2026-12-08.
 
+**Update (2026-12-10, CA-MS-03 integrated).** `main` is now `b71e41c` (PR #57, push run 48493077246). The platform core foundation in [§2.8](#platform-core) is on `main` and was accepted as completed within the F-1 internal engineering scope; its limitations and deferrals are unchanged. CA-MS-04 preparation only (no implementation): [CA-MS-04 record](../platform/ca-ms-04/README.md).
+
 **Update (2026-12-09, CA-MS-00 completed).** `main` is now `aa974a3`. PRs #54 and #55 changed documentation only, so the capability inventory below is unchanged. The ten stale records in §5 were reconciled by dated addenda in PR #55 ([CA-MS-00 record](../platform/ca-ms-00/README.md)); the product owner accepted CA-MS-00 as completed on 2026-12-09.
 
 **Method.** Three read-only reviews were run, one each over governance documents, source code and CI, and Phase 2 records. Their key claims were then spot-checked against the code:
@@ -45,8 +47,8 @@ Every piece was built under the product owner's synthetic-only pre-gate developm
 | Security posture, compliance, FinOps | Not started |
 | Reporting and export | Not started (JSON API only) |
 | Remediation | Not started (prohibited by the charter) |
-| Platform core foundation (CA-MS-03: identity, registry, adapter protocol and runtime, tenant schema, queue, observability) | Implemented or internally verified on draft PR #57, ready for integration review; not on `main` ([§2.8](#platform-core)) |
-| Multi-tenancy, SSO, RBAC, billing | Not started (CA-MS-03 adds a tenant-keyed platform schema foundation only, pending integration) |
+| Platform core foundation (CA-MS-03: identity, registry, adapter protocol and runtime, tenant schema, queue, observability) | Implemented or internally verified, integrated on `main` (PR #57, `b71e41c`); not independently reviewed ([§2.8](#platform-core)) |
+| Multi-tenancy, SSO, RBAC, billing | Not started (CA-MS-03 adds a tenant-keyed platform schema foundation only) |
 
 ## 2. Capability inventory
 
@@ -143,21 +145,21 @@ Every piece was built under the product owner's synthetic-only pre-gate developm
 | Independent-mode lock D12 (refuses independent seal, execution, truth release and scoring) | Implemented and in force | `pk_custody.py` `UNRESOLVED_INDEPENDENT_PREREQUISITES` = 007c/D9 and S2 |
 | Vulnerability disclosure channel | Not started: no private reporting channel; GitHub private vulnerability reporting, secret scanning and push protection are disabled (verified 2026-12-09) | [SECURITY.md](../../SECURITY.md), [CA-MS-00 security review](../platform/ca-ms-00/README.md#security-review) |
 
-### <a id="platform-core"></a>2.8 Platform core foundation (CA-MS-03, pending integration)
+### <a id="platform-core"></a>2.8 Platform core foundation (CA-MS-03, integrated)
 
-This work exists only on draft PR #57 (branch `feat/ca-ms-03-platform-core`). It is synthetic-data engineering under the staged exception F-1. Nothing here is independently reviewed, and nothing activates a provider, a credential or an AI integration. Detail, limitations and test evidence: [implementation record](../platform/ca-ms-03/implementation-record.md).
+This work was integrated into `main` by PR #57 (merge commit `b71e41c`, 2026-12-10) and accepted within the F-1 scope. It is synthetic-data engineering under the staged exception F-1. Nothing here is independently reviewed, and nothing activates a provider, a credential or an AI integration. Detail, limitations and test evidence: [implementation record](../platform/ca-ms-03/implementation-record.md).
 
 | Capability | Status | Evidence |
 |---|---|---|
-| Module tiers and import boundaries (`contracts`, `engine`, `core` pure; `worker`, `db`, `api`, `collector`, `synthetic`, `app`) | Implemented, pending integration | `tools/supply_chain/supply_chain.py` `layers` check and `LayerTests` |
-| Separately runnable process roles `api`, `worker`, `relay` (own database roles, bounded polling, controlled shutdown) | Internally verified, pending integration; no deployment manifests or orchestration | `app/roles.py`, [process-roles.md](../platform/ca-ms-03/process-roles.md), `tests/integration/test_platform_processes_db.py` |
-| Resource identity `ca-resource-identity/0.1` (`car:` identifiers) | Implemented, pending integration | `core/identity.py`; 50 synthetic vectors checked in Python and by an independent checker |
-| Resource type registry `ca-resource-registry/0.1` | Implemented, pending integration; 11 synthetic entries with **declared** capabilities only, no provider implemented | `core/registry.py`, `core/vectors/` |
-| Adapter protocol `ca-adapter-protocol/0.1` | Implemented, pending integration; synthetic adapters only | `core/protocol.py`, `tests/contracts/test_adapter_protocol.py` |
-| Adapter runtime (separate process, bounded I/O and total runtime, controlled environment) | Partially implemented, pending integration: **not a sandbox**; POSIX only; OS identity and network controls deferred to CA-MS-04 | `worker/runtime.py`, `tests/app/test_adapter_runtime.py` |
-| Tenant-aware platform schema `ca_platform` (migration 0011, forced row-level security, four roles) | Internally verified, pending integration | `db-integration` CI job against PostgreSQL 18.6 |
-| PostgreSQL job queue and transactional outbox (at-least-once) | Internally verified, pending integration, including recovery from killed worker and relay processes | `tests/integration/test_platform_queue_db.py`, `test_platform_processes_db.py` |
-| Platform observability (logs, metrics, trace context, redaction) for the worker, relay, API and collector | Internally verified for in-process signals, pending integration; external exporters deferred to CA-MS-14 | `core/observability.py`, `tests/app/test_observability.py`, `tests/api/test_api_observability.py`, `tests/collector/test_collector_telemetry.py` |
+| Module tiers and import boundaries (`contracts`, `engine`, `core` pure; `worker`, `db`, `api`, `collector`, `synthetic`, `app`) | Implemented | `tools/supply_chain/supply_chain.py` `layers` check and `LayerTests` |
+| Separately runnable process roles `api`, `worker`, `relay` (own database roles, bounded polling, controlled shutdown) | Internally verified; no deployment manifests or orchestration | `app/roles.py`, [process-roles.md](../platform/ca-ms-03/process-roles.md), `tests/integration/test_platform_processes_db.py` |
+| Resource identity `ca-resource-identity/0.1` (`car:` identifiers) | Implemented | `core/identity.py`; 50 synthetic vectors checked in Python and by an independent checker |
+| Resource type registry `ca-resource-registry/0.1` | Implemented; 11 synthetic entries with **declared** capabilities only, no provider implemented | `core/registry.py`, `core/vectors/` |
+| Adapter protocol `ca-adapter-protocol/0.1` | Implemented; synthetic adapters only | `core/protocol.py`, `tests/contracts/test_adapter_protocol.py` |
+| Adapter runtime (separate process, bounded I/O and total runtime, controlled environment) | Partially implemented: **not a sandbox**; POSIX only; OS identity and network controls deferred to CA-MS-04 | `worker/runtime.py`, `tests/app/test_adapter_runtime.py` |
+| Tenant-aware platform schema `ca_platform` (migration 0011, forced row-level security, four roles) | Internally verified | `db-integration` CI job against PostgreSQL 18.6 |
+| PostgreSQL job queue and transactional outbox (at-least-once) | Internally verified, including recovery from killed worker and relay processes | `tests/integration/test_platform_queue_db.py`, `test_platform_processes_db.py` |
+| Platform observability (logs, metrics, trace context, redaction) for the worker, relay, API and collector | Internally verified for in-process signals; external exporters deferred to CA-MS-14 | `core/observability.py`, `tests/app/test_observability.py`, `tests/api/test_api_observability.py`, `tests/collector/test_collector_telemetry.py` |
 
 Pre-integration verification on 2026-12-09 confirmed and corrected defects in job authorization, failed and partial acquisition handling, lease expiry, idempotent requests, runtime bounds and payload integrity ([record §9](../platform/ca-ms-03/implementation-record.md#verification)). Row-level security keys on a tenant the application selects and does not protect against a compromised application role; tenant isolation is not independently verified ([record §10](../platform/ca-ms-03/implementation-record.md#invariants)).
 

@@ -1,6 +1,6 @@
 # CA-MS-03 process roles: startup, shutdown and local synthetic execution
 
-**Status:** pending integration (draft PR #57). Synthetic data and a local disposable database only. These are separately runnable OS processes. They are not deployment manifests, production orchestration or a service mesh, and they add no public endpoint. Implementation: `src/cloud_autopsy/app/roles.py`. Launcher: `tools/platform_role.py`. Feature: CA-FEAT-FND-007.
+**Status:** integrated (PR #57, `b71e41c`, 2026-12-10). Synthetic data and a local disposable database only. These are separately runnable OS processes. They are not deployment manifests, production orchestration or a service mesh, and they add no public endpoint. Implementation: `src/cloud_autopsy/app/roles.py`. Launcher: `tools/platform_role.py`. Feature: CA-FEAT-FND-007.
 
 ## 1. Roles
 

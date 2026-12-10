@@ -334,7 +334,7 @@ Each milestone records eleven fields: objective, features, dependencies, prerequ
 | Security implications | Tenant key introduced before any customer data exists; new database roles least-privilege; row-level security as one layer only |
 | Acceptance criteria | Contract profiles 1 to 5, rule profiles 1 to 4 and migrations 0001 to 0010 byte-identical; all existing tests and kind jobs green; new migrations additive; queue, adapter protocol 0.1, resource identity and type registry 0.1 with vectors |
 | Verification | Existing CI plus new unit and integration tests; replay of all archived example bundles identical |
-| Current status | **In progress, not complete** (separate internal engineering GO, 2026-12-09): eleven work packages implemented on draft PR #57, including separately runnable process roles, real-process crash recovery and API and collector instrumentation; pre-integration defects corrected ([record §9](../platform/ca-ms-03/implementation-record.md#verification)); owner dispositions recorded: exporters to CA-MS-14, adapter isolation and escape verification to CA-MS-04, historical evidence-schema tenancy to CA-MS-18, provider capability verification to the provider adapter milestones; POSIX the provisional adapter-runtime platform ([record §12](../platform/ca-ms-03/implementation-record.md#completion-matrix)). **Ready for integration review**; not complete before integration and owner acceptance ([implementation record](../platform/ca-ms-03/implementation-record.md)) |
+| Current status | **Completed within the F-1 internal engineering scope** (owner acceptance 2026-12-10): integrated by PR #57 (merge commit `b71e41c`, push run 48493077246; full manual run 48490422045 on the approved head; 168 PostgreSQL tests); migration 0011 frozen; S-03-01 to S-03-12 open for specialist review; no deferred capability claimed. History: eleven work packages implemented on PR #57, including separately runnable process roles, real-process crash recovery and API and collector instrumentation; pre-integration defects corrected ([record §9](../platform/ca-ms-03/implementation-record.md#verification)); owner dispositions recorded: exporters to CA-MS-14, adapter isolation and escape verification to CA-MS-04, historical evidence-schema tenancy to CA-MS-18, provider capability verification to the provider adapter milestones; POSIX the provisional adapter-runtime platform ([record §12](../platform/ca-ms-03/implementation-record.md#completion-matrix)). ([implementation record](../platform/ca-ms-03/implementation-record.md#integration)) |
 | Release target | CA-REL-0 |
 | Outstanding risks | CA-PRISK-009, CA-PRISK-024, CA-PRISK-025 |
 
@@ -345,14 +345,14 @@ Each milestone records eleven fields: objective, features, dependencies, prerequ
 | Objective | Raise SSDLC controls to platform level before external code and data arrive |
 | Features | CA-FEAT-FND-005, CA-FEAT-FND-006, CA-FEAT-FND-010, CA-FEAT-FND-012, CA-FEAT-FND-013, CA-FEAT-PSEC-001, CA-FEAT-PSEC-005 |
 | Dependencies | CA-MS-01, CA-MS-03 |
-| Prerequisites | Security reviewer named (mandatory; unchanged by the F-1 staged exception), plus every other applicable specialist approval |
+| Prerequisites | Security reviewer named (mandatory; unchanged by the F-1 staged exception), plus every other applicable specialist approval. **Proposed, not effective:** amendment F-2 would allow a separate synthetic-only internal engineering GO before the appointment and move the reviewer gate to CA-MS-04 acceptance and the start of CA-MS-05 onwards ([F-2](../platform/ca-ms-04/governance-amendment-f2.md)) |
 | Architecture decisions | CA-PAD-003, 009 |
 | Security implications | Advisory scanning and provenance (CA-P2-001/D6 and D9); database TLS; retention, purge and audit log foundations; platform threat model |
 | Acceptance criteria | Advisory scanning in CI; signed build artifacts; database TLS; purge and tombstones for the existing store (CA-DEC-005 as dispositioned); audit log module; threat model with PTB boundaries reviewed |
 | Verification | CI checks; CA-TEST-SEC-005, 007 and 008 extended |
-| Current status | Proposed |
+| Current status | Proposed. Preparation recorded 2026-12-10 (documentation only): F-2 proposal, AI-assisted review CA-AIR-001, proposed threat model and work packages P0 to P12 ([record](../platform/ca-ms-04/README.md)). Not started; no GO |
 | Release target | CA-REL-0 |
-| Outstanding risks | CA-PRISK-004 |
+| Outstanding risks | CA-PRISK-004; carried from CA-MS-03: CA-PRISK-024, CA-PRISK-025 and S-03-01 to S-03-12 |
 
 ### CA-REL-1 Internal engineering MVP
 

@@ -1,6 +1,6 @@
 # CA-MS-03 implementation record
 
-**Status: IN PROGRESS; NOT INTEGRATED; NOT ACCEPTED; MILESTONE NOT COMPLETE.** The work exists only on branch `feat/ca-ms-03-platform-core` (draft PR #57), under the separate internal engineering GO of 2026-12-09 and the staged exception F-1 ([CA-MS-01 dispositions](../ca-ms-01/dispositions.md#f-1)). Synthetic data only. No statement here is an independent verification, a security acceptance or a claim of production or commercial readiness.
+**Status: INTEGRATED AND ACCEPTED; COMPLETED WITHIN THE F-1 INTERNAL ENGINEERING SCOPE (2026-12-10)**, see [§17](#integration). Sections 1 to 16 are the record as written before integration and are unchanged; where they say "pending integration", the qualifier is lifted by §17. Originally: in progress, not integrated, not accepted. The work was built on branch `feat/ca-ms-03-platform-core` (PR #57), under the separate internal engineering GO of 2026-12-09 and the staged exception F-1 ([CA-MS-01 dispositions](../ca-ms-01/dispositions.md#f-1)). Synthetic data only. No statement here is an independent verification, a security acceptance or a claim of production or commercial readiness.
 
 Plan, baseline inventory and pinned hashes: [README.md](README.md).
 
@@ -524,3 +524,19 @@ Reviewed head `3d373e7`. Each finding was first reproduced against that head, th
 ### C. Verification
 
 CI results for the final head are in the PR #57 description, since a commit cannot cite its own runs.
+
+## <a id="integration"></a>17. Integration and owner acceptance (2026-12-10)
+
+| Item | Record |
+|---|---|
+| Pull request | PR #57, marked ready and merged 2026-12-10 with a normal merge commit pinned to the reviewed head; branch kept |
+| Reviewed head | `328d9d13207224abe09ded347773fa93451b5664` |
+| Merge commit | `b71e41c4e17cda7411453d38e69e585320d98f51`, parents `e98b59ef0316a6fd6674ebaf864a932b60a74f91` and `328d9d13207224abe09ded347773fa93451b5664`; tree identical to the reviewed head |
+| Preservation | Tags `ca/main-before-integration-e98b59e` and `ca/pr-57-328d9d1`; all-refs backup bundle verified, with its SHA-256 kept beside it |
+| CI | Pull-request run 48490399739 and full manual run 48490422045 on the reviewed head (8 of 8 each); push run 48493077246 on `main` (`offline-checks` and `db-integration` passed; the six kind and kit jobs are skipped on push by design); 168 PostgreSQL tests |
+| Preserved | Contract profiles 1–5, rule profiles 1–4, migrations 0001–0010, the six replay digests, candidate `7796c08` and its manifest, archived evidence, all earlier tags, PR #14, D12, T1–T7, S1–S2, CA-DEC-006 (Proposed) |
+| Owner acceptance | CA-MS-03 accepted as completed within its authorized F-1 internal engineering scope. Deferred capabilities are not marked implemented |
+| Migration `0011` | Frozen. Later schema corrections are new additive migrations |
+| Deferrals | Adapter OS identity, network isolation, filesystem confinement and escape verification → CA-MS-04; external observability exporters → CA-MS-14; historical evidence-schema tenancy → CA-MS-18; provider-specific capability verification → the provider adapter milestones |
+| Open | S-03-01 to S-03-12 (reconciled, not accepted, in [CA-AIR-001 §4](../ca-ms-04/reviews/CA-AIR-001-deepseek.md#s-03)); CA-MS-01 Stage 2; CA-MS-02 |
+| Not claimed | Production readiness, independently verified tenant isolation, commercial security acceptance |

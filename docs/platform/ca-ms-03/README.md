@@ -6,7 +6,7 @@
 | Features | CA-FEAT-FND-007, FND-008, FND-009, FND-011, ING-001, ING-003, URM-001, URM-002 |
 | Approved baseline | `e98b59ef0316a6fd6674ebaf864a932b60a74f91` (PR #56 integration) |
 | Branch | `feat/ca-ms-03-platform-core` |
-| Status | **In progress (draft PR). Not integrated, not accepted.** |
+| Status | **Completed within the F-1 internal engineering scope** (integrated by PR #57, merge commit `b71e41c`, 2026-12-10; [record](implementation-record.md#integration)). Originally: in progress (draft PR), not integrated, not accepted |
 | Data | Synthetic only. No real provider, account, credential, customer or production data. |
 | Evidence record | [implementation-record.md](implementation-record.md) |
 
