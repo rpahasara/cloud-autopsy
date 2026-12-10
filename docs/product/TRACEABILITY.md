@@ -442,9 +442,9 @@ Checked for every feature and milestone:
 
 Result: no violations. Cross-track dependencies, which are allowed but constrain scheduling, are listed in [MASTER-ROADMAP §5](MASTER-ROADMAP.md#dependency-analysis).
 
-## <a id="ca-ms-03-evidence"></a>6. CA-MS-03 verification evidence (pending integration)
+## <a id="ca-ms-03-evidence"></a>6. CA-MS-03 verification evidence (integrated)
 
-Evidence for the CA-MS-03 features on draft PR #57, against the acceptance criteria in §2. "Met" means met by developer-authored tests on that branch; nothing here is independent verification. Details and limitations: [CA-MS-03 implementation record](../platform/ca-ms-03/implementation-record.md); deferred criteria and their proposed receiving milestones: [record §12](../platform/ca-ms-03/implementation-record.md#completion-matrix).
+Evidence for the CA-MS-03 features, integrated by PR #57 (merge commit `b71e41c`, 2026-12-10), against the acceptance criteria in §2. "Met" means met by developer-authored tests in this repository's CI; nothing here is independent verification. Details and limitations: [CA-MS-03 implementation record](../platform/ca-ms-03/implementation-record.md); deferred criteria and their proposed receiving milestones: [record §12](../platform/ca-ms-03/implementation-record.md#completion-matrix).
 
 | Feature | Acceptance criterion (§2) | Evidence | Result |
 |---|---|---|---|
@@ -456,3 +456,7 @@ Evidence for the CA-MS-03 features on draft PR #57, against the acceptance crite
 | ING-003 | Own OS identity, no inbound network, outbound allowlist; escape tests fail | `test_adapter_runtime.py` (process, bounded total runtime, cleanup, interruption, environment) | Partial, POSIX only, not a sandbox: OS identity, network isolation, filesystem confinement and escape verification deferred to CA-MS-04 by owner disposition |
 | URM-001 | Identity vectors pass in Python and an independent checker | `test_resource_identity.py`; `independent/resource_identity_check.py` (50 vectors) | Met with synthetic vectors |
 | URM-002 | Exact-version registry; unknown types rejected | `test_resource_registry.py` | Met; capabilities declared, not verified (provider-specific verification in the provider adapter milestones) |
+
+## <a id="ca-ms-04-preparation"></a>7. CA-MS-04 preparation (2026-12-10, documentation only)
+
+No CA-MS-04 acceptance criterion is met. The proposed mapping of work packages P0 to P12 to the CA-MS-04 features, requirements, risks, decisions and acceptance criteria is in the [CA-MS-04 plan](../platform/ca-ms-04/implementation-plan.md#packages), and the proposed adversarial tests are in its [test plan](../platform/ca-ms-04/implementation-plan.md#test-plan). PSEC-001 ("reviewed by the named security reviewer") is not met by the AI-assisted review CA-AIR-001. Under F-2 (approved with amendments, not yet effective), CA-MS-04 statuses are kept separate: internal engineering completed, security acceptance outstanding, real infrastructure integration authorized, external deployment authorized.

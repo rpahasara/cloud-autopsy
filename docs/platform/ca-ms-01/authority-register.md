@@ -82,6 +82,7 @@ None of these exists for any role in §2 today.
 - CA-MS-03 is internal restructuring on synthetic data, with contract profiles, rule profiles and migrations 0001 to 0010 byte-identical;
 - CA-MS-03 admits no new third-party dependency, uses no real credential, contacts no external system and changes no CI workflow or branch protection;
 - CA-MS-04 keeps "security reviewer named" as a hard prerequisite, and every milestone that touches real clusters, clouds, credentials or customer data (CA-MS-05 onwards) depends on CA-MS-04, so it stays blocked;
+  - *Addendum (2026-12-10):* F-2, approved with amendments and not yet effective, would supersede this point for synthetic-only internal engineering GOs only ([F-2](../ca-ms-04/governance-amendment-f2.md)). The AI rule at the top of this register is unchanged.
 - no gate (D, I, E, S1, S2) is treated as passed, and D12 stays locked;
 - CA-MS-03's own security-relevant work (tenant key, database roles) is reviewed retrospectively in CA-MS-04's threat model before any external data.
 

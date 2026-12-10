@@ -117,6 +117,8 @@ No milestone implementation is authorized by these dispositions.
   8. security-sensitive changes recorded for subsequent specialist review.
 - **Unchanged:** CA-MS-04 keeps its mandatory security-reviewer prerequisite and every other applicable specialist approval. Stage 2 obligations cannot be silently waived, or deferred in a way that removes their downstream gates. CA-MS-02 remains blocked under its protocol. CA-REL-4 independent evaluation remains mandatory. D12 remains locked.
 
+**Addendum (2026-12-10): F-2.** The product owner approved amendment F-2 with amendments on 2026-12-10. **It is not yet effective**: it takes effect only after controlled integration of its record into `main` and owner acceptance. On effect, the CA-MS-04 clause above is replaced by [F-2 §5](../ca-ms-04/governance-amendment-f2.md#prerequisite), and the first row of §6 binds at CA-MS-04 security acceptance and Tier 2 authorization instead of at the CA-MS-04 start. The text above is kept as recorded.
+
 ## <a id="stage-2"></a>6. Remaining Stage 2 blockers
 
 | Blocker | Needed for | Blocks |
