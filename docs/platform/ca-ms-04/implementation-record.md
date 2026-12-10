@@ -1,0 +1,307 @@
+# CA-MS-04 Security and supply-chain foundation: implementation record
+
+**Status: IMPLEMENTATION IN PROGRESS ON A DRAFT BRANCH; NOT INTEGRATED; NOT ACCEPTED.** This is synthetic-only internal engineering at F-2 Tier 1. The four statuses are kept apart and none implies another:
+
+| Status | State |
+|---|---|
+| Implementation | P0–P12 implemented as described in [§3](#packages). Exceptions: items blocked on tool dispositions, and the deferred controls in [§14](#blockers) |
+| Internal verification | Automated tests on the CI runner, listed one by one in [§12](#at). AI-assisted, **not independent** |
+| Specialist acceptance | **None.** No security, database/privacy or licensing reviewer is appointed. The S-03-01 to S-03-12 items remain **open** |
+| Owner acceptance | **Not given.** CA-MS-04 is **not** internally completed. No merge without separate controlled integration approval |
+
+## <a id="summary"></a>1. Summary
+
+| Field | Value |
+|---|---|
+| Authorization | Owner's "GO — CA-MS-04 Security and Supply-chain Foundation", 2026-12-10 |
+| Baseline | `main` at `b1c6d6454a2f25ac80ae023fc402d77a25a47980` |
+| Branch | `feat/ca-ms-04-security-foundation`, draft [rpahasara/cloud-autopsy#59](https://github.com/rpahasara/cloud-autopsy/pull/59) |
+| Head | see [§15](#ci) (the record cannot carry the SHA of the commit that contains it) |
+| Prepared with | AI assistance (Claude). Not an authority and not an independent reviewer |
+
+## <a id="f2"></a>2. F-2 activation, X-EVAL and tool dispositions
+
+**F-2 is effective.** It was integrated by PR #58 with merge commit `b1c6d6454a2f25ac80ae023fc402d77a25a47980`. Push CI run 48548901705 succeeded. Owner acceptance was given on 2026-12-10. Earlier records that say "approved, not yet effective" are historical. The current-status lines in the product documents are updated in this change.
+
+**X-EVAL** is approved as a restricted framework under F-2 §5.2. All six committed conditions remain mandatory: disposable synthetic-only environments; no real credentials, repository secrets or write tokens; appropriately licensed tools only; evaluation is not admission, shipping approval, required-CI adoption or specialist acceptance; exact versions, sources, checksums, licences, privileges, dependencies and endpoints are recorded; and a version-specific disposition is required before execution.
+
+| TR | Disposition (GO §3) | State in this change |
+|---|---|---|
+| TR-01 OpenSSL | Runner or approved-image OpenSSL, test certificates only, disposable CAs | **Used.** Runner OpenSSL 3.0.13 (30 Jan 2024) at `/usr/bin/openssl`, recorded by the TLS test at run time. CAs and keys are created in a temporary directory per run and deleted with it. No key enters Git, logs or artifacts. The one embedded PEM is a public CA certificate whose key was discarded |
+| TR-02 Sandbox | Restricted evaluation; prefer nsjail; compare; no shipped dependency | **First-party prototype implemented** ([§7](#isolation)). It uses kernel interfaces through the standard library and admits no dependency. nsjail is **not executed**: its selection record awaits a version-specific disposition ([§10](#tools)). Bubblewrap is compared on paper only |
+| TR-03 Advisory scanning | Restricted evaluation of pip-audit and OSV-Scanner | **Not executed.** Selection records await version dispositions. Local synthetic fixtures only ([§10](#tools)) |
+| TR-04 History secret scanning | Gitleaks offline; propose a version | **Not executed.** Version proposal recorded; awaits disposition. GitHub secret scanning and push protection **not enabled** |
+| TR-05 Image SBOM | Prefer Syft on digest-pinned images | **Not executed.** The source/inventory CycloneDX SBOM is kept and is distinguished from an image SBOM |
+| TR-06 Signing | Disposable Cosign evaluation | **Not executed.** Every artifact is recorded as **unsigned**. No OIDC permission, key, transparency-log entry or release |
+| TR-07 PgBouncer | Deferred; direct connections | **Deferred.** Pooling requirements are in [§14](#blockers) |
+
+No new runtime dependency is admitted and no shipped component is approved.
+
+## <a id="packages"></a>3. Work package status
+
+| WP | Scope | Implementation | Internal verification |
+|---|---|---|---|
+| P0 | Threat model active for internal use; 25 findings and CA4-OBS-01 reconciled | Done ([§5](#findings); [threat model](threat-model.md)) | Inspection; source report SHA-256 unchanged |
+| P1 | CA4-OBS-01 fix (`0012`), credential separation, migration window, error codes, tenant contamination, privilege regressions | Done | AT-01 to AT-07b, AT-30 on PostgreSQL 18.6 |
+| P2 | Verified TLS (`ssl_context`), no plaintext fallback, development mode labelled | Done | AT-08 (7 cases), AT-08b |
+| P3 | Linux adapter isolation, fail closed | First-party evaluation prototype; dedicated OS identity **not** provided | AT-09, AT-10 (partial: setuid), AT-11, AT-14, AT-31 |
+| P4 | Network denial; CPU, memory, process and descriptor bounds | Done in the prototype; aggregate disk use bounded per file only | AT-12, AT-13 |
+| P5 | Credential loading on opened objects; separate directories; descriptor isolation; registry 0.2 | Done | AT-06, AT-14, AT-15, AT-29 |
+| P6 | Event allowlists, redaction kept, bounded cardinality, canaries | Done | AT-16, AT-17 |
+| P7 | Versioned hash-chained audit log; separate privileges; verifier; relay vs consumer | Done (`0013`) | AT-18, AT-19, AT-21 |
+| P8 | Retention, purge, tombstones, honest replay | Done (`0014`) | AT-20, AT-22, concurrency and re-delivery tests |
+| P9 | Inventory owners, import boundaries, advisory evidence states | Done; scanners blocked on dispositions | Tool tests; AT-23 and AT-24 **blocked** |
+| P10 | Reproducible synthetic artifact and provenance; unsigned recorded as unsigned | Done; signing blocked | AT-25 **partial** (no signature) |
+| P11 | Disclosure process without a claimed channel | Draft ([process](vulnerability-disclosure-process.md)) | Inspection |
+| P12 | AT plan, fuzzing, review packages | Done; external reviews not performed | AT-26, AT-27; AT-28 **prepared, not performed** |
+
+## <a id="migrations"></a>4. Additive migrations
+
+Migrations `0001` to `0011` are byte-identical to the baseline (verified with `git diff b1c6d64`). The new migrations are applied in order, and each is additive:
+
+| Migration | Change |
+|---|---|
+| `0012_job_insert_initial_state.sql` | Table-level `INSERT` on `ca_platform.job` revoked from `ca_platform_app`. Column-level `INSERT` granted only for the caller-supplied columns. A `BEFORE INSERT` trigger refuses any non-initial state, attempts, lease, error or completion (42501) |
+| `0013_platform_audit.sql` | Schema `ca_audit`: `record` (`ca-audit-record/0.1-provisional`, closed event types, SHA-256 chain) and `checkpoint`. `append` is a SECURITY DEFINER function under a chain lock. No UPDATE or TRUNCATE by anyone. DELETE happens only in `purge_before`, which records its boundary first. Job transitions are audited by an `AFTER UPDATE` trigger |
+| `0014_lifecycle_purge_tombstones.sql` | Schema `ca_lifecycle`: data classes, provisional policies, a minimized tombstone, `mark`, `purge` and an engine-readable tombstone state view. The append-only guards of `evidence_version`, `evidence_binding_record` and `acquisition_batch` are replaced by a guard that still forbids everything except the purge transitions made inside `purge`. Re-delivery of purged content is refused |
+
+## <a id="findings"></a>5. Finding reproduction and remediation matrix (P0)
+
+Classes follow the GO: **RD** reproduced defect, **AL** architectural limitation, **MIT** mitigated, **DR** deferred requirement, **INC** incorrect, **UH** unverified hypothesis, **FO** future obligation. The CA-AIR-001 matrix is unchanged; this table records the state after implementation.
+
+| ID | Threat and component | Class now | Control and evidence | Residual risk |
+|---|---|---|---|---|
+| CA4-OBS-01 | `ca_platform_app` inserts a job in a non-initial state | **RD → fixed** | AT-04a reproduced it at `0001`–`0011` (all six non-initial inserts accepted). `0012` fix; AT-04b shows all refused (42501), with legitimate enqueue intact | Low |
+| ARCH-01 | Adapter coverage is asserted | AL | Labelled `adapter_asserted`; AT-27 | Unchanged by design |
+| ARCH-02 | Process separation is not a sandbox | MIT (partial) | Isolation launcher ([§7](#isolation)); secure mode requires it | Medium: no dedicated uid; not specialist-verified |
+| RLS-01 | App role can select any tenant | AL | Documented limitation; AT-01 shows it; AT-03 catches contamination | High for a compromised app role; **not accepted** (B-06) |
+| RLS-02 | Context survives pooled reuse | MIT | Transaction-local; AT-03 refuses a leftover context; PgBouncer deferred (TR-07) | Low (direct connections) |
+| ROLE-01 | Worker sets `completed_at` early | INC | Already constrained by `0011`; AT-05 regression | — |
+| ROLE-02 | Migrator reaches owner authority | MIT | Controlled window: LOGIN and `SET` membership only inside it; closure terminates sessions and verifies (AT-07, AT-07b); separate credential directory (AT-06) | Medium: owner-level DDL is inherent |
+| PROC-01 | Escape hatch is fail-open | MIT | Refused in secure mode and with isolation (AT-31, AT-11) | Low |
+| PROC-02 | No CPU, memory or process limits | MIT | rlimits and seccomp process denial (AT-13) | Low–Medium: disk bounded per file only |
+| NET-01 | Unrestricted adapter network | MIT | seccomp denies every socket family; Landlock TCP rules (AT-12) | Low on supported hosts |
+| CRED-01 | Database socket reaches the adapter | MIT | AT-14 with a live PostgreSQL connection, with and without isolation | Low |
+| CRED-02 | Password files unchecked | **Fixed** | `credentials.read_secret` on opened objects (AT-29) | Low |
+| VAL-01 | Coverage not checked against resources | INC | Remedy rejected (empty inventories). AT-27 | — |
+| VAL-02 | No per-tenant quotas | FO | Per-job limits only | Medium, later milestone |
+| ID-01 | Misclassified immutable type | MIT | `generation` mandatory; AT-26 identity fuzzing | Low |
+| ID-02 | Unsalted digest reversible | MIT | Registry 0.2 refuses `digest` (AT-15). 0.1 kept for history | Low for 0.2; 0.1 documents still carry digests |
+| QUEUE-01 | Error codes not allowlisted | **Fixed** | Closed vocabulary with retryability classes (AT-30) | Low |
+| QUEUE-02 | Relay self-asserts publication | MIT | `reconcile_delivery` separates acknowledgement from consumer delivery (AT-19) | Medium: needs consumer ledgers |
+| LOG-01 | Pattern redaction incomplete | MIT | Event-specific allowlists plus redaction (AT-16, AT-17) | Low |
+| LOG-02 | `tenant_ref` stable | AL | Documented as pseudonymous, not anonymous | Low internally; revisit before export |
+| SC-01 | No signature verification | DR | Unsigned provenance recorded as unsigned; signing blocked (TR-06) | Medium |
+| SC-02 | Uninventoried imports | MIT | Existing check, plus the ctypes boundary | Low |
+| CI-01 | Workflow controls unverified | DR | No workflow change in this GO; proposals only ([§14](#blockers)) | Low |
+| TLS-01 | No verified TLS | **Fixed** | `ssl_context` with CA, chain and hostname verification and a protocol minimum; no fallback (AT-08, AT-08b) | Low in secure mode; development mode is labelled plaintext |
+| AUDIT-01 | No audit log | MIT | `0013` and verifier (AT-18, AT-21) | Medium: no external trusted checkpoint |
+| CLOUD-01 | No provider boundary | FO | Out of synthetic scope (CA-PAD-009) | — |
+
+No finding is classified UH. Every specialist requirement from CA-AIR-001 is kept.
+
+## <a id="db"></a>6. Database privilege and TLS verification
+
+- **Privileges.** These are verified on PostgreSQL 18.6 (pinned digest image):
+  - AT-04a, AT-04b and AT-05.
+  - AT-30: an unregistered error code, or an inconsistent retry flag, is refused before any statement.
+  - AT-03: tenant contamination.
+  - AT-07 and AT-07b: closure terminates the remaining sessions and records `{login: false, owner_set: false, backends: 0}`.
+  - AT-01: limitation shown, not "fixed".
+  - Isolation against a compromised application role is **not claimed**.
+- **TLS (P2).** Development behaviour was observed before any change, not assumed: server `ssl=off`, session `ssl=False` (AT-08b). Secure mode was then verified against a disposable TLS server: TLSv1.3, `TLS_AES_256_GCM_SHA384`, verified loopback by IP and by name. Refused:
+  - wrong CA;
+  - wrong hostname;
+  - expired certificate;
+  - TLS-off server;
+  - forced downgrade below the configured minimum.
+
+  There is no plaintext fallback.
+
+## <a id="isolation"></a>7. Sandbox and resource-control evidence (P3, P4)
+
+The launcher is `worker/isolation.py`. It is an evaluation prototype and **not** specialist-verified containment. It applies these controls in order:
+
+1. Refuses to run as root or with any capability.
+2. Sets rlimits (512 MiB address space, CPU seconds, 32 descriptors, 16 MiB per file, no core).
+3. Sets `umask 077`, a parent-death signal and non-dumpable.
+4. Sets `no_new_privs`.
+5. Applies Landlock: read-only interpreter, libraries and adapters directory; read-write only the private working directory; execute only for the interpreter directory and the ELF loader; TCP denied on ABI 4 and later.
+6. Applies seccomp: kills foreign-architecture and x32 calls; denies `socket` and `socketpair`, process creation (`clone` without `CLONE_THREAD`, `fork`, `vfork`; `clone3` returns ENOSYS), `ptrace`, `process_vm_*`, `bpf`, `perf_event_open`, `userfaultfd`, `io_uring_setup`, `unshare`, `setns`, `mount` and the key-ring calls.
+7. Verifies the result, then `execve`s the adapter.
+
+Any failure exits 121, which becomes the typed `isolation_unavailable` outcome.
+
+- **Host:** the CI runner (Ubuntu 24.04, x86_64) reported Landlock ABI 8, seccomp, non-root and no capabilities. Where prerequisites are missing, the containment tests are **skipped with the missing list** and never reported as passing. On such hosts the runtime refuses secure-mode execution (AT-11).
+- **Positive controls:** each isolated probe is paired with an unisolated control on the same target. The control shows that the listener, the credential file and the worker's `/proc` entry are reachable without isolation.
+- **Bounded probes:**
+  - one connection attempt per target;
+  - allocation capped at 512 MiB against a 256 MiB limit;
+  - 64 descriptors against a limit of 32;
+  - one fork;
+  - a CPU loop ended by `RLIMIT_CPU` (1 s) within 5 s.
+
+  No uncontrolled exhaustion workload runs.
+- **Not provided:** a dedicated OS identity per adapter (this needs a privileged launcher or a pre-created account); aggregate disk quota; specialist escape testing. A setuid bit on the adapter's own file is not prevented. `no_new_privs` makes it ineffective (AT-10 partial).
+
+## <a id="credentials"></a>8. Credential protection and leakage
+
+- **`credentials.read_secret`.** It opens the directory with `O_NOFOLLOW|O_DIRECTORY` and the file relative to that descriptor with `O_NOFOLLOW`. Checks are made with `fstat` on the opened objects:
+  - owner;
+  - mode;
+  - regular file;
+  - one link;
+  - size bound;
+  - printable content.
+
+  Every refusal names its check (AT-29, on Linux).
+- **Credential separation.** The runtime and migration credential directories are separate. A runtime process refuses to start when given a migration credential (AT-06).
+- **Leakage.** Canaries were tested across environment, adapter results, stderr, API headers, native payloads, database errors, queue and audit events (AT-17). Instrumentation does not change results.
+
+## <a id="audit"></a>9. Audit and lifecycle verification (P7, P8)
+
+**Audit (P7).**
+
+- Job transitions are appended in the same transaction as the transition. Migration-window transitions are recorded through a callback.
+- Direct writes are refused for every role. The owner cannot UPDATE or TRUNCATE records.
+- The verifier recomputes every digest independently in Python:
+  - Modification, deletion and reordering are reported at the exact position (AT-18).
+  - Tail truncation, rollback and a whole-chain rewrite are **not** detected without a separately trusted checkpoint. They are detected with one. Both behaviours are tested and documented: a chain without an external anchor is **not** described as protection against a privileged rewrite.
+- Retention purge verifies from its recorded boundary (AT-21).
+- The relay's acknowledgement is distinguished from consumer delivery (AT-19).
+
+**Lifecycle (P8).** Policies are provisional; CA-DEC-005 is Proposed.
+
+- A run must be marked before purge. A run within its retention period cannot be marked.
+- Purge removes every stored payload copy and verifies the result in the same transaction.
+- Replay of a purged run raises `EvidencePurgedByPolicy`. A damaged payload without a tombstone raises `EvidenceCorrupt` (AT-20).
+- Payloads shared with an unmarked run are kept.
+- The lifecycle role cannot delete or update directly (AT-22).
+- A replay snapshot taken before a concurrent purge stays consistent.
+- Re-delivery of identical purged evidence is refused (55000) rather than silently linked. A verified restore path is deferred.
+- All destructive tests run on disposable synthetic databases. No sealed evidence or archived bundle is rewritten.
+
+## <a id="tools"></a>10. Tool evaluation and approval records
+
+| Tool | Proposed exact version and source | Licence | Privileges and endpoints | State |
+|---|---|---|---|---|
+| nsjail | `3.6` (github.com/google/nsjail, latest release 2026-03-18); build from the tagged source with its checksum | Apache-2.0 | Needs user namespaces or root; no network | Selection record only; **awaiting version disposition**; not executed |
+| Bubblewrap | Compared on paper | LGPL-2.0-or-later (licence approval outstanding) | setuid or user namespaces | **Not executed** (GO §3 TR-02) |
+| First-party launcher | In repository, standard library | Project licence | Unprivileged; no endpoint | Implemented and tested; evaluation only |
+| pip-audit | `v2.10.1` (github.com/pypa/pip-audit, 2026-06-10); PyPI wheel with hash | Apache-2.0 | Contacts the PyPI/OSV advisory API with package names and versions only | Awaiting disposition; not executed |
+| OSV-Scanner | `v2.7.1` (github.com/google/osv-scanner, 2026-11-09); release binary with checksum | Apache-2.0 | Contacts api.osv.dev | Awaiting disposition; not executed |
+| Gitleaks | `v8.30.1` (github.com/gitleaks/gitleaks, 2026-03-21); release binary with checksum (**proposed for T7**) | MIT | Offline | Awaiting disposition; not executed |
+| Syft | `v1.57.2` (github.com/anchore/syft, 2026-11-16); release binary with checksum | Apache-2.0 | Reads pinned images locally | Awaiting disposition; not executed |
+| Cosign | `v3.1.6` (github.com/sigstore/cosign, 2026-11-25); release binary with checksum | Apache-2.0 | Ephemeral keys only; no Rekor upload | Awaiting disposition; not executed |
+
+The versions are each project's latest GitHub release as read through the GitHub API on 2026-12-10. They are proposals for the owner's version-specific disposition, not approvals. Licences, checksums, dependencies and endpoints are to be confirmed from the release itself before any execution. Nothing was downloaded.
+
+**AT-11b comparison.**
+
+| Mechanism | Strengths | Weaknesses | Notes |
+|---|---|---|---|
+| nsjail | Mature; namespaces, cgroups and seccomp-bpf in one tool | Native binary to build and maintain; namespaces may be restricted on Ubuntu 24.04 (AppArmor user-namespace restriction) | — |
+| Bubblewrap | Small; widely used | Similar namespace dependency | Licence approval outstanding |
+| First-party launcher | No dependency; runs unprivileged on the CI runner | No identity change; no cgroups or namespaces; maintained by the project | Preferred as the evaluation baseline until a specialist reviews the options |
+
+## <a id="artifacts"></a>11. Artifact integrity and SBOM evidence (P10)
+
+- `tools/supply_chain/evidence.py build` writes a deterministic source artifact and a `ca-build-provenance/0.1` record, and `verify` checks them. The build is uncompressed ustar with sorted entries, mtime 0, uid and gid 0, mode 0644, `__pycache__` excluded, and LF content.
+- The record holds:
+  - source commit;
+  - inventory digest;
+  - source SBOM digest (`source_inventory_cyclonedx`, **not** an image SBOM);
+  - Python version and implementation;
+  - configuration;
+  - artifact digest and size;
+  - `signature: unsigned`.
+- Tests:
+  - Reproducibility (byte-identical rebuild).
+  - A one-byte artifact change is rejected.
+  - A one-byte SBOM change is rejected.
+  - A record for another artifact is rejected.
+  - A record that claims a signature is rejected, because this tool cannot verify one.
+- Nothing is published. No production-provenance claim is made. Commit history is not rewritten, and no signed-commit requirement is introduced.
+- The final head's artifact and SBOM digests are in [§15](#ci).
+
+## <a id="at"></a>12. Acceptance-test results
+
+| AT | Result | Where |
+|---|---|---|
+| AT-01 | Limitation demonstrated (as specified) | `test_ca_ms04_db` |
+| AT-02 | Pass | `test_ca_ms04_p1_p2_p5` |
+| AT-03 | Pass | `test_ca_ms04_db` |
+| AT-04a | Defect reproduced at baseline | `test_ca_ms04_db` |
+| AT-04b | Pass after `0012` | `test_ca_ms04_db` |
+| AT-05 | Pass | `test_ca_ms04_db` |
+| AT-06 | Pass | `test_ca_ms04_p1_p2_p5` |
+| AT-07 | Pass | `test_ca_ms04_db` |
+| AT-07b | Pass | `test_ca_ms04_db` |
+| AT-08 | Pass (7 cases) | `test_ca_ms04_tls_db` |
+| AT-08b | Pass (observation recorded) | `test_ca_ms04_db`, `test_ca_ms04_tls_db` |
+| AT-09 | Pass on the CI runner (specialist acceptance outstanding) | `test_ca_ms04_p3_p4` |
+| AT-10 | **Partial**: writes outside the working directory and ptrace refused; a setuid bit can be set but does not elevate | `test_ca_ms04_p3_p4` |
+| AT-11 | Pass | `test_ca_ms04_p3_p4` |
+| AT-11b | Comparison recorded ([§10](#tools)); prototypes other than the first-party launcher not executed | This record |
+| AT-12 | Pass on the CI runner | `test_ca_ms04_p3_p4` |
+| AT-13 | Pass on the CI runner (memory, descriptors, processes, CPU) | `test_ca_ms04_p3_p4` |
+| AT-14 | Pass, with a live PostgreSQL connection, with and without isolation | `test_ca_ms04_descriptor_db`, `test_ca_ms04_p3_p4` |
+| AT-15 | Pass | `test_ca_ms04_registry_v2` |
+| AT-16 | Pass | `test_ca_ms04_p6` |
+| AT-17 | Pass | `test_ca_ms04_p6` |
+| AT-18 | Pass | `test_ca_ms04_audit_lifecycle_db` |
+| AT-19 | Pass | `test_ca_ms04_audit_lifecycle_db` |
+| AT-20 | Pass | `test_ca_ms04_audit_lifecycle_db` |
+| AT-21 | Pass | `test_ca_ms04_audit_lifecycle_db` |
+| AT-22 | Pass | `test_ca_ms04_audit_lifecycle_db` |
+| AT-23 | **Blocked** (scanner disposition). Local advisory-evidence states tested instead; that is not AT-23 | `test_evidence` |
+| AT-24 | **Blocked** (Gitleaks disposition) | — |
+| AT-25 | **Partial**: artifact and SBOM alteration rejected by unsigned provenance; signature verification blocked | `test_evidence` |
+| AT-26 | Pass (seeded, bounded) | `test_ca_ms04_p12` |
+| AT-27 | Pass | `test_ca_ms04_p12` |
+| AT-28 | **Prepared, not performed** ([review packages](reviews/review-packages.md)) | — |
+| AT-29 | Pass on Linux (POSIX-only; skipped on Windows development machines) | `test_ca_ms04_p1_p2_p5` |
+| AT-30 | Pass | `test_ca_ms04_db`, `test_ca_ms04_p1_p2_p5` |
+| AT-31 | Pass | `test_ca_ms04_p1_p2_p5` |
+
+Every expected denial in these tests is paired with a positive control or a prerequisite check, so a missing prerequisite is never counted as a denial.
+
+## <a id="compat"></a>13. Historical replay and compatibility
+
+- The six `examples/bundles` replays, re-run on this branch, give the baseline digests: `f9934a8b`, `c95ad803`, `c9277c48`, `080a1cd3`, `58e15e48`, `98229e03`.
+- These are byte-identical to the baseline `b1c6d64`:
+  - migrations `0001`–`0011`;
+  - contracts, engine and core vectors;
+  - `examples/`;
+  - `.github/`;
+  - the original DeepSeek report (SHA-256 `f0a855142b7fdfbd56bcabfce597abaaeb424abfc8c3f4ff5d86c65d0bda4573`).
+- Registry 0.1 and its vector load unchanged. Contract profiles 1–5 and rule profiles 1–4 are unchanged.
+- Other preserved items: candidate `7796c08` and its manifest, PR #14, D12, T1–T7, S1–S2, CA-DEC-006 (Proposed), archived evidence and tags.
+- **Historical test expectations updated** (each marked "recorded for review" in the source):
+
+  | Test | Change |
+  |---|---|
+  | `test_postgres` | Migration count 11 → 14 |
+  | `test_db_offline` | Migration list appended |
+  | `test_platform_tenancy_db` | Last-applied migrations and upgrade list |
+  | `test_resource_registry` | Unknown-version example `0.2` → `0.3`, because `0.2` now exists |
+
+  No assertion was weakened or removed.
+
+## <a id="blockers"></a>14. Remaining blockers and deferred controls
+
+| ID | Item | Needed |
+|---|---|---|
+| B-03, B-04, B-05, B-06 | Security, database/privacy, licensing reviewers and High/Critical risk authority unappointed | Appointments. S-03-01 to S-03-12 stay open |
+| B-07 | Workflow changes: scanner jobs, scratch signing permissions, ruleset coverage | Separate owner approval naming each change. Proposals: (1) a non-required `advisory` job running `evidence.py advisory` on fixture evidence; (2) a scratch workflow with `id-token: write` for keyless Cosign evaluation only |
+| B-10 | X-1 to X-6 not executed (private reporting, secret scanning, push protection) | Separate authorization |
+| B-11 | Version-specific dispositions for nsjail, pip-audit, OSV-Scanner, Gitleaks, Syft and Cosign | Owner disposition per version |
+| D-01 | Dedicated OS identity per adapter; cgroup limits; aggregate disk quota | Privileged launcher design and specialist review |
+| D-02 | External trusted audit checkpoint (outside the database) | Design and key/storage decision |
+| D-03 | Verified restore path for purged evidence | CA-DEC-005 disposition |
+| D-04 | Connection pooling (TR-07). It must preserve transaction-local tenant context, refuse session state, and keep TLS verification to the server | Future pooling GO |
+| D-05 | Consumer-side delivery ledgers for real consumers | Later milestone |
+
+## <a id="ci"></a>15. CI results
+
+Filled in at the final head (see the pull request body for the authoritative list).
