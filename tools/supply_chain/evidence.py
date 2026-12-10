@@ -110,8 +110,9 @@ def provenance(root, artifact, source_commit, config=None):
     }
 
 
-def verify(artifact, record):
-    """Return the list of problems; empty means the artifact matches its unsigned record."""
+def verify(artifact, record, sbom=None):
+    """Return the list of problems; empty means the artifact (and the SBOM, when given) match the unsigned
+    record."""
     problems = []
     if not isinstance(record, dict) or record.get("schema") != PROVENANCE_SCHEMA:
         return ["provenance record has an unknown schema"]
@@ -119,6 +120,8 @@ def verify(artifact, record):
         problems.append("artifact digest does not match the provenance record")
     if record.get("artifact", {}).get("size") != len(artifact):
         problems.append("artifact size does not match the provenance record")
+    if sbom is not None and record.get("sbom", {}).get("digest") != sha256(sbom.replace(b"\r\n", b"\n")):
+        problems.append("SBOM digest does not match the provenance record")
     if record.get("signature", {}).get("status") != "unsigned":
         problems.append("the record claims a signature, which this tool cannot verify; rejected")
     return problems
@@ -136,6 +139,7 @@ def main(argv=None):
     v = sub.add_parser("verify")
     v.add_argument("artifact")
     v.add_argument("record")
+    v.add_argument("--sbom")
     args = parser.parse_args(argv)
     if args.command == "advisory":
         doc = None
@@ -158,7 +162,8 @@ def main(argv=None):
             fh.write(json.dumps(record, indent=2, sort_keys=True) + "\n")
         print(json.dumps({"artifact": record["artifact"], "sbom": record["sbom"]["digest"]}, sort_keys=True))
         return 0
-    problems = verify(Path(args.artifact).read_bytes(), json.loads(Path(args.record).read_bytes()))
+    problems = verify(Path(args.artifact).read_bytes(), json.loads(Path(args.record).read_bytes()),
+                      Path(args.sbom).read_bytes() if args.sbom else None)
     print("\n".join(problems) if problems else "artifact matches its unsigned provenance record")
     return 1 if problems else 0
 

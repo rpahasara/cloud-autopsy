@@ -418,8 +418,10 @@ def _first_party_targets(rel_parts, node):
     return out
 
 
-# CA-MS-04 P9: the only product module allowed a native interface (the isolation launcher, P3/P4).
-NATIVE_INTERFACE_MODULES = frozenset({"src/cloud_autopsy/worker/isolation.py"})
+# CA-MS-04 P9: the only product modules allowed a native interface: the isolation launcher (P3/P4) and the
+# synthetic test adapter, whose containment probe attempts ptrace to show that isolation refuses it.
+NATIVE_INTERFACE_MODULES = frozenset({"src/cloud_autopsy/worker/isolation.py",
+                                      "src/cloud_autopsy/worker/adapters/synthetic_adapter.py"})
 
 
 def _top_modules(node):

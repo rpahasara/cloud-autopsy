@@ -79,6 +79,14 @@ class ProvenanceTests(unittest.TestCase):
         tampered[1024] ^= 1
         self.assertIn("artifact digest does not match the provenance record", EV.verify(bytes(tampered), self.record))
 
+    def test_at25_altered_sbom_is_rejected(self):
+        sbom = (ROOT / "supply-chain" / "sbom.cdx.json").read_bytes()
+        self.assertEqual(EV.verify(self.artifact, self.record, sbom), [])
+        altered = bytearray(sbom)
+        altered[100] ^= 1
+        self.assertIn("SBOM digest does not match the provenance record",
+                      EV.verify(self.artifact, self.record, bytes(altered)))
+
     def test_record_for_another_artifact_is_rejected(self):
         other = EV.provenance(ROOT, self.artifact + b"\0" * 512, "0" * 40)
         self.assertTrue(EV.verify(self.artifact, other))
