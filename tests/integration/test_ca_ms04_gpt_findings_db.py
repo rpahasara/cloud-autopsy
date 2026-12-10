@@ -158,6 +158,60 @@ class MigrationWindowFaultTests(unittest.TestCase):
         self.assertEqual(migration_window.state(self.controller)["backends"], 0)
 
 
+    def test_an_unverifiable_closure_is_critical_and_prevents_further_use(self):
+        migration_window.open_window(self.controller)
+        faulty = FaultyController(self.controller, "REVOKE ca_owner FROM ca_migrator", persistent=True)
+        with self.assertRaises(migration_window.MigrationWindowCritical):
+            migration_window.close_window(faulty, wait_seconds=0.5)
+        self.assertTrue(migration_window.critical(self.controller))
+        with self.assertRaises(migration_window.MigrationWindowCritical):
+            migration_window.open_window(self.controller)
+        with self.assertRaises(migration_window.MigrationWindowCritical):
+            migration_window.migrate_in_window(self.controller, self.migrator, lambda db: [])
+        record = migration_window.recover(self.controller)
+        self.assertTrue(record["recovered"])
+        self.assertFalse(migration_window.critical(self.controller))
+        self.assertTrue(self.closed())
+
+    def test_a_session_that_cannot_be_terminated_makes_the_closure_critical(self):
+        migration_window.open_window(self.controller)
+        session = self.migrator()
+        self.addCleanup(session.close)
+        faulty = FaultyController(self.controller, "pg_terminate_backend", persistent=True)
+        with self.assertRaises(migration_window.MigrationWindowCritical):
+            migration_window.close_window(faulty, wait_seconds=0.5)
+        self.assertEqual(migration_window.state(self.controller)["backends"], 1)
+        migration_window.recover(self.controller)
+        self.assertEqual(migration_window.state(self.controller)["backends"], 0)
+        with self.assertRaises(DbError):
+            session.one("SELECT 1")
+
+    def test_concurrent_window_requests_are_refused(self):
+        other = _db.superuser()
+        self.addCleanup(other.close)
+        self.assertTrue(other.one("SELECT pg_try_advisory_lock(:k)", k=migration_window.WINDOW_LOCK)[0])
+        try:
+            with self.assertRaises(migration_window.MigrationWindowBusy):
+                migration_window.migrate_in_window(self.controller, self.migrator, lambda db: [])
+        finally:
+            other.one("SELECT pg_advisory_unlock(:k)", k=migration_window.WINDOW_LOCK)
+
+    def test_a_window_left_open_by_a_crashed_controller_is_closed_before_the_next(self):
+        crashed = _db.superuser()
+        migration_window.open_window(crashed)
+        survivor = self.migrator()  # a migrator session of the crashed run, still connected
+        crashed.close()  # the controller dies without closing: privileges and the session remain
+        self.addCleanup(survivor.close)
+        _, _, closed = migration_window.migrate_in_window(self.controller, self.migrator, lambda db: [],
+                                                          self.events.append)
+        self.assertEqual(self.events[0]["event"], "migration_window.closed")
+        self.assertTrue(self.events[0]["recovered"])
+        self.assertGreaterEqual(self.events[0]["terminated_sessions"], 1)
+        with self.assertRaises(DbError):
+            survivor.one("SELECT 1")
+        self.assertTrue(self.closed())
+
+
 @unittest.skipUnless(_db.AVAILABLE, _db.SKIP_REASON)
 class AuditAuthorizationTests(unittest.TestCase):
     """GPT-003."""
