@@ -140,7 +140,15 @@ def gate_go(name, tool, known, permitted, work):
         with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
             data = tar.extractfile(art["member"]).read()
         record["member_sha256"] = hashlib.sha256(data).hexdigest()
-    go_version, main, deps = go_buildinfo(data)
+    try:
+        go_version, main, deps = go_buildinfo(data)
+    except ValueError:
+        offsets, i = [], data.find(MAGIC)
+        while i >= 0 and len(offsets) < 8:
+            offsets.append({"offset": i, "header": data[i + 14:i + 48].hex()})
+            i = data.find(MAGIC, i + 1)
+        return dict(record, decision="refused:unverifiable", error="no readable Go build information",
+                    magic_occurrences=offsets)
     record.update(go_version=go_version, main_module=main, main_module_expected=tool["main_module"])
     if main is None or main[0] != tool["main_module"]:
         return dict(record, decision="refused:identity")
@@ -196,7 +204,7 @@ def gate(work):
                 results.append(gate_python(name, tool, known, permitted, work))
         except Exception as exc:  # noqa: BLE001 - an unverifiable artifact is refused, never executed
             results.append({"tool": name, "version": tool["version"], "decision": "refused:unverifiable",
-                            "error": type(exc).__name__})
+                            "error": type(exc).__name__, "detail": str(exc)[:200]})
     return results
 
 
