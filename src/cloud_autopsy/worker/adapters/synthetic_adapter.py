@@ -92,7 +92,10 @@ def contain(spec):
         def start_held():
             for _ in range(int(spec["threads_held"])):
                 worker = threading.Thread(target=release.wait, daemon=True)
-                worker.start()
+                try:
+                    worker.start()
+                except RuntimeError as exc:  # "can't start new thread": the address-space limit was reached
+                    raise MemoryError from exc
                 started.append(worker)
         report["threads_held"] = _attempt(start_held)
         report["threads_started"] = len(started)
@@ -142,7 +145,8 @@ def exec_probe(spec):
     if spec.get("exec_written"):
         path = os.path.join(os.getcwd(), "written-by-adapter.py")
         with open(path, "w", encoding="ascii") as fh:
-            fh.write(f"#!{sys.executable} -I -S\nprint('{{\"exec\": \"executed_written_file\"}}')\n")
+            # One interpreter option only: Linux passes everything after the interpreter as a single argument.
+            fh.write(f"#!{sys.executable} -I\nprint('{{\"exec\": \"executed_written_file\"}}')\n")
         os.chmod(path, 0o700)
         argv = [path]
     else:

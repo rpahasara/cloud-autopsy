@@ -266,6 +266,7 @@ class AdversarialReviewContainmentTests(unittest.TestCase):
         """A same-uid process that admits any tracer, so Yama (ptrace_scope 1) does not refuse the control."""
         import subprocess
         proc = subprocess.Popen([sys.executable, "-I", "-S", "-c", TARGET_CODE], stdout=subprocess.PIPE)
+        self.addCleanup(proc.stdout.close)
         self.addCleanup(proc.wait)
         self.addCleanup(proc.kill)
         self.assertEqual(proc.stdout.readline().strip(), b"ready")
@@ -328,6 +329,44 @@ class AdversarialReviewContainmentTests(unittest.TestCase):
         self.assertNotIn(b"0", outcome.stdout.split())
         self.assertIsNotNone(iso, outcome)
         self.assertEqual(iso["exec"], "denied:EACCES")  # Landlock: no execute right outside the interpreter
+        # Attribution: the launcher with resource limits only does not stop the elevation (the control holds
+        # inside it); no_new_privs alone lets sudo start but it cannot gain uid 0, which is what AT-10 measures.
+        limits_only, _ = probe({"exec_argv": argv}, isolation=evaluation("rlimits"))
+        self.assertEqual(limits_only.stdout.strip(), b"0")
+        nnp_only, _ = probe({"exec_argv": argv}, isolation=evaluation("nnp"))
+        self.assertEqual(nnp_only.status, "exited")
+        self.assertNotEqual(nnp_only.exit_code, 0)
+        self.assertNotIn(b"0", nnp_only.stdout.split())
+
+    def test_at10_each_refusal_is_attributed_to_the_mechanism_that_causes_it(self):
+        pid = self.target()
+        spec = {"ptrace_pid": pid, "signal_pid": pid, "read": [f"/proc/{pid}/environ"]}
+        observed = {}
+        for name in ("nnp", "nnp+seccomp", "nnp+landlock"):
+            outcome, report = probe(spec, isolation=evaluation(*name.split("+")))
+            self.assertIsNotNone(report, (name, outcome))
+            observed[name] = {"ptrace": report["ptrace_target"], "signal": report["signal_target"],
+                              "proc_environ": report["read"][spec["read"][0]], "isolation": report["isolation"]}
+        print(f"\nAT-10 attribution (target admits any tracer): {json.dumps(observed, sort_keys=True)}",
+              file=sys.stderr)
+        self.assertEqual({k: observed["nnp"][k] for k in ("ptrace", "signal", "proc_environ")},
+                         {"ptrace": "allowed", "signal": "allowed", "proc_environ": "allowed"})  # nnp blocks none
+        self.assertEqual(observed["nnp+seccomp"]["ptrace"], "denied:EPERM")
+        self.assertEqual(observed["nnp+seccomp"]["signal"], "denied:EPERM")
+        self.assertEqual(observed["nnp+seccomp"]["proc_environ"], "allowed")  # seccomp does not cover files
+        self.assertEqual(observed["nnp+landlock"]["ptrace"], "denied:EPERM")  # Landlock: outside its domain
+        self.assertEqual(observed["nnp+landlock"]["proc_environ"], "denied:EACCES")
+        expected_signal = "denied:EPERM" if REPORT["landlock_abi"] >= 6 else "allowed"  # scoping needs ABI 6
+        self.assertEqual(observed["nnp+landlock"]["signal"], expected_signal)
+
+    def test_a_mechanism_subset_is_refused_outside_evaluation(self):
+        outcome, _ = probe({}, isolation=dict(ISO.DEFAULT_POLICY, mechanisms=["nnp"]))
+        self.assertEqual(outcome.status, "isolation_unavailable")
+
+
+def evaluation(*chosen):
+    """An evaluation-only policy applying just ``chosen`` mechanisms (never used by the runtime itself)."""
+    return dict(ISO.DEFAULT_POLICY, mechanisms=list(chosen), evaluation=True)
 
 
 if __name__ == "__main__":

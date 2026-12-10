@@ -11,23 +11,36 @@ adapter, in the child, the launcher:
 2. sets resource limits: address space, CPU seconds, open descriptors, file size, no core dumps;
 3. sets ``umask 077``, ``PR_SET_PDEATHSIG`` (the adapter dies with the worker) and non-dumpable;
 4. sets ``no_new_privs`` (no privilege gain through exec of set-id or file-capability binaries);
-5. applies a Landlock ruleset: read-only (and execute only for the interpreter directory) on the
-   interpreter, system libraries and the adapters directory; read-write only on the private working
-   directory; ``/dev/null``; nothing else, so worker or database credential files, the home directory,
-   ``/proc`` and ``/tmp`` are unreachable. On ABI 4 or later all TCP bind and connect is also denied;
+5. applies a Landlock ruleset: read-only on the interpreter's directory and prefix, system libraries and the
+   adapters directory; execute only on the interpreter file itself and the ELF loader (CA4-GPT-002: not on
+   a whole directory, and never on the working directory, so a file the adapter writes cannot be executed);
+   read-write without execute on the private working directory; ``/dev/null``; nothing else, so worker or
+   database credential files, the home directory, ``/proc`` and ``/tmp`` are unreachable. On ABI 4 or later
+   all TCP bind and connect is also denied; on ABI 6 or later signals to, and abstract Unix sockets of,
+   processes outside the sandbox are refused too (scoping);
 6. installs a seccomp filter: a foreign architecture or x32 call kills the process; ``socket`` and
    ``socketpair`` (every family, so no TCP, UDP, DNS or Unix-socket database endpoint), process creation
    (``fork``, ``vfork``, ``clone`` without ``CLONE_THREAD``; ``clone3`` reports ENOSYS so threads still
    work), ``ptrace``, ``process_vm_*``, ``bpf``, ``perf_event_open``, ``userfaultfd``, ``io_uring_setup``,
-   ``unshare``, ``setns``, ``mount`` and the key-ring calls fail with EPERM;
+   ``unshare``, ``setns``, ``mount``, the key-ring calls, ``tkill`` and the pidfd calls fail with EPERM, and
+   ``kill``, ``tgkill`` and the signal-queue calls are allowed only towards the adapter's own process
+   (CA4-GPT-002: no signal to the worker or any other process of the same uid, on every Landlock ABI);
 7. verifies what it applied (``PR_GET_NO_NEW_PRIVS``, ``PR_GET_SECCOMP``, a refused socket), then
    ``execve``s the adapter with only the runtime's fixed environment.
 
 Any failure exits with ``EXIT_ISOLATION_FAILED`` before the adapter runs; the runtime maps it to the typed
-``isolation_unavailable`` failure. A dedicated per-adapter OS identity is NOT provided (it needs a privileged
-launcher or a pre-created account); the adapter keeps the worker's uid, which is why Landlock, seccomp and
-the descriptor policy carry the separation. Aggregate disk use in the working directory is bounded per file
-only (``RLIMIT_FSIZE``), not in total.
+``isolation_unavailable`` failure. A dedicated per-adapter OS identity is NOT provided: the runtime must be
+able to signal, time out and clean up the adapter, which a different uid prevents without a privileged
+supervisor (CA4-GPT-002; see the TR-02 comparison with nsjail). The adapter keeps the worker's uid, which is
+why Landlock, seccomp and the descriptor policy carry the separation. Per adapter, memory (and with it the
+number of threads, each reserving stack address space), CPU, descriptors and file size are limited here;
+the runtime bounds the working directory's total size and file count (``workdir_bytes``, ``workdir_files``)
+by watching it and stopping the adapter. The aggregate of concurrent adapters is bounded only by the
+worker's concurrency: no cgroup is used.
+
+``mechanisms`` (evaluation only, CA4-GPT-002 and AT-10): a policy may apply a subset of ``nnp``,
+``landlock``, ``seccomp`` and ``rlimits`` only together with ``"evaluation": true``, so that a test can show
+which mechanism causes a refusal. Landlock and seccomp both need ``nnp``. The runtime never sets it.
 """
 
 import ctypes
@@ -51,20 +64,26 @@ ARCHES = {
     "x86_64": dict(audit=0xC000003E, socket=41, socketpair=53, clone=56, fork=57, vfork=58, clone3=435,
                    ptrace=101, process_vm_readv=310, process_vm_writev=311, bpf=321, perf_event_open=298,
                    userfaultfd=323, io_uring_setup=425, unshare=272, setns=308, mount=165, keyctl=250,
-                   add_key=248, request_key=249),
+                   add_key=248, request_key=249, kill=62, tkill=200, tgkill=234, rt_sigqueueinfo=129,
+                   rt_tgsigqueueinfo=297, pidfd_send_signal=424, pidfd_open=434, pidfd_getfd=438),
     "aarch64": dict(audit=0xC00000B7, socket=198, socketpair=199, clone=220, fork=None, vfork=None, clone3=435,
                     ptrace=117, process_vm_readv=270, process_vm_writev=271, bpf=280, perf_event_open=241,
                     userfaultfd=282, io_uring_setup=425, unshare=97, setns=268, mount=40, keyctl=219,
-                    add_key=217, request_key=218),
+                    add_key=217, request_key=218, kill=129, tkill=130, tgkill=131, rt_sigqueueinfo=138,
+                    rt_tgsigqueueinfo=240, pidfd_send_signal=424, pidfd_open=434, pidfd_getfd=438),
 }
 # The ELF program interpreter: execve opens it for execution, so Landlock must allow executing that one file.
 ELF_INTERPRETERS = {"x86_64": "/lib64/ld-linux-x86-64.so.2", "aarch64": "/lib/ld-linux-aarch64.so.1"}
 
 DENIED = ("socket", "socketpair", "fork", "vfork", "ptrace", "process_vm_readv", "process_vm_writev", "bpf",
           "perf_event_open", "userfaultfd", "io_uring_setup", "unshare", "setns", "mount", "keyctl", "add_key",
-          "request_key")
+          "request_key", "tkill", "pidfd_send_signal", "pidfd_open", "pidfd_getfd")
+# Allowed only when the first argument (the target process) is the adapter's own process.
+SELF_ONLY = ("kill", "tgkill", "rt_sigqueueinfo", "rt_tgsigqueueinfo")
+MECHANISMS = ("nnp", "landlock", "seccomp", "rlimits")
 
-DEFAULT_POLICY = {"memory_bytes": 512 * MIB, "cpu_seconds": 10, "nofile": 32, "fsize_bytes": 16 * MIB}
+DEFAULT_POLICY = {"memory_bytes": 512 * MIB, "cpu_seconds": 10, "nofile": 32, "fsize_bytes": 16 * MIB,
+                  "workdir_bytes": 64 * MIB, "workdir_files": 1024}
 
 
 class IsolationError(RuntimeError):
@@ -132,14 +151,21 @@ _LD, _JEQ, _JGE, _JSET, _RET = 0x20, 0x15, 0x35, 0x45, 0x06
 _ALLOW, _KILL, _ERRNO = 0x7FFF0000, 0x80000000, 0x00050000
 
 
-def seccomp_program(arch):
-    """The BPF program (list of (code, jt, jf, k)) for ``arch``; pure, for review and tests."""
+def seccomp_program(arch, self_pid=None):
+    """The BPF program (list of (code, jt, jf, k)) for ``arch``; pure, for review and tests. ``self_pid``: the
+    only process the signal calls may target (default: the calling process)."""
     nrs = ARCHES[arch]
+    self_pid = os.getpid() if self_pid is None else int(self_pid)
+    if self_pid <= 0:
+        raise IsolationError("seccomp_pid")
     prog = [(_LD, 0, 0, 4), (_JEQ, 1, 0, nrs["audit"]), (_RET, 0, 0, _KILL),
             (_LD, 0, 0, 0), (_JGE, 0, 1, 0x40000000), (_RET, 0, 0, _KILL)]
     for name in DENIED:
         if nrs[name] is not None:
             prog += [(_JEQ, 0, 1, nrs[name]), (_RET, 0, 0, _ERRNO | errno.EPERM)]
+    for name in SELF_ONLY:  # the target pid is the first argument (low 32 bits at offset 16)
+        prog += [(_JEQ, 0, 4, nrs[name]), (_LD, 0, 0, 16), (_JEQ, 1, 0, self_pid),
+                 (_RET, 0, 0, _ERRNO | errno.EPERM), (_RET, 0, 0, _ALLOW)]
     prog += [(_JEQ, 0, 1, nrs["clone3"]), (_RET, 0, 0, _ERRNO | errno.ENOSYS)]
     prog += [(_JEQ, 0, 4, nrs["clone"]), (_LD, 0, 0, 16), (_JSET, 0, 1, CLONE_THREAD),
              (_RET, 0, 0, _ALLOW), (_RET, 0, 0, _ERRNO | errno.EPERM)]
@@ -148,7 +174,7 @@ def seccomp_program(arch):
 
 
 def _install_seccomp(libc, arch):
-    prog = seccomp_program(arch)
+    prog = seccomp_program(arch, os.getpid())  # the launcher's pid is the adapter's after execve
     filters = (_SockFilter * len(prog))(*[_SockFilter(c, jt, jf, k) for c, jt, jf, k in prog])
     fprog = _SockFprog(len(prog), filters)
     if libc.prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, ctypes.byref(fprog), 0, 0) != 0:
@@ -156,7 +182,7 @@ def _install_seccomp(libc, arch):
 
 
 class _RulesetAttr(ctypes.Structure):
-    _fields_ = [("fs", ctypes.c_uint64), ("net", ctypes.c_uint64)]
+    _fields_ = [("fs", ctypes.c_uint64), ("net", ctypes.c_uint64), ("scoped", ctypes.c_uint64)]
 
 
 class _PathBeneath(ctypes.Structure):
@@ -175,8 +201,10 @@ def _install_landlock(libc, abi, read_exec, read_only, read_write, files_rw):
         handled |= 1 << 14  # TRUNCATE
     if abi >= 5:
         handled |= 1 << 15  # IOCTL_DEV
-    attr = _RulesetAttr(handled, 3 if abi >= 4 else 0)  # ABI 4: handle (deny) TCP bind and connect
-    size = 16 if abi >= 4 else 8
+    # ABI 4: handle (deny) TCP bind and connect. ABI 6: scope abstract Unix sockets (1) and signals (2) to the
+    # sandbox, so no process outside it can be signalled or reached that way.
+    attr = _RulesetAttr(handled, 3 if abi >= 4 else 0, 3 if abi >= 6 else 0)
+    size = 24 if abi >= 6 else 16 if abi >= 4 else 8
     ruleset = libc.syscall(LANDLOCK_CREATE, ctypes.byref(attr), ctypes.c_size_t(size), ctypes.c_uint32(0))
     if ruleset < 0:
         raise IsolationError("landlock_create")
@@ -184,7 +212,7 @@ def _install_landlock(libc, abi, read_exec, read_only, read_write, files_rw):
     try:
         rules = [(p, _EXECUTE | _READ_FILE | _READ_DIR) for p in read_exec]
         rules += [(p, _READ_FILE | _READ_DIR) for p in read_only]
-        rules += [(p, handled) for p in read_write]
+        rules += [(p, handled & ~_EXECUTE) for p in read_write]  # never execute what the adapter writes
         rules += [(p, _READ_FILE | _WRITE_FILE) for p in files_rw]
         for path, rights in rules:
             try:
@@ -216,6 +244,18 @@ def _apply_limits(policy):
     resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu + 1))  # SIGXCPU at the soft limit, SIGKILL at the hard
 
 
+def mechanisms(policy):
+    """The mechanisms to apply: all of them, or an evaluation-only subset (see the module docstring)."""
+    chosen = tuple(policy.get("mechanisms", MECHANISMS))
+    if set(chosen) - set(MECHANISMS) or len(set(chosen)) != len(chosen):
+        raise IsolationError("mechanisms")
+    if set(chosen) != set(MECHANISMS) and policy.get("evaluation") is not True:
+        raise IsolationError("mechanisms_subset_needs_evaluation")
+    if {"landlock", "seccomp"} & set(chosen) and "nnp" not in chosen:
+        raise IsolationError("mechanisms_need_nnp")
+    return tuple(m for m in MECHANISMS if m in chosen)
+
+
 def launch(policy, target):
     """Apply every control, verify it, then exec ``target``. Returns only by raising."""
     arch = platform.machine()
@@ -227,33 +267,40 @@ def launch(policy, target):
     abi = landlock_abi(libc)
     if abi < 1:
         raise IsolationError("landlock_unavailable")
+    applied = mechanisms(policy)
     workdir = os.path.realpath(policy["workdir"])
     interpreter = os.path.realpath(target[0])
-    _apply_limits(policy)
+    if "rlimits" in applied:
+        _apply_limits(policy)
     os.umask(0o077)
     if libc.prctl(PR_SET_PDEATHSIG, 9, 0, 0, 0) != 0 or libc.prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) != 0:
         raise IsolationError("prctl")
-    if libc.prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0:
+    if "nnp" in applied and libc.prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0:
         raise IsolationError("no_new_privs")
-    read_only = [os.path.realpath(sys.base_prefix), "/usr", "/lib", "/lib64", "/etc/ld.so.cache",
-                 os.path.realpath(policy["adapters_dir"])]
-    loader = os.path.realpath(ELF_INTERPRETERS[arch])
-    if not os.path.isfile(loader):
-        raise IsolationError("elf_interpreter_missing")
-    _install_landlock(libc, abi, [os.path.dirname(interpreter), loader], read_only, [workdir], ["/dev/null"])
-    _install_seccomp(libc, arch)
-    if libc.prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) != 1 or libc.prctl(PR_GET_SECCOMP, 0, 0, 0, 0) != 2:
+    if "landlock" in applied:
+        read_only = [os.path.realpath(sys.base_prefix), os.path.dirname(interpreter), "/usr", "/lib", "/lib64",
+                     "/etc/ld.so.cache", os.path.realpath(policy["adapters_dir"])]
+        loader = os.path.realpath(ELF_INTERPRETERS[arch])
+        if not os.path.isfile(loader) or not os.path.isfile(interpreter):
+            raise IsolationError("elf_interpreter_missing")
+        _install_landlock(libc, abi, [interpreter, loader], read_only, [workdir], ["/dev/null"])
+    if "seccomp" in applied:
+        _install_seccomp(libc, arch)
+    if ("nnp" in applied and libc.prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) != 1) or \
+            ("seccomp" in applied and libc.prctl(PR_GET_SECCOMP, 0, 0, 0, 0) != 2):
         raise IsolationError("verification")
-    import socket
-    try:
-        socket.socket(socket.AF_INET, socket.SOCK_STREAM).close()
-        raise IsolationError("verification_socket")
-    except PermissionError:
-        pass
+    if "seccomp" in applied:
+        import socket
+        try:
+            socket.socket(socket.AF_INET, socket.SOCK_STREAM).close()
+            raise IsolationError("verification_socket")
+        except PermissionError:
+            pass
     os.chdir(workdir)
     env = dict(os.environ)
     env["TMPDIR"] = workdir
-    env["CA_ISOLATION"] = f"nnp,seccomp,landlock{abi},rlimits"
+    env["CA_ISOLATION"] = ",".join(f"landlock{abi}" if m == "landlock" else m
+                                   for m in ("nnp", "seccomp", "landlock", "rlimits") if m in applied)
     os.execve(interpreter, [interpreter, *target[1:]], env)
 
 

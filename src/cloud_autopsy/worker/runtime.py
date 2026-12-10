@@ -122,6 +122,7 @@ def child_environment():
 @dataclass(frozen=True)
 class ProcessOutcome:
     status: str            # exited | timeout | output_limit | spawn_failed | orphaned_output | isolation_unavailable
+    #                        | workdir_limit (CA4-GPT-002: total working-directory size or file count exceeded)
     exit_code: object      # int when the child exited by itself, None when killed or never started
     duration_ms: int
     stdout: bytes          # at most the output limit
@@ -172,6 +173,40 @@ def _kill(proc):
         pass
 
 
+_WORKDIR_SCAN_SECONDS = 0.1
+
+
+def _workdir_budget(isolation):
+    """(bytes, files) for an isolated run (CA4-GPT-002), or None for the historical unisolated runtime."""
+    if isolation is None:
+        return None
+    return (int(isolation.get("workdir_bytes", ISO.DEFAULT_POLICY["workdir_bytes"])),
+            int(isolation.get("workdir_files", ISO.DEFAULT_POLICY["workdir_files"])))
+
+
+def _over_budget(workdir, budget):
+    """Allocated bytes (blocks, so sparse files count what they use) and entries under ``workdir``, without
+    following links, compared with the budget. The adapter cannot write elsewhere (Landlock)."""
+    used, entries, pending = 0, 0, [workdir]
+    while pending:
+        try:
+            with os.scandir(pending.pop()) as it:
+                for entry in it:
+                    entries += 1
+                    try:
+                        st = entry.stat(follow_symlinks=False)
+                    except OSError:
+                        continue
+                    used += getattr(st, "st_blocks", 0) * 512 or st.st_size
+                    if entry.is_dir(follow_symlinks=False):
+                        pending.append(entry.path)
+        except OSError:
+            continue
+        if used > budget[0] or entries > budget[1]:
+            return True
+    return used > budget[0] or entries > budget[1]
+
+
 def run_process(entry, input_bytes, *, timeout_ms, max_output_bytes, isolation=None):
     """Run one approved entry point once; never raises for adapter misbehaviour; always returns in bounded time.
 
@@ -210,6 +245,8 @@ def run_process(entry, input_bytes, *, timeout_ms, max_output_bytes, isolation=N
             thread.start()
         deadline = start + timeout_ms / 1000
         status = "exited"
+        budget = _workdir_budget(isolation)
+        next_scan = 0.0
         while proc.poll() is None:
             if out_over.is_set():
                 status = "output_limit"
@@ -217,7 +254,14 @@ def run_process(entry, input_bytes, *, timeout_ms, max_output_bytes, isolation=N
             if time.monotonic() >= deadline:
                 status = "timeout"
                 break
+            if budget is not None and time.monotonic() >= next_scan:
+                next_scan = time.monotonic() + _WORKDIR_SCAN_SECONDS
+                if _over_budget(workdir, budget):
+                    status = "workdir_limit"
+                    break
             time.sleep(_POLL_SECONDS)
+        if status == "exited" and budget is not None and _over_budget(workdir, budget):
+            status = "workdir_limit"
         if status != "exited" or os.name == "posix":
             # POSIX, after a normal exit too: remove anything the adapter left running in its process group.
             # The group ID is the child's PID, reused only once the group is empty (then this is a no-op).
@@ -277,7 +321,8 @@ class RunReport:
 # Every runtime failure and the protocol gap reason its platform-side failed result carries.
 FAILURE_GAPS = {"timeout": "timeout", "output_limit": "limit_reached", "spawn_failed": "adapter_error",
                 "exit_nonzero": "adapter_error", "orphaned_output": "adapter_error", "cleanup_failed": "adapter_error",
-                "rejected": "adapter_error", "isolation_unavailable": "adapter_error"}
+                "rejected": "adapter_error", "isolation_unavailable": "adapter_error",
+                "workdir_limit": "limit_reached"}
 
 
 class AdapterRuntime:

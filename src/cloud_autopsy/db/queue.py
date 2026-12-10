@@ -59,7 +59,7 @@ ERROR_CODES = {
     **{code: FINAL for code in E.ALL_CODES},                       # platform contract rejections
     # worker runtime failures (worker.runtime.FAILURE_GAPS; "rejected" is reported by its contract code)
     "timeout": RETRYABLE, "exit_nonzero": RETRYABLE, "spawn_failed": RETRYABLE, "orphaned_output": RETRYABLE,
-    "cleanup_failed": RETRYABLE, "output_limit": FINAL, "isolation_unavailable": FINAL,
+    "cleanup_failed": RETRYABLE, "output_limit": FINAL, "isolation_unavailable": FINAL, "workdir_limit": FINAL,
     # a valid adapter result that reports a failed acquisition (platform_worker._failed_acquisition_code)
     **{"acquisition_" + reason: RETRYABLE for reason in GAP_REASONS}, "acquisition_failed_mixed": RETRYABLE,
     # queue-internal codes
