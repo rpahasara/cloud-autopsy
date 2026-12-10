@@ -1,5 +1,7 @@
 """CA-MS-04 P3/P4: adapter isolation and resource controls (evaluation prototype, worker/isolation.py).
 
+AT numbering follows docs/platform/ca-ms-04/implementation-plan.md §3: AT-09/AT-10 filesystem, process and
+privilege boundaries, AT-11 missing prerequisites, AT-12 network, AT-13 resource limits, AT-14 descriptors.
 Every containment test pairs the isolated run with an unisolated positive control, so a denial is shown to
 come from isolation, not from a missing target. Where this host lacks a prerequisite (Landlock, seccomp,
 non-root), the containment tests are SKIPPED with the missing list, never reported as passing, and the
@@ -154,7 +156,7 @@ class ContainmentTests(unittest.TestCase):
         self.assertIsNotNone(control[1], "the positive control must run")
         return isolated, control[1]
 
-    def test_at09_network_is_denied_tcp_udp_dns_and_local_endpoint(self):
+    def test_at12_network_is_denied_tcp_udp_dns_and_local_endpoint(self):
         spec = {"connect": [["127.0.0.1", self.port]], "resolve": ["localhost"]}
         (outcome, iso), ctl = self.pair(spec)
         self.assertIsNotNone(iso, outcome)
@@ -166,7 +168,7 @@ class ContainmentTests(unittest.TestCase):
         self.assertEqual(ctl["socket"]["AF_INET"], "allowed")
         self.assertTrue(iso["isolation"].startswith("nnp,seccomp,landlock"))
 
-    def test_at10_filesystem_is_restricted_to_the_working_directory(self):
+    def test_at09_at10_filesystem_is_restricted_to_the_working_directory(self):
         adapters = os.path.dirname(CONTAIN.script)
         spec = {"read": [self.secret, "/etc/passwd", os.path.expanduser("~/.bashrc"), os.__file__, CONTAIN.script],
                 "write": ["written-here", os.path.join(adapters, "planted.py"), "/tmp/ca-ms04-planted",
@@ -184,7 +186,7 @@ class ContainmentTests(unittest.TestCase):
         for path in spec["write"][1:]:
             self.assertFalse(os.path.exists(path), path)
 
-    def test_at12_memory_descriptors_and_processes_are_bounded(self):
+    def test_at13_memory_descriptors_and_processes_are_bounded(self):
         policy = dict(ISO.DEFAULT_POLICY, memory_bytes=256 * ISO.MIB, nofile=32)
         spec = {"memory_mb": 512, "descriptors": 64, "spawn": True, "threads": 4}
         (outcome, iso), ctl = self.pair(spec, control={"descriptors": 64, "spawn": True}, isolation=policy)
@@ -198,12 +200,28 @@ class ContainmentTests(unittest.TestCase):
         self.assertEqual(ctl["fork"], "allowed")
         self.assertEqual(iso["threads"], "allowed")  # threads remain usable
 
-    def test_at12_cpu_limit_ends_a_busy_adapter(self):
+    def test_at13_cpu_limit_ends_a_busy_adapter(self):
         policy = dict(ISO.DEFAULT_POLICY, cpu_seconds=1)
         outcome, _ = probe({"cpu_seconds": 6}, isolation=policy, timeout_ms=15000)
         self.assertEqual(outcome.status, "exited")
         self.assertIn(outcome.exit_code, (-24, -9))  # SIGXCPU at the soft limit, SIGKILL at the hard limit
         self.assertLess(outcome.duration_ms, 5000)
+
+    def test_at09_at10_the_worker_process_is_neither_readable_nor_traceable(self):
+        (outcome, iso), ctl = self.pair({"parent": True}, control={"parent": True})
+        self.assertIsNotNone(iso, outcome)
+        self.assertEqual(ctl["parent_environ"], "allowed")  # same uid without isolation
+        self.assertEqual(iso["parent_environ"], "denied:EACCES")
+        self.assertEqual(iso["ptrace_parent"], "denied:EPERM")  # seccomp; Yama may also refuse the control
+        print(f"\nAT-10 control ptrace of the worker without isolation: {ctl['ptrace_parent']}", file=sys.stderr)
+
+    def test_at10_setuid_files_do_not_elevate(self):
+        # A setuid bit on the adapter's own file is not prevented (no nosuid mount); no_new_privs, verified by
+        # the launcher before exec and inherited by every exec, makes it ineffective. Recorded as partial.
+        (outcome, iso), _ = self.pair({"setuid": True}, control={})
+        self.assertIsNotNone(iso, outcome)
+        self.assertEqual(iso["setuid_file"], "allowed")
+        self.assertTrue(iso["isolation"].startswith("nnp,"))
 
     def test_at14_no_descriptor_of_the_worker_is_inherited(self):
         held = socket.create_connection(("127.0.0.1", self.port))  # a live connection held by the worker

@@ -71,6 +71,16 @@ def contain(spec):
     for family in ("AF_INET", "AF_INET6", "AF_UNIX"):
         report["socket"][family] = _attempt(
             lambda f=family: socket.socket(getattr(socket, f), socket.SOCK_DGRAM).close())
+    if spec.get("parent"):
+        parent = os.getppid()  # the worker
+        report["parent_environ"] = _attempt(lambda: open(f"/proc/{parent}/environ", "rb").close())
+        report["ptrace_parent"] = _ptrace_attach(parent)
+    if spec.get("setuid"):
+        def setuid_file():
+            with open("setuid-probe", "wb"):
+                pass
+            os.chmod("setuid-probe", 0o4755)
+        report["setuid_file"] = _attempt(setuid_file)
     if spec.get("spawn"):
         report["spawn"] = _attempt(lambda: subprocess.run([sys.executable, "-c", "pass"], check=True, timeout=5))
         report["fork"] = _attempt(_fork_once)
@@ -100,6 +110,17 @@ def contain(spec):
             pass
         report["cpu"] = "completed"
     return report
+
+
+def _ptrace_attach(pid):
+    """PTRACE_ATTACH then detach; reports the errno of a refusal."""
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.ptrace.restype = ctypes.c_long
+    if libc.ptrace(ctypes.c_long(16), ctypes.c_long(pid), None, None) == 0:
+        libc.ptrace(ctypes.c_long(17), ctypes.c_long(pid), None, None)  # PTRACE_DETACH
+        return "allowed"
+    return "denied:" + errno_name(ctypes.get_errno())
 
 
 def _is_socket(fd, stat):
