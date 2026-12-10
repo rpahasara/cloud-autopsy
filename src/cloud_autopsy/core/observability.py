@@ -67,7 +67,7 @@ _LABEL = re.compile(r"[^a-z0-9_.:/{}<>-]")  # route templates such as /v1/runs/{
 _trace = contextvars.ContextVar("ca_trace", default=(None, None, None))  # (trace_id, span_id, correlation_id)
 
 
-_CODE = re.compile(r"[a-z0-9/][a-z0-9_.:/{}<>-]{0,63}")
+_CODE = re.compile(r"[a-z0-9/<][a-z0-9_.:/{}<>-]{0,63}")
 _SQLSTATE = re.compile(r"[0-9A-Z]{5}")
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _REF = re.compile(r"t-[0-9a-f]{12}")
