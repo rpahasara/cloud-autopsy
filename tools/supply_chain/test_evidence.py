@@ -101,6 +101,11 @@ class ProvenanceTests(unittest.TestCase):
         self.assertIn("the record claims a signature, which this tool cannot verify; rejected",
                       EV.verify(self.artifact, forged))
 
+    def test_a_missing_signature_is_refused_where_one_is_required(self):  # AT-25, signature policy part
+        self.assertEqual(EV.verify(self.artifact, self.record), [])
+        self.assertEqual(EV.verify(self.artifact, self.record, require_signature=True),
+                         ["a signature is required and the record is unsigned; rejected"])
+
 
 if __name__ == "__main__":
     unittest.main()

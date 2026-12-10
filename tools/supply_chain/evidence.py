@@ -112,9 +112,10 @@ def provenance(root, artifact, source_commit, config=None):
     }
 
 
-def verify(artifact, record, sbom=None):
+def verify(artifact, record, sbom=None, require_signature=False):
     """Return the list of problems; empty means the artifact (and the SBOM, when given) match the unsigned
-    record."""
+    record. With ``require_signature`` an unsigned record is refused too: this tool verifies no signature, so
+    nothing passes until a signing tool is admitted (TR-06)."""
     problems = []
     if not isinstance(record, dict) or record.get("schema") != PROVENANCE_SCHEMA:
         return ["provenance record has an unknown schema"]
@@ -126,6 +127,8 @@ def verify(artifact, record, sbom=None):
         problems.append("SBOM digest does not match the provenance record")
     if record.get("signature", {}).get("status") != "unsigned":
         problems.append("the record claims a signature, which this tool cannot verify; rejected")
+    elif require_signature:
+        problems.append("a signature is required and the record is unsigned; rejected")
     return problems
 
 
@@ -142,6 +145,7 @@ def main(argv=None):
     v.add_argument("artifact")
     v.add_argument("record")
     v.add_argument("--sbom")
+    v.add_argument("--require-signature", action="store_true")
     args = parser.parse_args(argv)
     if args.command == "advisory":
         doc = None
@@ -165,7 +169,7 @@ def main(argv=None):
         print(json.dumps({"artifact": record["artifact"], "sbom": record["sbom"]["digest"]}, sort_keys=True))
         return 0
     problems = verify(Path(args.artifact).read_bytes(), json.loads(Path(args.record).read_bytes()),
-                      Path(args.sbom).read_bytes() if args.sbom else None)
+                      Path(args.sbom).read_bytes() if args.sbom else None, args.require_signature)
     print("\n".join(problems) if problems else "artifact matches its unsigned provenance record")
     return 1 if problems else 0
 
