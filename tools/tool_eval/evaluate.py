@@ -55,15 +55,27 @@ def _uvarint(data, pos):
 
 def go_buildinfo(data):
     """(Go version, main module, [(path, version)] of bundled modules, replacements applied) from the
-    ``.go.buildinfo`` blob of a Go 1.18+ binary, without executing it."""
+    ``.go.buildinfo`` blob of a Go 1.18+ binary, without executing it.
+
+    The magic string can also occur elsewhere (a tool that itself reads Go binaries contains it as a
+    constant), so, like Go's own reader, only 16-byte-aligned occurrences with a valid header are tried."""
     i = data.find(MAGIC)
-    if i < 0 or len(data) < i + 32:
-        raise ValueError("no Go build information")
-    if not data[i + 15] & 0x2:
-        raise ValueError("build information is not inline (Go older than 1.18)")
+    while i >= 0:
+        if i % 16 == 0 and len(data) >= i + 32 and data[i + 14] in (4, 8) and data[i + 15] & 0x2:
+            try:
+                return _parse_buildinfo(data, i)
+            except (IndexError, UnicodeDecodeError, ValueError):
+                pass
+        i = data.find(MAGIC, i + 1)
+    raise ValueError("no Go 1.18+ build information")
+
+
+def _parse_buildinfo(data, i):
     pos = i + 32
     n, pos = _uvarint(data, pos)
     go_version = data[pos:pos + n].decode("utf-8")
+    if not go_version.startswith("go"):
+        raise ValueError("not a Go version string")
     pos += n
     n, pos = _uvarint(data, pos)
     mod = data[pos:pos + n].decode("utf-8")
@@ -155,8 +167,11 @@ def gate_python(name, tool, known, permitted, work):
         meta = item["metadata"]
         closure.append(f"{meta['name'].lower().replace('_', '-')}@{meta['version']}")
         if meta["name"].lower() == tool["package"]:
-            actual = item["download_info"]["archive_info"].get("hashes", {}).get("sha256")
-            record["artifact_url"] = item["download_info"]["url"]
+            url = item["download_info"]["url"]
+            record["artifact_url"] = url
+            if url.startswith("https://files.pythonhosted.org/") and url.endswith("/" + tool["artifact"]["name"]):
+                # Hash the bytes actually served, not a hash the resolver reports.
+                _, actual = _download(url, tool["artifact"]["sha256"], tool["artifact"]["size"])
     record.update(sha256_actual=actual, resolved=sorted(closure))
     if actual != tool["artifact"]["sha256"]:
         return dict(record, integrity="mismatch", decision="refused:integrity")

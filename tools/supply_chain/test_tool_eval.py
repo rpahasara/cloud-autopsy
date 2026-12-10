@@ -44,6 +44,15 @@ class BuildInfoTests(unittest.TestCase):
         self.assertEqual((go, main), ("go1.25.0", ("example.com/tool", "v1.2.3")))
         self.assertEqual(deps, [("example.com/a", "v0.1.0"), ("example.com/b-fork", "v0.2.1")])
 
+    def test_a_copy_of_the_magic_string_elsewhere_is_skipped(self):
+        # A tool that reads Go binaries (Syft, OSV-Scanner) holds the magic as a constant in its data.
+        info = "mod\texample.com/tool\tv1.0.0\t\ndep\texample.com/a\tv0.1.0\t\n"
+        decoy = b"\0" * 3 + EVAL.MAGIC + b"\xff" * 40 + b"\0" * 7  # unaligned, then 64 bytes in total
+        aligned_decoy = EVAL.MAGIC + bytes([8, 2]) + b"\0" * 16 + b"\xff\xff" + b"\0" * 14
+        _, main, deps = EVAL.go_buildinfo(decoy + aligned_decoy + synthetic_binary(info)[:])
+        self.assertEqual(main, ("example.com/tool", "v1.0.0"))
+        self.assertEqual(deps, [("example.com/a", "v0.1.0")])
+
     def test_a_file_without_build_information_is_refused(self):
         with self.assertRaises(ValueError):
             EVAL.go_buildinfo(b"\x7fELF not a go binary")

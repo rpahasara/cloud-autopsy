@@ -102,7 +102,8 @@ def summarize(name, result, key):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--nsjail", required=True)
+    parser.add_argument("--nsjail", help="omit when the gate refused nsjail: only the control and the first-party "
+                        "prototype run, and nsjail is recorded as not executed")
     parser.add_argument("--out", required=True)
     args = parser.parse_args(argv)
     secret_dir = tempfile.mkdtemp(prefix="ca-tr02-secret-")
@@ -139,7 +140,9 @@ def main(argv=None):
     evidence = {"nsjail": args.nsjail, "kafel_policy": None, "cgroups": None, "probes": {}}
     # Choose the first kafel policy nsjail accepts, with cgroups if this runner allows them.
     prefix = None
-    for cgroups in (True, False):
+    if not args.nsjail:
+        evidence["nsjail"] = "not executed: refused by the evaluation gate"
+    for cgroups in ((True, False) if args.nsjail else ()):
         for name, policy in KAFEL_POLICIES:
             trial = nsjail_argv(args.nsjail, policy, secret_dir, budget, cgroups)
             check = run_nsjail(trial, {})
@@ -182,7 +185,9 @@ def main(argv=None):
     print(f"\nkafel policy: {evidence['kafel_policy']}; cgroups: {evidence['cgroups']}")
     for rejected in evidence.get("rejected_configurations", []):
         print(f"rejected nsjail configuration: {json.dumps(rejected)}")
-    return 0 if prefix else 4
+    if args.nsjail and not prefix:
+        return 4
+    return 0
 
 
 if __name__ == "__main__":

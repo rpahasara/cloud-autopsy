@@ -13,8 +13,10 @@
    "submodules": {"kafel": {"url": "https://github.com/google/kafel.git", "commit": "76d0f41bf3eb5c4008713d64b9767b461a9129a3", "licence": "Apache-2.0"}},
    "licence": "Apache-2.0",
    "licence_source": "GitHub licence API for google/nsjail and google/kafel",
-   "build": "make, with libnl absent so the optional MACVLAN support (libnl-route-3, LGPL-2.1) is not linked",
+   "build": "make at the tag, as released. nsjail 3.6 cannot be built without libnl: net.cc includes <netlink/route/link.h> unconditionally (the Makefile's NL3_EXISTS switch only changes flags). The source is not patched, because a patched build is not the version under disposition",
    "linked_libraries": {
+    "libnl-route-3.so": "LGPL-2.1-only",
+    "libnl-3.so": "LGPL-2.1-only",
     "libprotobuf.so": "BSD-3-Clause",
     "libabsl_": "Apache-2.0",
     "libz.so": "Zlib",

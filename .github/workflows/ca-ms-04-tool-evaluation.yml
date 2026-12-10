@@ -8,8 +8,9 @@
 #    when any bundled licence is not on the permitted list (tools/tool_eval/evaluate.py). Endpoints:
 #    github.com release downloads; pypi.org and files.pythonhosted.org for pip-audit's resolution (nothing
 #    installed). No scanner runs unless the gate permits it.
-# 2. sandbox-comparison (TR-02): builds nsjail 3.6 from its verified tag without libnl, gates the built binary,
-#    and compares it with the first-party prototype on bounded probes (tools/tool_eval/sandbox_compare.py).
+# 2. sandbox-comparison (TR-02): builds nsjail 3.6 from its verified tag as released, gates the built binary
+#    (commits, linked libraries, licences), and runs the bounded probes (tools/tool_eval/sandbox_compare.py)
+#    against the first-party prototype, and against nsjail only if the gate permitted its execution.
 #    Endpoints: github.com (git clone) and the runner's Ubuntu archive mirror (build dependencies).
 # 3. privileged-identity (CA4-GPT-006): disposable OS users, one per process role, on the disposable runner.
 name: ca-ms-04-tool-evaluation
@@ -62,25 +63,39 @@ jobs:
           git -C "$RUNNER_TEMP/nsjail" rev-parse HEAD
           git -C "$RUNNER_TEMP/nsjail/kafel" rev-parse HEAD
 
-      - name: Install build dependencies (libnl deliberately not installed) and record their versions
+      - name: Install build dependencies and record their versions
         run: |
           set -eu
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends bison flex g++ libprotobuf-dev make pkg-config \
-            protobuf-compiler
-          dpkg-query -W bison flex g++ libprotobuf-dev make pkg-config protobuf-compiler
-          if pkg-config --exists libnl-route-3.0; then echo "libnl-route-3.0 is present (not linked: NL3_EXISTS=no)"; fi
+          sudo apt-get install -y -qq --no-install-recommends bison flex g++ libnl-route-3-dev libprotobuf-dev \
+            make pkg-config protobuf-compiler
+          dpkg-query -W bison flex g++ libnl-route-3-dev libnl-3-dev libprotobuf-dev make pkg-config protobuf-compiler
 
-      - name: Build nsjail without libnl
-        run: make -C "$RUNNER_TEMP/nsjail" -j"$(nproc)" NL3_EXISTS=no > "$RUNNER_TEMP/nsjail-build.log" 2>&1 || (tail -40 "$RUNNER_TEMP/nsjail-build.log"; exit 1)
+      - name: Build nsjail 3.6 as released (it does not build without libnl)
+        run: make -C "$RUNNER_TEMP/nsjail" -j"$(nproc)" > "$RUNNER_TEMP/nsjail-build.log" 2>&1 || (tail -40 "$RUNNER_TEMP/nsjail-build.log"; exit 1)
 
-      - name: Gate the built binary (commits, linked libraries, licences)
-        run: python -I tools/tool_eval/evaluate.py gate-nsjail --source "$RUNNER_TEMP/nsjail" --binary "$RUNNER_TEMP/nsjail/nsjail"
+      - name: Gate the built binary (commits, linked libraries, licences); nothing is executed yet
+        id: nsjail_gate
+        run: |
+          set +e
+          python -I tools/tool_eval/evaluate.py gate-nsjail --source "$RUNNER_TEMP/nsjail" --binary "$RUNNER_TEMP/nsjail/nsjail"
+          rc=$?
+          set -e
+          case "$rc" in
+            0) echo "permitted=yes" >> "$GITHUB_OUTPUT" ;;
+            3) echo "permitted=no" >> "$GITHUB_OUTPUT"
+               echo "::notice::nsjail execution REFUSED by the licence gate; nsjail is not executed" ;;
+            *) exit "$rc" ;;
+          esac
 
-      - name: Compare nsjail with the first-party prototype (bounded synthetic probes)
+      - name: Bounded synthetic probes (nsjail only if the gate permitted it)
         run: |
           set -eu
-          python -I tools/tool_eval/sandbox_compare.py --nsjail "$RUNNER_TEMP/nsjail/nsjail" --out "$RUNNER_TEMP/tr02.json"
+          if [ "${{ steps.nsjail_gate.outputs.permitted }}" = "yes" ]; then
+            python -I tools/tool_eval/sandbox_compare.py --nsjail "$RUNNER_TEMP/nsjail/nsjail" --out "$RUNNER_TEMP/tr02.json"
+          else
+            python -I tools/tool_eval/sandbox_compare.py --out "$RUNNER_TEMP/tr02.json"
+          fi
           cat "$RUNNER_TEMP/tr02.json"
 
   privileged-identity:
