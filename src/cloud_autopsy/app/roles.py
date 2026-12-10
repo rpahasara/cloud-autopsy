@@ -55,6 +55,7 @@ from ..core import registry as R
 from ..core.observability import Observer, tenant_ref
 from ..db import queue
 from ..worker import runtime as RT
+from ..worker import isolation as ISO
 from . import platform_worker
 
 LOOPBACK = "127.0.0.1"
@@ -355,7 +356,9 @@ def run_worker(args, environ, observer, shutdown):
         # CA-MS-04 P3 (PROC-01 secondary aspect, AT-31): the development escape hatch is refused in secure mode.
         raise ConfigError("secure mode refuses --allow-unsupported-platform")
     try:
-        runtime = RT.AdapterRuntime(allow_unsupported_platform=args.allow_unsupported_platform)
+        # CA-MS-04 P3/P4: secure mode runs every adapter through the isolation launcher, or refuses to start.
+        isolation = ISO.DEFAULT_POLICY if security_mode(environ) == SECURE else None
+        runtime = RT.AdapterRuntime(allow_unsupported_platform=args.allow_unsupported_platform, isolation=isolation)
     except RT.RuntimeConfigError as exc:
         raise ConfigError(str(exc)) from None
     registry, manifests, adapter_id = approved_adapters()

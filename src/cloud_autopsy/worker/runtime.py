@@ -26,13 +26,16 @@ Implemented controls (each exercised by tests/app/test_adapter_runtime.py):
   whose directory could not be removed fails with ``cleanup_failed`` and its output is discarded.
 * **Structured failures**: every outcome maps to a typed ``ca-adapter-protocol/0.1`` result.
 
-Not implemented or not verified (deferred to CA-MS-04; see docs/platform/ca-ms-03/implementation-record.md):
-a separate OS identity per adapter, network isolation or egress allowlisting, file-system isolation
-beyond the working directory, memory/CPU/process-count limits, seccomp or similar syscall filtering,
-and any hostile-code containment. **Process separation is not a security sandbox**; adapters run with
-the worker's own OS identity and can reach anything that identity can.
+CA-MS-04 P3/P4 (evaluation prototype, ``worker/isolation.py``): with ``isolation=`` the child is started
+through the first-party launcher, which applies resource limits, no_new_privs, a Landlock filesystem (and,
+on ABI 4, TCP) ruleset and a seccomp filter (no sockets, no process creation) before the adapter runs, and
+fails closed with the typed ``isolation_unavailable`` outcome when any mechanism is missing. Secure mode
+requires it. Still not provided: a separate OS identity per adapter, and any specialist-verified
+hostile-code containment. Without ``isolation=`` (development), **process separation is not a security
+sandbox**; adapters run with the worker's own OS identity and can reach anything that identity can.
 """
 
+import json
 import os
 import shutil
 import subprocess
@@ -46,6 +49,7 @@ from ..contracts import canonical
 from ..core import errors as E
 from ..core import protocol as P
 from ..core.errors import PlatformError
+from . import isolation as ISO
 
 ADAPTERS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "adapters")
 SYNTHETIC_ADAPTER = os.path.join(ADAPTERS_DIR, "synthetic_adapter.py")
@@ -85,6 +89,7 @@ APPROVED_ENTRY_POINTS = {e.name: e for e in (
     _synthetic("synthetic-fault-exit-with-child", "exit_with_child"),
     _synthetic("synthetic-fault-stderr-flood", "stderr_flood"),
     _synthetic("synthetic-probe", "probe"),
+    _synthetic("synthetic-probe-contain", "contain"),
 )}
 
 
@@ -116,7 +121,7 @@ def child_environment():
 
 @dataclass(frozen=True)
 class ProcessOutcome:
-    status: str            # exited | timeout | output_limit | spawn_failed | orphaned_output
+    status: str            # exited | timeout | output_limit | spawn_failed | orphaned_output | isolation_unavailable
     exit_code: object      # int when the child exited by itself, None when killed or never started
     duration_ms: int
     stdout: bytes          # at most the output limit
@@ -167,7 +172,7 @@ def _kill(proc):
         pass
 
 
-def run_process(entry, input_bytes, *, timeout_ms, max_output_bytes):
+def run_process(entry, input_bytes, *, timeout_ms, max_output_bytes, isolation=None):
     """Run one approved entry point once; never raises for adapter misbehaviour; always returns in bounded time.
 
     Bound: ``timeout_ms`` (capped) + ``TERMINATION_GRACE_S`` (kill and reap) + ``TERMINATION_GRACE_S`` (readers).
@@ -179,6 +184,11 @@ def run_process(entry, input_bytes, *, timeout_ms, max_output_bytes):
     workdir = tempfile.mkdtemp(prefix="ca-adapter-")
     start = time.monotonic()
     argv = [sys.executable, "-I", "-S", "-B", script, *entry.args]
+    if isolation is not None:
+        policy = dict(isolation, workdir=workdir, adapters_dir=ADAPTERS_DIR,
+                      cpu_seconds=max(1, min(int(isolation.get("cpu_seconds", ISO.DEFAULT_POLICY["cpu_seconds"])),
+                                             -(-timeout_ms // 1000))))
+        argv = [sys.executable, "-I", "-S", "-B", ISO.__file__, json.dumps(policy, sort_keys=True), "--", *argv]
     kwargs = {"start_new_session": True} if os.name == "posix" else \
         {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
     proc = None
@@ -231,6 +241,8 @@ def run_process(entry, input_bytes, *, timeout_ms, max_output_bytes):
                     stream.close()
                 except OSError:
                     pass
+        if isolation is not None and status == "exited" and proc.returncode == ISO.EXIT_ISOLATION_FAILED:
+            status = "isolation_unavailable"  # the launcher refused before the adapter ran
         exited = status in ("exited", "orphaned_output") and proc.returncode is not None
         return ProcessOutcome(status, proc.returncode if exited else None, int((time.monotonic() - start) * 1000),
                               b"".join(out), err_count[0], _remove(workdir))
@@ -265,11 +277,21 @@ class RunReport:
 # Every runtime failure and the protocol gap reason its platform-side failed result carries.
 FAILURE_GAPS = {"timeout": "timeout", "output_limit": "limit_reached", "spawn_failed": "adapter_error",
                 "exit_nonzero": "adapter_error", "orphaned_output": "adapter_error", "cleanup_failed": "adapter_error",
-                "rejected": "adapter_error"}
+                "rejected": "adapter_error", "isolation_unavailable": "adapter_error"}
 
 
 class AdapterRuntime:
-    def __init__(self, entry_points=None, *, allow_unsupported_platform=False):
+    def __init__(self, entry_points=None, *, allow_unsupported_platform=False, isolation=None):
+        """``isolation``: ``None`` (development; process separation only) or a policy dict such as
+        ``isolation.DEFAULT_POLICY``. With a policy, every mechanism must be present (fail closed)."""
+        if isolation is not None:
+            if allow_unsupported_platform:
+                raise RuntimeConfigError("isolation refuses the unsupported-platform escape hatch")
+            report = ISO.check()
+            if not report["available"]:
+                raise RuntimeConfigError("isolation_unavailable: missing " + ",".join(report["missing"]))
+            self.isolation_report = report
+        self._isolation = None if isolation is None else dict(ISO.DEFAULT_POLICY, **isolation)
         if os.name not in SUPPORTED_PLATFORMS and not allow_unsupported_platform:
             raise RuntimeConfigError("the adapter runtime supports POSIX only: process-tree termination is not "
                                      "implemented on this platform (local development may opt in explicitly)")
@@ -288,7 +310,8 @@ class AdapterRuntime:
         if entry.adapter_id != job.document["adapter_id"]:
             raise RuntimeConfigError("entry point does not implement the job's adapter")
         outcome = run_process(entry, canonical.canonical_bytes(job.document),
-                              timeout_ms=job.limits["max_runtime_ms"], max_output_bytes=job.limits["max_output_bytes"])
+                              timeout_ms=job.limits["max_runtime_ms"], max_output_bytes=job.limits["max_output_bytes"],
+                              isolation=self._isolation)
         failure, code = None, None
         if outcome.status != "exited":
             failure = outcome.status

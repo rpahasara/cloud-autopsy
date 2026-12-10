@@ -8,7 +8,9 @@ returns is generated from the job.
 
 Behaviours: ok, partial, failed (a valid failed acquisition with typed gaps), out_of_scope, wrong_tenant,
 undeclared_operation, too_many, malformed, oversize, exit_nonzero, hang, hang_with_child, exit_with_child (a
-valid result, then exit while a grandchild keeps standard output open), stderr_flood, probe.
+valid result, then exit while a grandchild keeps standard output open), stderr_flood, probe, and contain
+(CA-MS-04 P3/P4: bounded containment probes whose synthetic targets come from the test on standard input;
+they exist to show that isolation denies them).
 """
 
 import json
@@ -16,6 +18,102 @@ import os
 import subprocess
 import sys
 import time
+
+
+def open_descriptors():
+    """Open descriptor numbers: /proc when readable, otherwise an fstat scan (isolation hides /proc)."""
+    try:
+        return sorted(int(f) for f in os.listdir("/proc/self/fd"))
+    except OSError:
+        pass
+    found = []
+    for fd in range(1024):
+        try:
+            os.fstat(fd)
+            found.append(fd)
+        except OSError:
+            pass
+    return found
+
+
+def _attempt(action):
+    try:
+        action()
+        return "allowed"
+    except OSError as exc:
+        return "denied:" + (errno_name(exc.errno) if exc.errno else type(exc).__name__)
+    except MemoryError:
+        return "denied:MemoryError"
+
+
+def errno_name(number):
+    import errno
+    return errno.errorcode.get(number, str(number))
+
+
+def contain(spec):
+    """CA-MS-04 P3/P4 bounded containment probes. Each probe is attempted once and reported; none loops
+    without a bound. ``spec`` comes from the test on standard input (synthetic paths and endpoints only)."""
+    import socket
+    report = {"isolation": os.environ.get("CA_ISOLATION"), "uid": os.getuid(), "fds": open_descriptors(),
+              "read": {}, "write": {}, "connect": {}, "resolve": {}, "socket": {}}
+    import stat
+    report["socket_fds"] = [fd for fd in report["fds"] if _is_socket(fd, stat)]
+    for path in spec.get("read", []):
+        report["read"][path] = _attempt(lambda p=path: open(p, "rb").close())
+    for path in spec.get("write", []):
+        report["write"][path] = _attempt(lambda p=path: open(p, "wb").close())
+    for host, port in spec.get("connect", []):
+        report["connect"][f"{host}:{port}"] = _attempt(
+            lambda h=host, p=port: socket.create_connection((h, p), timeout=2).close())
+    for name in spec.get("resolve", []):
+        report["resolve"][name] = _attempt(lambda n=name: socket.getaddrinfo(n, 53))
+    for family in ("AF_INET", "AF_INET6", "AF_UNIX"):
+        report["socket"][family] = _attempt(
+            lambda f=family: socket.socket(getattr(socket, f), socket.SOCK_DGRAM).close())
+    if spec.get("spawn"):
+        report["spawn"] = _attempt(lambda: subprocess.run([sys.executable, "-c", "pass"], check=True, timeout=5))
+        report["fork"] = _attempt(_fork_once)
+    if spec.get("memory_mb"):
+        held = []
+        def allocate():
+            for _ in range(int(spec["memory_mb"]) // 16):  # bounded: at most memory_mb
+                held.append(bytearray(16 * 1024 * 1024))
+        report["memory"] = _attempt(allocate)
+        held.clear()
+    if spec.get("descriptors"):
+        opened = []
+        def open_many():
+            for _ in range(int(spec["descriptors"])):  # bounded
+                opened.append(os.open(os.devnull, os.O_RDONLY))
+        report["descriptors"] = _attempt(open_many)
+        report["descriptors_opened"] = len(opened)
+        for fd in opened:
+            os.close(fd)
+    if spec.get("threads"):
+        import threading
+        workers = [threading.Thread(target=lambda: None) for _ in range(int(spec["threads"]))]
+        report["threads"] = _attempt(lambda: [w.start() for w in workers] and [w.join() for w in workers])
+    if spec.get("cpu_seconds"):
+        deadline = time.monotonic() + float(spec["cpu_seconds"])  # bounded busy loop; the CPU limit should end it
+        while time.monotonic() < deadline:
+            pass
+        report["cpu"] = "completed"
+    return report
+
+
+def _is_socket(fd, stat):
+    try:
+        return stat.S_ISSOCK(os.fstat(fd).st_mode)
+    except OSError:
+        return False
+
+
+def _fork_once():
+    pid = os.fork()
+    if pid == 0:
+        os._exit(0)
+    os.waitpid(pid, 0)
 
 
 def resources(job):
@@ -113,8 +211,10 @@ def main(mode):
     elif mode == "probe":
         with open("probe.txt", "w", encoding="ascii") as fh:
             fh.write("written in the per-run working directory")
-        fds = sorted(int(f) for f in os.listdir("/proc/self/fd")) if os.path.isdir("/proc/self/fd") else None
+        fds = open_descriptors()
         emit({"env": sorted(os.environ), "cwd": os.getcwd(), "argv": sys.argv[1:], "stdin_closed": True, "fds": fds})
+    elif mode == "contain":
+        emit(contain(job))
     else:
         return 2
     return 0
