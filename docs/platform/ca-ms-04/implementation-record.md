@@ -240,7 +240,7 @@ The versions are each project's latest GitHub release as read through the GitHub
 | AT-08 | Pass (7 cases) | `test_ca_ms04_tls_db` |
 | AT-08b | Pass (observation recorded) | `test_ca_ms04_db`, `test_ca_ms04_tls_db` |
 | AT-09 | Pass on the CI runner (specialist acceptance outstanding) | `test_ca_ms04_p3_p4` |
-| AT-10 | **Partial**: writes outside the working directory and ptrace refused; a setuid bit can be set but does not elevate | `test_ca_ms04_p3_p4` |
+| AT-10 | **Partial**: writes outside the working directory are refused, and so is ptrace of the worker. On this runner, though, the unisolated control was also refused by Yama, so the seccomp rule is not shown separately. A setuid bit can be set but does not elevate | `test_ca_ms04_p3_p4` |
 | AT-11 | Pass | `test_ca_ms04_p3_p4` |
 | AT-11b | Comparison recorded ([§10](#tools)); prototypes other than the first-party launcher not executed | This record |
 | AT-12 | Pass on the CI runner | `test_ca_ms04_p3_p4` |
@@ -304,4 +304,49 @@ Every expected denial in these tests is paired with a positive control or a prer
 
 ## <a id="ci"></a>15. CI results
 
-Filled in at the final head (see the pull request body for the authoritative list).
+**Code head `2a21c9b`** (the last commit that changes code or tests). Pull-request run **48579370692**: **8 of 8 jobs succeeded**.
+
+| Job | Result | Notes |
+|---|---|---|
+| `offline-checks` | Success | Every `tests/*` suite plus tools. Containment tests ran: Landlock ABI 8, seccomp, non-root. AT-26: 3,000 mutations, 2,973 rejected with typed codes, 27 accepted whole |
+| `db-integration` | Success | 201 PostgreSQL tests, none skipped. Includes AT-01 to AT-08b, AT-14, AT-18 to AT-22 and the TLS server cases |
+| `collector-kind`, `collector-logs-kind`, `collector-watch-kind`, `collector-configmap-kind` | Success | Unchanged collector paths |
+| `incident-eval-smoke`, `product-kit-isolated` | Success | — |
+
+**Skipped tests** in that run are platform-specific only:
+
+- the NTFS and Windows junction refusals, which apply only on Windows;
+- one off-POSIX credential refusal;
+- one database-mode bundle CLI case, which the offline job cannot run.
+
+No containment, credential, TLS or database security test was skipped.
+
+**Observations recorded by the tests** (run 48579370692):
+
+| Test | Observation |
+|---|---|
+| AT-04a at baseline | All six non-initial inserts accepted |
+| AT-07b | Closure terminated 1 session; state `{login: false, owner_set: false, backends: 0}` |
+| AT-08b development | Server `ssl=off`, session not encrypted |
+| AT-08b secure | TLSv1.3, `TLS_AES_256_GCM_SHA384` |
+| TR-01 | OpenSSL 3.0.13 at `/usr/bin/openssl` |
+| AT-10 control | ptrace of the worker without isolation was already refused (EPERM, Yama), so the isolated refusal is attributed to seccomp only by construction of the filter, not by this pair |
+
+**Artifact evidence (P10)**:
+
+- Synthetic source artifact `sha256:bfd01334fd89a673313cc2ca07f25cde5fbc1455190506d0c198218e1483e589` (1,402,880 bytes). The CI Linux build and a Windows workstation build are identical.
+- Source SBOM `sha256:0d8a3546d975ac783f94ac432ce718c59056550ec33643610b8c360740c6157d`.
+- Inventory `sha256:c51a72b9722daa3fb9d42d02ea8e3f0ef7c06f527b25c24fa0dc3a4753ba4383`.
+- Signature: **unsigned**.
+
+Earlier runs on this branch are part of the record of defects found and fixed, not hidden:
+
+| Run | Failure | Fix |
+|---|---|---|
+| 48563317406 | Symlinked-directory check name; TLS server settings overridden by command-line flags; `late_acknowledgement` unregistered | Fixed |
+| 48570227135 | The allowlist rejected the fixed `<rejected>` route label | Fixed |
+| 48572501063 | Lifecycle guard referenced a field of another table; AT-04b assumed `0012` was last | Fixed |
+| 48575135691 | Isolated runs refused, because Landlock blocked the ELF loader | Fixed |
+| 48576558939 (`0505b8c`) | — | 8 of 8 succeeded |
+
+The documentation-only commit that adds this section, and the full manual `workflow_dispatch` run on the final head, are listed in the pull request body.
