@@ -14,8 +14,14 @@ Each role is its own OS process with one responsibility and one least-privilege 
 
 Common configuration: ``CA_PG_HOST`` (default 127.0.0.1), ``CA_PG_PORT`` (default 55432) and
 ``CA_PG_SECRET_DIR``, the private directory holding ``<role>.password``. Passwords are read from that file only,
-never from arguments, and never logged. A role refuses to run as a superuser or a role that bypasses row-level
-security. The worker and relay act only for the tenants named with ``--tenant``.
+never from arguments, and never logged. The worker and relay act only for the tenants named with ``--tenant``.
+
+Database identity. Every connection of every role, the API included, is checked before it is used: it must
+be the role's own database user, not a superuser, not a role that bypasses row-level security, and for the
+API read-only by default (``default_transaction_read_only``). A rejected connection is closed at once. At
+startup a rejected identity is a configuration error (exit 2) and the API refuses to serve; the API checks
+its first connection before it binds its port. A later API connection that fails the check is refused like
+an unavailable database (the request is answered 503); the worker and relay stop with exit 2.
 
 Shutdown. SIGTERM or SIGINT starts a controlled shutdown: the worker and relay finish the step in progress
 (for the worker, at most one job, which is bounded by the adapter runtime), claim nothing new, close their
@@ -52,7 +58,10 @@ from ..worker import runtime as RT
 from . import platform_worker
 
 LOOPBACK = "127.0.0.1"
-EXIT_OK, EXIT_CONFIG, EXIT_DB_UNAVAILABLE, EXIT_DB_ERROR, EXIT_INTERRUPTED = 0, 2, 3, 4, 130
+EXIT_OK, EXIT_CONFIG, EXIT_DB_UNAVAILABLE, EXIT_DB_ERROR, EXIT_CONSUMER, EXIT_INTERRUPTED = 0, 2, 3, 4, 5, 130
+IDENTITY_SQL = ("SELECT current_user::text, rolsuper, rolbypassrls, current_setting('default_transaction_read_only') "
+                "FROM pg_roles WHERE rolname = current_user")
+READ_ONLY_ROLES = frozenset({"api"})
 TRANSIENT_SQLSTATE_PREFIXES = ("08", "57P", "53300", "40001", "40P01", "55P03")
 VECTORS = Path(__file__).resolve().parent.parent / "core" / "vectors"
 SYNTHETIC_REGISTRY = VECTORS / "ca-resource-registry-0.1-synthetic.json"
@@ -122,24 +131,45 @@ def database_settings(role, environ):
     return (environ.get("CA_PG_HOST", LOOPBACK), port, database), user, password
 
 
-def connector(role, environ, timeout=10):
-    """A ``connect()`` for ``role`` that also refuses privileged database roles."""
+def identity_problem(row, role, user):
+    """Why a connection whose ``IDENTITY_SQL`` row is ``row`` may not serve ``role``, or None."""
+    if row is None or row[0] != user:
+        return f"the {role} role must connect as {user}"
+    if row[1]:
+        return f"the {role} role refuses a superuser connection"
+    if row[2]:
+        return f"the {role} role refuses a connection that bypasses row-level security"
+    if role in READ_ONLY_ROLES and row[3] != "on":
+        return f"the {role} role requires {user} to be read-only by default"
+    return None
+
+
+def connector(role, environ, timeout=10, refuse=None):
+    """A ``connect()`` for ``role`` that verifies the database identity of every connection it opens.
+
+    A rejected connection is closed and ``refuse(reason)`` is raised (default: ``ConfigError``)."""
     endpoint, user, password = database_settings(role, environ)
+    refuse = refuse or ConfigError
 
     def connect():
         a = _adapter()
         db = a.Database(a.Endpoint(*endpoint), user, password, timeout=timeout,
                         application_name=f"cloud-autopsy-{role}")
         try:
-            row = db.one("SELECT current_user::text, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user")
-        except Exception:
+            problem = identity_problem(db.one(IDENTITY_SQL), role, user)
+        except BaseException:
             db.close()
             raise
-        if row is None or row[0] != user or row[1] or row[2]:
+        if problem:
             db.close()
-            raise ConfigError(f"the {role} role must connect as the unprivileged {user} role")
+            raise refuse(problem)
         return db
     return connect
+
+
+def _refused_as_unavailable(reason):
+    """For the API's per-request connections: an identity refusal is served like an unavailable database."""
+    return _adapter().DbError("28000", reason)
 
 
 class Shutdown:
@@ -284,45 +314,160 @@ def run_worker(args, environ, observer, shutdown):
 
 # ------------------------------------------------------------------------------------------------ relay
 
+class ConsumerError(RuntimeError):
+    """The local test consumer cannot accept deliveries safely; nothing is acknowledged."""
+
+
 class FileConsumer:
     """Controlled local test consumer: appends each delivery as one JSON line and applies events idempotently.
 
     Delivery is at-least-once, so the consumer de-duplicates by ``event_id``: a redelivered event is recorded
-    with ``"duplicate": true`` and not applied again. Each line is flushed and fsynced before ``deliver``
-    returns, so a delivery is durable before the relay can acknowledge it. Tenants appear only as opaque
-    references. No external system is contacted.
+    with ``"duplicate": true`` and not applied again. Tenants appear only as opaque references. No external
+    system is contacted.
+
+    Safety rules (final integration gate):
+
+    * Single writer. The consumer holds an exclusive OS lock on ``<file>.lock`` for its whole life; a second
+      consumer of the same file, in this or another process, is refused. The OS drops the lock when the
+      holder dies, so a killed relay never blocks its successor.
+    * Durable before acknowledged. A record is written as one line, flushed and fsynced before ``deliver``
+      returns. If any of that fails, ``deliver`` raises, the relay's transaction rolls back (nothing is marked
+      published), the partial bytes are cut off where possible, and this consumer accepts nothing more: its
+      on-disk state is uncertain until a restart re-reads it.
+    * Recovery. Only line-terminated records count as delivered. An unterminated final record (an append cut
+      short) is moved, byte for byte, to a new ``<file>.incomplete-<n>`` file and then cut from the file; its
+      event was never acknowledged, so the relay delivers it again. Committed records are never rewritten or
+      discarded: a terminated record that is not a valid delivery record fails closed (``ConsumerError``) and
+      leaves every file untouched.
     """
+
+    FIELDS = frozenset({"event_id", "job_id", "event_type", "tenant_ref", "payload", "duplicate"})
 
     def __init__(self, path):
         self.path = Path(path)
         self.applied = set()
         self.duplicates = 0
-        if self.path.exists():
-            for line in self.path.read_text(encoding="utf-8").splitlines():
-                record = json.loads(line)
-                if not record["duplicate"]:
-                    self.applied.add(record["event_id"])
+        self.recovered_incomplete = 0
+        self._broken = False
+        self._fh = None
+        self._lock = _lock_exclusive(self.path.with_name(self.path.name + ".lock"))
+        try:
+            self._recover()
+            self._fh = open(self.path, "ab")
+        except BaseException:
+            self.close()
+            raise
+
+    def _recover(self):
+        data = self.path.read_bytes() if self.path.exists() else b""
+        end = data.rfind(b"\n") + 1
+        committed, tail = data[:end], data[end:]
+        applied = set()
+        for number, line in enumerate(committed.splitlines(), 1):
+            record = _delivery_record(line)
+            if record is None:
+                raise ConsumerError(f"consumer record {number} is not a valid delivery record; refusing to continue")
+            if not record["duplicate"]:
+                applied.add(record["event_id"])
+        if tail:
+            n = 0
+            while True:  # keep the incomplete bytes in a new file before cutting them from the consumer file
+                n += 1
+                aside = self.path.with_name(f"{self.path.name}.incomplete-{n}")
+                try:
+                    with open(aside, "xb") as fh:
+                        fh.write(tail)
+                        fh.flush()
+                        os.fsync(fh.fileno())
+                    break
+                except FileExistsError:
+                    continue
+            with open(self.path, "r+b") as fh:
+                fh.truncate(end)
+                fh.flush()
+                os.fsync(fh.fileno())
+            self.recovered_incomplete = 1
+        self.applied = applied
 
     def deliver(self, event):
+        if self._broken or self._fh is None:
+            raise ConsumerError("the consumer stopped after an uncertain write; restart to recover")
         duplicate = event.event_id in self.applied
         record = {"event_id": event.event_id, "job_id": event.job_id, "event_type": event.event_type,
                   "tenant_ref": tenant_ref(event.tenant_id), "payload": event.payload, "duplicate": duplicate}
-        with open(self.path, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(record, sort_keys=True, separators=(",", ":")) + "\n")
-            fh.flush()
-            os.fsync(fh.fileno())
+        line = (json.dumps(record, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+        start = self._fh.tell()
+        try:
+            self._fh.write(line)
+            self._fh.flush()
+            os.fsync(self._fh.fileno())
+        except OSError:
+            self._broken = True
+            try:  # best effort: cut the uncertain record; a restart quarantines whatever is left unterminated
+                self._fh.truncate(start)
+                self._fh.flush()
+            except OSError:
+                pass
+            raise ConsumerError("a delivery could not be made durable; it is not acknowledged") from None
         if duplicate:
             self.duplicates += 1
         else:
             self.applied.add(event.event_id)
 
+    def close(self):
+        if self._fh is not None:
+            self._fh.close()
+            self._fh = None
+        if self._lock is not None:
+            _unlock(self._lock)
+            self._lock = None
+
+
+def _delivery_record(line):
+    try:
+        record = json.loads(line.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return None
+    if (not isinstance(record, dict) or set(record) != FileConsumer.FIELDS or not isinstance(record["event_id"], str)
+            or not isinstance(record["duplicate"], bool)):
+        return None
+    return record
+
+
+def _lock_exclusive(lock_path):
+    fh = open(lock_path, "a+b")
+    try:
+        if os.name == "nt":
+            import msvcrt
+            fh.seek(0)
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        fh.close()
+        raise ConsumerError("the consumer file is in use by another consumer (single writer only)") from None
+    return fh
+
+
+def _unlock(fh):
+    try:
+        if os.name == "nt":
+            import msvcrt
+            fh.seek(0)
+            msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+    except OSError:
+        pass
+    fh.close()  # closing also releases a POSIX flock
+
 
 def read_consumer(path):
-    """Every delivery line of a ``FileConsumer`` file, in order."""
+    """Every committed (line-terminated) delivery record of a ``FileConsumer`` file, in order."""
     p = Path(path)
     if not p.exists():
         return []
-    return [json.loads(line) for line in p.read_text(encoding="utf-8").splitlines()]
+    data = p.read_bytes()
+    return [json.loads(line) for line in data[:data.rfind(b"\n") + 1].decode("utf-8").splitlines()]
 
 
 def relay_step(tenants, consumer, batch, shutdown, observer):
@@ -346,13 +491,24 @@ def run_relay(args, environ, observer, shutdown):
         raise ConfigError("--consumer-file is required (the local test consumer; no external delivery)")
     try:
         consumer = FileConsumer(args.consumer_file)
-    except (OSError, ValueError, KeyError):
+    except ConsumerError as exc:
+        raise ConfigError(str(exc)) from None
+    except OSError:
         raise ConfigError("--consumer-file is not a readable consumer file") from None
-    step = relay_step(tenants, consumer, batch, shutdown, observer)
-    code = _run_polling("relay", args, environ, observer, shutdown, step,
-                        dict(tenants=[tenant_ref(t) for t in tenants], batch=batch))
-    observer.log("info", "consumer_summary", applied=len(consumer.applied), duplicates=consumer.duplicates)
-    return code
+    try:
+        if consumer.recovered_incomplete:
+            observer.log("warning", "consumer_incomplete_record_quarantined", count=consumer.recovered_incomplete)
+        step = relay_step(tenants, consumer, batch, shutdown, observer)
+        try:
+            code = _run_polling("relay", args, environ, observer, shutdown, step,
+                                dict(tenants=[tenant_ref(t) for t in tenants], batch=batch))
+        except ConsumerError as exc:  # the batch was rolled back: nothing it held is marked published
+            observer.log("error", "consumer_error", reason=str(exc))
+            code = EXIT_CONSUMER
+        observer.log("info", "consumer_summary", applied=len(consumer.applied), duplicates=consumer.duplicates)
+        return code
+    finally:
+        consumer.close()
 
 
 def _run_polling(role, args, environ, observer, shutdown, step, started):
@@ -375,13 +531,17 @@ def _run_polling(role, args, environ, observer, shutdown, step, started):
 def run_api(args, environ, observer, shutdown):
     if not args.grants:
         raise ConfigError("--grants is required")
-    endpoint, user, password = database_settings("api", environ)
+    probe = connector("api", environ)  # refuses an unexpected identity with ConfigError (exit 2)
+    try:
+        probe().close()  # checked before the port is bound: a wrong identity never serves a request
+    except Exception as exc:  # noqa: BLE001 - only database errors are handled here
+        if not is_db_error(exc):
+            raise
+        observer.log("error", "database_unavailable", role="api", sqlstate=exc.sqlstate)
+        return EXIT_DB_UNAVAILABLE if transient(exc) else EXIT_DB_ERROR
     from ..api import server as api_server  # imports the database driver: only after the configuration is valid
     from ..api.transport import LOOPBACK as API_LOOPBACK
-
-    def connect():
-        a = _adapter()
-        return a.Database(a.Endpoint(*endpoint), user, password, application_name="cloud-autopsy-api")
+    connect = connector("api", environ, refuse=_refused_as_unavailable)  # every request's connection is checked
     server = api_server.build(args.grants, connect, args.port, observer=observer)
     shutdown.on_request = server.shutdown  # serve_forever runs in this thread; shutdown() must run in another
     observer.log("info", "role_started", role="api", pid=os.getpid(), host=API_LOOPBACK, port=server.port)

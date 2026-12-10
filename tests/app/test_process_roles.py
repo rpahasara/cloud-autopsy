@@ -226,23 +226,225 @@ def threading_ident():
 
 
 class ConsumerTests(unittest.TestCase):
+    """The local test consumer (final integration gate, finding B): single writer, durable appends, recovery of
+    an incomplete final record, fail-closed handling of a corrupt committed record."""
+
     def event(self, n, tenant=TENANT):
         return SimpleNamespace(tenant_id=tenant, event_id=str(uuid.UUID(int=n)), job_id=str(uuid.UUID(int=1000 + n)),
                                event_type="acquisition.completed", payload={"n": n})
 
+    def path(self):
+        directory = Path(tempfile.mkdtemp(prefix="ca-consumer-"))
+        self.addCleanup(lambda: [f.unlink() for f in directory.iterdir()] and None or directory.rmdir())
+        return directory / "events.jsonl"
+
+    def consumer(self, path):
+        c = roles.FileConsumer(path)
+        self.addCleanup(c.close)
+        return c
+
     def test_redelivery_is_recorded_and_applied_once(self):
-        path = Path(tempfile.mkdtemp(prefix="ca-consumer-")) / "events.jsonl"
-        self.addCleanup(lambda: (path.unlink(), path.parent.rmdir()))
-        consumer = roles.FileConsumer(path)
+        path = self.path()
+        consumer = self.consumer(path)
         consumer.deliver(self.event(1))
         consumer.deliver(self.event(2))
-        again = roles.FileConsumer(path)  # a restarted relay process reloads what was applied
+        consumer.close()  # the relay process ends (single writer: a second consumer needs the first closed)
+        again = self.consumer(path)  # a restarted relay process reloads what was applied
         again.deliver(self.event(1))
         lines = roles.read_consumer(path)
         self.assertEqual([(line["event_id"][-1], line["duplicate"]) for line in lines],
                          [("1", False), ("2", False), ("1", True)])
         self.assertEqual((len(again.applied), again.duplicates), (2, 1))
         self.assertNotIn(TENANT, path.read_text(encoding="utf-8"))  # tenants appear as opaque references only
+
+    def test_a_second_simultaneous_consumer_of_the_same_file_is_refused(self):
+        path = self.path()
+        first = self.consumer(path)
+        first.deliver(self.event(1))
+        with self.assertRaises(roles.ConsumerError):
+            roles.FileConsumer(path)
+        script = ("import sys; sys.path.insert(0, sys.argv[1]); from cloud_autopsy.app import roles\n"
+                  "try:\n    roles.FileConsumer(sys.argv[2])\nexcept roles.ConsumerError:\n    sys.exit(7)\n")
+        other = subprocess.run([sys.executable, "-I", "-c", script, str(REPO / "src"), str(path)], timeout=60)
+        self.assertEqual(other.returncode, 7)  # another process is refused too
+        first.close()
+        second = self.consumer(path)  # once the writer is gone, a new one may start
+        self.assertEqual(second.applied, {self.event(1).event_id})
+
+    def test_an_incomplete_final_record_is_quarantined_not_applied_and_redelivery_applies_it(self):
+        path = self.path()
+        first = self.consumer(path)
+        first.deliver(self.event(1))
+        first.deliver(self.event(2))
+        first.close()
+        committed = path.read_bytes()
+        with open(path, "ab") as fh:  # termination during an append: part of a record, no line end
+            fh.write(b'{"duplicate":false,"event_id":"' + self.event(3).event_id.encode()[:20])
+        again = self.consumer(path)
+        self.assertEqual(path.read_bytes(), committed)  # every committed record is kept, byte for byte
+        quarantined = sorted(path.parent.glob("events.jsonl.incomplete*"))
+        self.assertEqual(len(quarantined), 1)
+        self.assertTrue(quarantined[0].read_bytes().startswith(b'{"duplicate":false'))
+        self.assertEqual(again.applied, {self.event(1).event_id, self.event(2).event_id})
+        self.assertEqual(again.recovered_incomplete, 1)
+        again.deliver(self.event(3))  # the relay never acknowledged event 3, so it is delivered again
+        self.assertEqual([(r["event_id"], r["duplicate"]) for r in roles.read_consumer(path)][-1],
+                         (self.event(3).event_id, False))
+
+    def test_a_complete_but_unterminated_final_record_is_not_trusted(self):
+        path = self.path()
+        first = self.consumer(path)
+        first.deliver(self.event(1))
+        first.close()
+        record = path.read_bytes()
+        with open(path, "ab") as fh:  # the whole record but not its line end: the fsync was never confirmed
+            fh.write(record.replace(self.event(1).event_id.encode(), self.event(2).event_id.encode()).rstrip(b"\n"))
+        again = self.consumer(path)
+        self.assertEqual(again.applied, {self.event(1).event_id})
+        self.assertEqual(path.read_bytes(), record)
+
+    def test_a_corrupt_committed_record_fails_closed_and_nothing_is_discarded(self):
+        path = self.path()
+        first = self.consumer(path)
+        first.deliver(self.event(1))
+        first.deliver(self.event(2))
+        first.close()
+        data = path.read_bytes()
+        broken = data.replace(b'"duplicate":false', b'"duplicate":fals', 1)
+        path.write_bytes(broken)
+        with self.assertRaises(roles.ConsumerError):
+            roles.FileConsumer(path)
+        self.assertEqual(path.read_bytes(), broken)  # nothing rewritten, truncated or quarantined
+        self.assertEqual(list(path.parent.glob("events.jsonl.incomplete*")), [])
+
+    def test_a_failed_durable_write_is_never_acknowledged_and_leaves_no_partial_record(self):
+        path = self.path()
+        consumer = self.consumer(path)
+        consumer.deliver(self.event(1))
+        before = path.read_bytes()
+        with mock.patch.object(roles.os, "fsync", side_effect=OSError("disk failure")):
+            with self.assertRaises(roles.ConsumerError):
+                consumer.deliver(self.event(2))  # raising makes the relay roll back: no acknowledgement
+        self.assertEqual(path.read_bytes(), before)
+        self.assertNotIn(self.event(2).event_id, consumer.applied)
+        with self.assertRaises(roles.ConsumerError):
+            consumer.deliver(self.event(3))  # after an uncertain write the consumer accepts nothing more
+        consumer.close()
+        self.assertEqual(self.consumer(path).applied, {self.event(1).event_id})
+
+
+class FakeConnection:
+    def __init__(self, row):
+        self.row, self.closed = row, False
+
+    def one(self, sql, **params):
+        return self.row
+
+    def close(self):
+        self.closed = True
+
+
+class FakeAdapter:
+    """Stands in for ``db.adapter``: each new connection reports the next identity row
+    (current_user, rolsuper, rolbypassrls, default_transaction_read_only)."""
+
+    class DbError(Exception):
+        def __init__(self, sqlstate, message):
+            super().__init__(f"{sqlstate}: {message}")
+            self.sqlstate = sqlstate
+
+    @staticmethod
+    def Endpoint(*parts):  # noqa: N802 - mirrors the adapter's class name
+        return parts
+
+    def __init__(self, rows):
+        self.rows, self.made = list(rows), []
+
+    def Database(self, endpoint, user, password, **kwargs):  # noqa: N802
+        connection = FakeConnection(self.rows.pop(0))
+        self.made.append(connection)
+        return connection
+
+
+class FakeApiServer:
+    port = 0
+
+    def serve_forever(self, poll_interval=0.5):
+        pass
+
+    def shutdown(self):
+        pass
+
+    def server_close(self):
+        pass
+
+
+GOOD_ENGINE = ("ca_engine", False, False, "on")
+BAD_IDENTITIES = {"superuser": ("ca_engine", True, False, "on"), "bypassrls": ("ca_engine", False, True, "on"),
+                  "other role": ("ca_platform_admin", False, False, "on"), "not read-only": ("ca_engine", False, False, "off")}
+
+
+class DatabaseIdentityTests(unittest.TestCase):
+    """Final integration gate, finding A: every role, the API included, verifies its database identity."""
+
+    def setUp(self):
+        self.addCleanup(signal.signal, signal.SIGINT, signal.getsignal(signal.SIGINT))
+        if hasattr(signal, "SIGTERM"):
+            self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
+        self.environ = {"CA_PG_SECRET_DIR": str(secret_dir(self)), "CA_API_DATABASE": "ca_test",
+                        "CA_PLATFORM_DATABASE": "ca_test"}
+
+    def run_api(self, rows):
+        import types
+        adapter, built = FakeAdapter(rows), []
+        fake = types.ModuleType("cloud_autopsy.api.server")
+        fake.build = lambda grants, connect, port, observer=None: built.append(connect) or FakeApiServer()
+        self.enterContext(mock.patch.object(roles, "_adapter", lambda: adapter))  # also for later connections
+        with mock.patch.dict(sys.modules, {"cloud_autopsy.api.server": fake}):
+            code, logs = run_main(["api", "--grants", "grants.json"], self.environ)
+        return code, logs, adapter, built
+
+    def test_the_api_role_refuses_unexpected_identities_before_serving(self):
+        for name, row in BAD_IDENTITIES.items():
+            with self.subTest(identity=name):
+                code, logs, adapter, built = self.run_api([row])
+                self.assertEqual(code, roles.EXIT_CONFIG, logs)
+                self.assertEqual(built, [])  # no server was built, so no request was ever served
+                self.assertEqual([c.closed for c in adapter.made], [True])  # the rejected connection is closed
+                self.assertFalse([r for r in logs if r["event"] == "role_started"])
+
+    def test_the_api_role_checks_every_later_connection(self):
+        for name, row in BAD_IDENTITIES.items():
+            with self.subTest(identity=name):
+                code, logs, adapter, built = self.run_api([GOOD_ENGINE, row])
+                self.assertEqual(code, roles.EXIT_OK, logs)
+                self.assertEqual(len(built), 1)
+                with self.assertRaises(FakeAdapter.DbError) as caught:
+                    built[0]()  # a request's connection: refused as a database error (served as unavailable)
+                self.assertEqual(caught.exception.sqlstate, "28000")
+                self.assertEqual([c.closed for c in adapter.made], [True, True])
+
+    def test_the_api_role_serves_with_the_expected_identity(self):
+        code, logs, adapter, built = self.run_api([GOOD_ENGINE, GOOD_ENGINE])
+        self.assertEqual(code, roles.EXIT_OK)
+        connection = built[0]()
+        self.assertFalse(connection.closed)
+        started = [r for r in logs if r["event"] == "role_started"]
+        self.assertEqual(started[0]["host"], "127.0.0.1")
+
+    def test_worker_and_relay_connections_refuse_privileged_identities(self):
+        for role, user in (("worker", "ca_worker"), ("relay", "ca_relay")):
+            for name, row in {"superuser": (user, True, False, "off"), "bypassrls": (user, False, True, "off"),
+                              "other role": ("ca_engine", False, False, "off")}.items():
+                with self.subTest(role=role, identity=name):
+                    adapter = FakeAdapter([row])
+                    with mock.patch.object(roles, "_adapter", lambda: adapter):
+                        with self.assertRaises(roles.ConfigError):
+                            roles.connector(role, self.environ)()
+                    self.assertEqual([c.closed for c in adapter.made], [True])
+            adapter = FakeAdapter([(user, False, False, "off")])  # read-write is expected for these roles
+            with mock.patch.object(roles, "_adapter", lambda: adapter):
+                self.assertIs(roles.connector(role, self.environ)(), adapter.made[0])
 
 
 class AdapterIsolationTests(unittest.TestCase):

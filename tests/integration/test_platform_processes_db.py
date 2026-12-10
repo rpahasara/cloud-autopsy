@@ -298,7 +298,13 @@ class CrashRecoveryTests(ProcessTestCase):
         consumer = Path(tempfile.mkdtemp(prefix="ca-relay-consumer-")) / "events.jsonl"
         relay_args = ["--tenant", b.tenant_id, "--consumer-file", str(consumer), "--poll-interval", "0.2"]
         first = RoleProcess(self, self.fx, "relay", relay_args, ("relay_before_commit",))
-        self.crash_at(first, "relay_before_commit")
+        at = first.wait_sync("relay_before_commit")  # delivered durably, acknowledgement not yet committed
+        rival = RoleProcess(self, self.fx, "relay", [*relay_args, "--exit-when-idle"])  # same consumer file
+        self.assertEqual(rival.finish(), roles.EXIT_CONFIG, rival.logs())  # single writer: refused
+        self.assertTrue([r for r in rival.logs() if r.get("event") == "configuration_error"
+                         and "in use" in r.get("reason", "")])
+        first.kill()
+        self.wait_backend_gone(at["backend_pid"])
         self.assertEqual(self.events(b), [(job_id, "acquisition.completed", False, 0)])  # acknowledgement rolled back
         delivered = roles.read_consumer(consumer)
         self.assertEqual([(d["job_id"], d["duplicate"]) for d in delivered], [(job_id, False)])
@@ -426,6 +432,36 @@ class ShutdownTests(ProcessTestCase):
         self.assertEqual(tuple(user), ("ca_relay", "cloud-autopsy-relay"))
         proc.go()
         self.assertEqual(proc.finish(), 0)
+
+    def test_api_role_refuses_unexpected_database_identities_before_serving(self):
+        """Final integration gate, finding A: the API role checks its database identity like the other roles."""
+        directory = Path(tempfile.mkdtemp(prefix="ca-api-role-"))
+        record, _ = G.issue({"none": [str(uuid.uuid4())]})
+        grants = directory / "grants.json"
+        G.write_private(grants, json.dumps(record).encode("utf-8"))
+        name = self.fx.name
+        changes = {  # (break, restore): run as the superuser inspector on this disposable cluster only
+            "bypasses row-level security": ("ALTER ROLE ca_engine BYPASSRLS", "ALTER ROLE ca_engine NOBYPASSRLS"),
+            "read-only": (f"ALTER ROLE ca_engine IN DATABASE {name} SET default_transaction_read_only = 'off'",
+                          f"ALTER ROLE ca_engine IN DATABASE {name} SET default_transaction_read_only = 'on'"),
+        }
+        for reason, (change, restore) in changes.items():
+            with self.subTest(identity=reason):
+                self.inspector.run(change)
+                try:
+                    proc = RoleProcess(self, self.fx, "api", ["--grants", str(grants), "--port", "0"])
+                    self.assertEqual(proc.finish(), roles.EXIT_CONFIG, proc.logs())
+                finally:
+                    self.inspector.run(restore)
+                logs = proc.logs()
+                self.assertFalse([r for r in logs if r.get("event") in ("role_started", "api_request")])
+                self.assertTrue([r for r in logs if r.get("event") == "configuration_error"
+                                 and reason in r.get("reason", "")], logs)
+                deadline = time.monotonic() + 30  # the rejected connection is closed
+                while self.inspector.one("SELECT 1 FROM pg_stat_activity WHERE application_name = 'cloud-autopsy-api'"):
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(0.05)
+        self.assertEqual(self.inspector.one("SELECT rolbypassrls FROM pg_roles WHERE rolname = 'ca_engine'")[0], False)
 
     def test_api_role_starts_on_loopback_and_stops_on_sigterm(self):
         directory = Path(tempfile.mkdtemp(prefix="ca-api-role-"))

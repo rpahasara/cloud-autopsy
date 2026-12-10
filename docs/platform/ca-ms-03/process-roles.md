@@ -27,8 +27,11 @@ The `api` role serves the same API through the same `api.server.build`, adding o
 - Per role, `CA_PLATFORM_DATABASE` or `CA_API_DATABASE`.
 
 **Refusals:**
-- At connection, a role refuses to run as a superuser or as a role that bypasses row-level security.
 - Every option is validated before any connection. An invalid one exits with code 2.
+- Every connection of every role, the API included, is checked before it is used. It must be the role's own database user (`ca_engine`, `ca_worker` or `ca_relay`), not a superuser, and not a role that bypasses row-level security. For the API it must also be read-only by default (`default_transaction_read_only = on`). A rejected connection is closed at once.
+- The API role opens and checks one connection **before it binds its port**. A rejected identity exits 2 without serving any request. An unreachable database at API startup exits 3, and another database error exits 4.
+- Each later API request connection is checked the same way. A rejected one is answered like an unavailable database (503), and nothing is read through it.
+- The worker and relay check every connection, including reconnections. A rejected identity exits 2.
 
 | Option (worker, relay) | Bounds | Default |
 |---|---|---|
@@ -80,14 +83,34 @@ python -I tools/platform_role.py api    --grants /private/ca-grants.json --port 
 | Transient database failure (connection loss, server shutdown, too many connections) | Reconnect after an exponential backoff capped at `--backoff-cap`. After `--max-db-failures` consecutive failures, exit 3 |
 | Other database error, for example insufficient privilege | Exit 4 at once (retrying cannot help) |
 | Invalid configuration | Exit 2 before any connection |
+| Unexpected database identity (wrong user, superuser, RLS bypass; for the API, not read-only) | Exit 2; the connection is closed; the API never binds its port |
+| Consumer file in use by another relay, or holding a corrupt committed record | Relay exits 2 before connecting |
+| A delivery cannot be made durable (write or fsync fails) | The relay's batch rolls back (nothing is marked published); the relay exits 5 |
 
 ## 5. Delivery semantics
 
 Execution and delivery are **at-least-once**. A job can run again after a crash before its acknowledgement. An event can be delivered again after a relay crash before its acknowledgement.
 
-The local file consumer de-duplicates by `event_id`:
+The local file consumer is a controlled synthetic test consumer, not a production consumer. It de-duplicates by `event_id`:
 - every delivery is recorded;
 - a repeated delivery is marked `"duplicate": true` and not applied again.
+
+**Single writer.** A consumer holds an exclusive operating-system lock on `<consumer-file>.lock` for its whole life. A second relay, or a second consumer in the same process, using the same file is refused (exit 2). The lock is released when the holder exits or is killed, so a crashed relay never blocks its replacement.
+
+**Durable before acknowledged.**
+- Each record is one line, written, flushed and fsynced before the relay may mark the event published.
+- If the write or fsync fails, the delivery raises and the relay's transaction rolls back, so the event is not acknowledged.
+- The consumer cuts the partial bytes where it can and accepts nothing more. The relay exits 5.
+
+**Recovery at start.** Only line-terminated records count as delivered.
+
+| File state at start | Handling |
+|---|---|
+| Unterminated final record (an append cut short, for example by termination during the write) | Moved byte for byte to a new `<consumer-file>.incomplete-<n>` file, then cut from the consumer file. Its event was never acknowledged, so the relay delivers it again (log `consumer_incomplete_record_quarantined`) |
+| A line-terminated record that is not a valid delivery record | **Fails closed:** the relay exits 2 and no file is changed. An operator must inspect it |
+| Delivered durably, but the relay died before committing its acknowledgement | The event is delivered again and recorded as a duplicate (crash scenario 5) |
+
+Committed records are never rewritten or discarded.
 
 Exactly-once execution and external side-effect guarantees are not provided and not claimed. The crash scenarios and their results are in the [implementation record §13](implementation-record.md#crash-recovery).
 
@@ -97,3 +120,4 @@ Exactly-once execution and external side-effect guarantees are not provided and 
 - No supervisor restarts a role. Restarting is the operator's job, or a later deployment milestone's.
 - The API role's in-flight requests on daemon threads may be cut at exit. The API is read-only, so no state is lost.
 - Process separation is not a sandbox (ING-003, CA-MS-04).
+- The file consumer's single-writer lock covers processes on one host and one local file system. The quarantined `.incomplete-<n>` files and the `.lock` file are left for the operator.

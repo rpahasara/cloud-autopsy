@@ -43,8 +43,8 @@ def sync(name, **info):
 _connector = roles.connector
 
 
-def connector(role, environ, timeout=10):
-    connect = _connector(role, environ, timeout)
+def connector(role, environ, timeout=10, refuse=None):
+    connect = _connector(role, environ, timeout, refuse)
 
     def wrapped():
         db = connect()

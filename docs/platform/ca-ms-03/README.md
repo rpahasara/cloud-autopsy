@@ -169,7 +169,7 @@ conflicted with an accepted disposition or F-1, so no stop was required.
 | S-03-06 | `core/observability.py` redaction | Leakage of secrets or tenant data into logs |
 | S-03-07 | `db/queue.py` lease, retry and outbox logic | Duplicate side effects, lost work, cross-tenant job handling |
 | S-03-08 | Registry sensitive-field handling (`drop`, `digest`) | Unsalted digests of low-entropy values can be reversed by guessing |
-| S-03-09 | `app/roles.py` process roles: password-file reading, privileged-role refusal, signal handling, bounded reconnection, local file consumer | Credential handling and role separation of long-running processes; an operator-chosen consumer path |
+| S-03-09 | `app/roles.py` process roles: password-file reading, database identity check on every connection of every role (the API included: own user, no superuser, no RLS bypass, API read-only), signal handling, bounded reconnection, local file consumer (single-writer lock, fsync before acknowledgement, quarantine of an incomplete final record, fail-closed on a corrupt committed record) | Credential handling and role separation of long-running processes; an operator-chosen consumer path |
 | S-03-10 | `api/transport.py` request instrumentation | Log and metric content derived from untrusted requests (fixed templates and categories only) |
 | S-03-11 | `app/collector_telemetry.py` and `tools/collect_k8s.py --telemetry` | Telemetry derived from Kubernetes API traffic must carry no path, token, object name or payload |
 | S-03-12 | Adapter isolation from worker credentials (`runtime.child_environment`, `close_fds`) | The adapter must receive no database credential or descriptor; verified by tests, not by a sandbox |

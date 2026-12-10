@@ -22,8 +22,8 @@ Every status carries the qualifier **pending integration** until the branch is i
 - Tiers: `contracts`, `engine` and `core` are pure (no I/O modules); `worker` may use `contracts` and `core`; `db` may use `contracts`, `core` and `engine`; `api`, `collector` and `synthetic` keep their existing edges; `app` composes all.
 - Enforcement: `tools/supply_chain/supply_chain.py` section `layers` (`LAYER_RULES`, `PURE_LAYERS`, `PURE_FORBIDDEN`), run in `offline-checks`; `LayerTests` (7 tests).
 - `tests/contracts/test_isolation.py` treats `worker` as an I/O package, because it starts processes.
-- **Process roles (P9, final scope GO of 2026-12-09):** `app/roles.py` runs `api`, `worker` and `relay` as separate OS processes (`python -I tools/platform_role.py <role>`), each with one responsibility and one least-privilege database role (`ca_engine`, `ca_worker`, `ca_relay`); privileged database roles are refused at connection. Bounded idle polling, bounded and capped reconnection, controlled shutdown on SIGTERM/SIGINT (the step in progress finishes, nothing new is claimed), typed exit codes. Startup, shutdown and local synthetic procedures: [process-roles.md](process-roles.md). The existing API entry point and its loopback-only restriction are unchanged.
-- Evidence: `tests/app/test_process_roles.py` (14 offline tests: configuration refusals, bounded retries, no claim after shutdown, second-signal interrupt, idempotent consumer, adapter receives no database credentials or descriptors) and `tests/integration/test_platform_processes_db.py` `ShutdownTests` (real processes: SIGTERM mid-job and while idle, unreachable database, relay database role, API role on loopback).
+- **Process roles (P9, final scope GO of 2026-12-09):** `app/roles.py` runs `api`, `worker` and `relay` as separate OS processes (`python -I tools/platform_role.py <role>`), each with one responsibility and one least-privilege database role (`ca_engine`, `ca_worker`, `ca_relay`); every connection of every role, the API included, is checked for the role's own database user, no superuser and no RLS bypass (and, for the API, read-only by default), and a rejected connection is closed ([§16](#integration-gate)). Bounded idle polling, bounded and capped reconnection, controlled shutdown on SIGTERM/SIGINT (the step in progress finishes, nothing new is claimed), typed exit codes. Startup, shutdown and local synthetic procedures: [process-roles.md](process-roles.md). The existing API entry point and its loopback-only restriction are unchanged.
+- Evidence: `tests/app/test_process_roles.py` (23 offline tests: configuration refusals, bounded retries, no claim after shutdown, second-signal interrupt, database identity checks for all three roles, consumer single writer and recovery, adapter receives no database credentials or descriptors) and `tests/integration/test_platform_processes_db.py` `ShutdownTests` (real processes: SIGTERM mid-job and while idle, unreachable database, relay database role, API role on loopback, API role refusing unexpected database identities).
 - **Not in scope:** deployment manifests, orchestration, supervisors, service mesh, new infrastructure or public endpoints.
 
 ### <a id="urm-001"></a>CA-FEAT-URM-001 Resource identity `ca-resource-identity/0.1`: Implemented
@@ -73,7 +73,9 @@ Evidence: `tests/app/test_adapter_runtime.py` (19 tests; one POSIX-only test ski
 - Evidence (CI, PostgreSQL 18.6): `tests/integration/test_platform_tenancy_db.py`, isolation, fail-closed context, cross-tenant writes refused (42501), forged associations refused (23503), context not leaking to the next transaction, tenant switch rolled back, digest-verified bindings, role attributes and privileges; plus an **upgrade test** that applies 0001 to 0010, seals and investigates the config-cause bundle, applies 0011, and checks that the `ca` schema snapshot, the ledger and the result digest are unchanged and no tenant exists. Fresh creation is covered by every other integration class.
 - **Limitation:** the historical `ca` schema is not tenant-keyed; tenancy of evidence, runs and results is future work (CA-MS-18 for full multi-tenancy). Row-level security is one layer (CA-PRISK-025).
 
-### <a id="fnd-008"></a>CA-FEAT-FND-008 PostgreSQL job queue and outbox: Internally verified (partial: real-process crash injection, [§12](#completion-matrix))
+### <a id="fnd-008"></a>CA-FEAT-FND-008 PostgreSQL job queue and outbox: Internally verified
+
+*Reconciled with the final matrix ([§12](#completion-matrix)): real-process crash injection, the criterion this heading once listed as outstanding, is implemented and verified in [§13](#crash-recovery).*
 
 - `db/queue.py`: idempotent enqueue (same key and payload returns the existing job; a different payload is refused); typed job payloads; `FOR UPDATE SKIP LOCKED` claims with a random lease token; lease expiry recovery; refusal of stale acknowledgements; bounded retries with exponential backoff; exhausted expired leases failed; a transactional outbox written only together with job completion (enforced by trigger); an atomic relay that marks each event published once.
 - Job state machine enforced by trigger (`queued → leased → succeeded | queued | failed`; terminal states final; immutable identity columns).
@@ -81,7 +83,9 @@ Evidence: `tests/app/test_adapter_runtime.py` (19 tests; one POSIX-only test ski
 - No broker and no workflow engine.
 - Evidence (CI, PostgreSQL 18.6): `tests/integration/test_platform_queue_db.py`, 15 `QueueTests` (6 threads over 40 jobs claim each job exactly once, stale worker refused, interruption and restart recovery, duplicate execution with an idempotent handler, bounded retries, backoff, rollback leaves no partial effects, outbox only with completion, relay failure publishes nothing, cross-tenant claims and acknowledgements refused, state machine and column privileges) and 4 `WorkerEndToEndTests` (queue, protocol, runtime and identities together, including out-of-scope adapter output failing the job and recording nothing).
 
-### <a id="fnd-011"></a>CA-FEAT-FND-011 Platform observability: Partial
+### <a id="fnd-011"></a>CA-FEAT-FND-011 Platform observability: Internally verified for in-process signals (no exporter)
+
+*Reconciled with the final matrix ([§12](#completion-matrix)): API and collector signals are implemented (below). External exporters are disposed to CA-MS-14.*
 
 Implemented (`core/observability.py`, standard library only):
 - JSON-line structured logs to a caller-supplied sink; correlation ID, trace ID and span ID from context variables; spans with latency histograms;
@@ -132,7 +136,7 @@ No assertion was removed and no historical expected output was replaced. These e
 
 ## 6. Security-sensitive changes
 
-Items S-03-01 to S-03-08 in [README §5](README.md) are implemented as described there and are recorded for the CA-MS-04 specialist review. None is independently reviewed. Related risks: CA-PRISK-009, CA-PRISK-024, CA-PRISK-025.
+Items S-03-01 to S-03-12 in [README §5](README.md#security-items) are implemented as described there and are recorded for the CA-MS-04 specialist review (S-03-09 includes the final integration-gate corrections of [§16](#integration-gate)). None is independently reviewed. Related risks: CA-PRISK-009, CA-PRISK-024, CA-PRISK-025.
 
 ## 7. Not done, by restriction
 
@@ -377,9 +381,9 @@ The "Required specialist acceptance" column refers to the security items S-03-01
 
 | Feature | Implemented scope | Acceptance criteria (TRACEABILITY §2) | Executed verification | Internal status | Explicit limitations | Deferred criteria → receiving milestone | Required specialist acceptance |
 |---|---|---|---|---|---|---|---|
-| FND-007 | Module tiers with import boundaries; separately runnable `api`, `worker`, `relay` roles with their own database roles, bounded polling, controlled shutdown | Import boundaries enforced per role; existing tests, kind jobs and replays unchanged | `layers` check and `LayerTests`; `test_process_roles.py` (14); `ShutdownTests` (5, real processes, PostgreSQL); full CI and manual dispatch; six replays identical | Internally verified | Process entry points only; no supervisor, deployment manifests or orchestration | None within the CA-MS-03 criteria. Deployment packaging is outside this feature | S-03-09 (process roles), S-03-02 (database roles) |
-| FND-008 | PostgreSQL queue and outbox: idempotent requests, leases, lease linearization at the row trigger, payload-digest check, bounded retries, atomic relay | Transactional enqueue; at-least-once delivery; idempotent handlers proven by crash-injection tests | `test_platform_queue_db.py` (24 queue and 9 end-to-end tests); `CrashRecoveryTests` (8 scenarios with SIGKILLed role processes, [§13](#crash-recovery)) | Internally verified | At-least-once only; exactly-once execution and external side effects are not guaranteed. An adapter orphaned by a killed worker ends on its own (no parent-death signal) | None | S-03-07 (queue, lease, outbox) |
-| FND-009 | Schema `ca_platform` with tenant keys, composite tenant foreign keys, forced RLS, four roles; tenant transactions | Every new data-plane table has a tenant key; RLS on every runtime role; 0001–0010 byte-identical | `test_platform_tenancy_db.py`; `test_platform_compatibility.py`; recovery stays inside the tenant (`test_7`) | Internally verified for `ca_platform` | RLS keys on a tenant the application selects and does not protect against a compromised application role; isolation not independently verified | Historical evidence-schema (`ca`) tenancy migration → **CA-MS-18** (verification: isolation tests across every data-plane table) | S-03-01, S-03-02 |
+| FND-007 | Module tiers with import boundaries; separately runnable `api`, `worker`, `relay` roles with their own database roles, checked on every connection (API included), bounded polling, controlled shutdown | Import boundaries enforced per role; existing tests, kind jobs and replays unchanged | `layers` check and `LayerTests`; `test_process_roles.py` (23); `ShutdownTests` (6, real processes, PostgreSQL); full CI and manual dispatch; six replays identical | Internally verified | Process entry points only; no supervisor, deployment manifests or orchestration | None within the CA-MS-03 criteria. Deployment packaging is outside this feature | S-03-09 (process roles), S-03-02 (database roles) |
+| FND-008 | PostgreSQL queue and outbox: idempotent requests, leases, lease linearization at the row trigger, payload-digest check, bounded retries, atomic relay; local test consumer with single-writer lock, durable-before-acknowledged writes and incomplete-record recovery | Transactional enqueue; at-least-once delivery; idempotent handlers proven by crash-injection tests | `test_platform_queue_db.py` (24 queue and 9 end-to-end tests); `CrashRecoveryTests` (8 scenarios with SIGKILLed role processes, [§13](#crash-recovery); scenario 5 also refuses a second relay on the same consumer file); consumer recovery tests ([§16](#integration-gate)) | Internally verified | At-least-once only; exactly-once execution and external side effects are not guaranteed. An adapter orphaned by a killed worker ends on its own (no parent-death signal). The file consumer is a synthetic test consumer, single host only | None | S-03-07 (queue, lease, outbox) |
+| FND-009 | Schema `ca_platform` with tenant keys, composite tenant foreign keys, forced RLS, four roles; tenant transactions | Every new data-plane table has a tenant key; RLS on every runtime role; 0001–0010 byte-identical | `test_platform_tenancy_db.py`; `test_platform_compatibility.py`; recovery stays inside the tenant (`test_7`) | Internally verified for `ca_platform` | The historical evidence schema (`ca`) is not tenant-aware. RLS keys on a tenant the application selects and does not protect against a compromised application role; isolation not independently verified | Historical evidence-schema (`ca`) tenancy migration → **CA-MS-18** (verification: isolation tests across every data-plane table) | S-03-01, S-03-02 |
 | FND-011 | Logs, trace and correlation context, metrics, redaction, failure isolation for the worker, adapter runtime, relay, API and collector; per-metric series cap | Signals emitted for every role; log scanner finds no tokens or secret values | `test_observability.py` (11); `test_api_observability.py` (5); `test_collector_telemetry.py` (7); observed end-to-end worker test; API role process test | Internally verified for in-process signals | No exporter; no cross-process trace propagation; redaction is pattern based | External exporters → **CA-MS-14** (verification: exporter tests with the same label and redaction rules) | S-03-06, S-03-10, S-03-11 |
 | ING-001 | `ca-adapter-protocol/0.1`: manifests, jobs, results, typed gaps; shared authorization of fresh and decoded jobs | Exact-version manifests; observations outside declared types or scope rejected | `test_adapter_protocol.py`; runtime and end-to-end tests | Internally verified with synthetic adapters | Coverage is adapter-asserted, never verified | None | S-03-04 |
 | ING-003 | Separate-process runtime: approved entry points, controlled environment, no inherited descriptors, bounded I/O and total runtime, cleanup, typed failures; **POSIX only** | Own OS identity, no inbound network, outbound allowlist; escape tests fail | `test_adapter_runtime.py` (19); adapter isolation from worker credentials (`test_process_roles.py`) | **Partial; not a sandbox** | A hostile adapter runs with the worker's OS user and network access (CA-PRISK-024); Windows unsupported | OS identity, network isolation, filesystem confinement and escape verification → **CA-MS-04** (verification: the adapter runs as its own OS user under network policy, and escape tests fail) | S-03-03, S-03-12 |
@@ -393,6 +397,16 @@ The "Required specialist acceptance" column refers to the security items S-03-01
 **Readiness.** CA-MS-03 is therefore presented as **ready for integration review**.
 
 **Not yet complete.** It is not complete until integration and owner acceptance. ING-003 remains partial by disposition, and nothing here is a specialist security acceptance.
+
+**Explicit limitations retained:**
+- Adapter execution is not a security sandbox.
+- The adapter runtime supports POSIX only.
+- The historical evidence schema (`ca`) is not tenant-aware.
+- There are no external observability exporters.
+- There is no production process supervisor.
+- There is no independent specialist acceptance.
+
+Sections 2 to 11 are the historical record of earlier GOs. Where their headings once described P9 to P11 work as outstanding, they now point to this matrix; their verification results are kept as recorded.
 
 ## <a id="crash-recovery"></a>13. Process-crash recovery (P10) results
 
@@ -462,3 +476,51 @@ All A–F regression tests are retained and pass.
 | PostgreSQL integration (CI) | 167 tests OK, none skipped, including the 13 process-role tests (run 48351361939, head `4a2a3f1`, code identical to the final head) |
 | Pull-request run on the final head | Listed in the PR #57 description (a commit cannot cite its own CI runs) |
 | Manual dispatch of `spike-ci.yml` on the final head | Listed in the PR #57 description |
+
+## <a id="integration-gate"></a>16. Final integration gate corrections (2026-12-10)
+
+Reviewed head `3d373e7`. Each finding was first reproduced against that head, then corrected with regression tests. Migration 0011 is unchanged (`2aba5f05…`). No dependency was added.
+
+### A. API role database identity
+
+**Reproduced.** `run_api` built its own unchecked `connect()`. With a fake adapter reporting each identity (superuser, RLS bypass, another role, not read-only by default), the role on `3d373e7` logged `role_started` and exited 0 in all four cases. The worker and relay connector checked only superuser and RLS bypass, not read-only, which is correct for their read-write roles.
+
+**Corrected** (`app/roles.py`):
+- `identity_problem` and `IDENTITY_SQL` check the user, superuser, RLS bypass and, for `api` (`READ_ONLY_ROLES`), `default_transaction_read_only = on`.
+- `connector` closes a rejected connection and raises `refuse(reason)`.
+- `run_api` opens and checks one connection before importing the server or binding its port. A rejected identity exits 2 and serves nothing. An unreachable database exits 3, any other database error exits 4.
+- Every later API request connection uses the same check. A refusal is raised as a database error (SQLSTATE 28000), which the existing API maps to 503, so nothing is read through it.
+- Unchanged: the legacy `python -m cloud_autopsy.api.server` entry point and its behaviour, and the loopback-only binding.
+
+**Regression tests:**
+- `DatabaseIdentityTests` (4 offline tests): refusal before serving for all four identities, with the connection closed; every later connection checked; the expected identity served on 127.0.0.1; worker and relay refusals.
+- `test_api_role_refuses_unexpected_database_identities_before_serving` (PostgreSQL). It gives `ca_engine` RLS bypass, then makes it read-write in that database, each time temporarily. The API role exits 2, logs no `role_started` or request, and leaves no `cloud-autopsy-api` backend.
+
+### B. Local relay consumer
+
+**Reproduced** on `3d373e7`:
+- **B1.** Two consumers of the same file were both accepted, and both applied event 1.
+- **B2.** A torn final record made every restart fail with `JSONDecodeError`. The relay could never restart, and there was no recovery path.
+- **B3.** After a failed fsync the batch was correctly not acknowledged. But the same consumer then delivered the event again and recorded it a second time as applied.
+
+**Corrected** (`FileConsumer`):
+- An exclusive OS lock (`fcntl.flock` on POSIX, `msvcrt.locking` on Windows) on `<file>.lock` enforces a single writer.
+- Only line-terminated records count. An unterminated final record is copied, fsynced, to `<file>.incomplete-<n>`, then cut from the file. Its event was never acknowledged, so it is redelivered.
+- A terminated record that is invalid fails closed (`ConsumerError`, relay exit 2), and no file is changed.
+- A failed write or fsync raises, so the batch rolls back. The partial bytes are cut, the consumer accepts nothing more, and the relay exits 5 (`EXIT_CONSUMER`).
+- `read_consumer` reads committed records only.
+- Event IDs and at-least-once semantics are unchanged.
+
+**Regression tests:**
+- `ConsumerTests`, 6 offline tests:
+  - another consumer is refused, in-process and in a second process;
+  - an incomplete final record is quarantined, not applied, and applied on redelivery;
+  - a complete but unterminated record is not trusted;
+  - a corrupt committed record fails closed with nothing discarded;
+  - a failed durable write is never acknowledged and leaves no partial record;
+  - redelivery is recorded once as a duplicate.
+- Crash scenario 5 (PostgreSQL) now also starts a second relay on the same consumer file while the first is paused after delivery and before acknowledgement. The second relay exits 2. After the first is killed, its replacement acquires the file.
+
+### C. Verification
+
+CI results for the final head are in the PR #57 description, since a commit cannot cite its own runs.
