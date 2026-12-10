@@ -139,10 +139,37 @@ def _secure_password(secret_dir, user, environ):
         raise ConfigError("secure mode refuses to start: the migrator credential is readable by this process role")
     if foreign:
         raise ConfigError("secure mode requires a credential directory holding only this role's credential")
+    if os.geteuid() == 0:
+        raise ConfigError("secure mode refuses to run a process role as root")
+    if _foreign_credential_readable(secret_dir, user):
+        # CA4-GPT-006: per-role directories under one OS user are directory separation only.
+        raise ConfigError("secure mode refuses to start: credentials are not separated by OS identity "
+                          "(another role's credential is readable by this process)")
     try:
         return credentials.read_secret(secret_dir, f"{user}.password")
     except credentials.CredentialError as exc:
         raise ConfigError(f"the {user} credential file is refused ({exc.check})") from None
+
+
+def _foreign_credential_readable(secret_dir, user):
+    """True if this process can open another login role's credential in the documented layout next to its own
+    directory: ``<parent>/<role>.password`` or ``<parent>/<role>/<role>.password``. With one OS user per process
+    role (a root-owned 0711 credential root, each role's directory owned by that role's user) none is openable.
+    Credentials stored outside that layout are not discoverable here; the deployment must keep them out of the
+    process's reach."""
+    from ..db import bootstrap
+    parent = os.path.dirname(os.path.realpath(secret_dir))
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    for role, (login, _) in bootstrap.ROLES.items():
+        if not login or role == user:
+            continue
+        for candidate in (os.path.join(parent, f"{role}.password"), os.path.join(parent, role, f"{role}.password")):
+            try:
+                os.close(os.open(candidate, flags))
+                return True
+            except OSError:
+                continue
+    return False
 
 
 def tls_settings(environ):
