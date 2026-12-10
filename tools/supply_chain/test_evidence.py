@@ -62,6 +62,10 @@ class ProvenanceTests(unittest.TestCase):
 
     def test_build_is_reproducible(self):
         self.assertEqual(EV.build_artifact(ROOT), self.artifact)
+        # Printed so that builds on different hosts (CI Linux, a Windows workstation) can be compared.
+        import sys
+        print(f"\nP10 synthetic source artifact {self.record['artifact']['digest']} "
+              f"({self.record['artifact']['size']} bytes)", file=sys.stderr)
         with tarfile.open(fileobj=io.BytesIO(self.artifact)) as tar:
             members = tar.getmembers()
         self.assertTrue(members)

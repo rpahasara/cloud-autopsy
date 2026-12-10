@@ -74,9 +74,11 @@ def advisory_status(evidence, current_inventory_digest, now, max_age_days=MAX_AG
 
 def _members(root):
     base = Path(root) / "src" / "cloud_autopsy"
-    files = sorted(p for p in base.rglob("*") if p.is_file() and "__pycache__" not in p.parts
-                   and p.suffix != ".pyc")
-    return [(p.relative_to(Path(root)).as_posix(), p.read_bytes().replace(b"\r\n", b"\n")) for p in files]
+    files = [p for p in base.rglob("*") if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc"]
+    # Order by the POSIX path string (byte order), not by Path objects, which compare case-insensitively on
+    # Windows: the same tree must give the same bytes on every host.
+    named = sorted((p.relative_to(Path(root)).as_posix(), p) for p in files)
+    return [(name, p.read_bytes().replace(b"\r\n", b"\n")) for name, p in named]
 
 
 def build_artifact(root):
