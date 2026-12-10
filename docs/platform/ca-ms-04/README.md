@@ -16,7 +16,7 @@
 |---|---|---|
 | F-2 governance amendment, with every affected decision and prerequisite | [governance-amendment-f2.md](governance-amendment-f2.md) | Approved with amendments 2026-12-10; not yet effective |
 | DeepSeek AI-assisted review record and complete finding disposition matrix (25 original findings and CA4-OBS-01) | [reviews/CA-AIR-001-deepseek.md](reviews/CA-AIR-001-deepseek.md) | Recorded; reconciliation proposed |
-| Original DeepSeek source report, kept separately | [reviews/source/](reviews/source/README.md) | Metadata recorded; file not yet stored; checksum not yet verified |
+| Original DeepSeek source report, kept separately | [reviews/source/](reviews/source/README.md) | Stored unchanged; SHA-256 verified |
 | Twelve-security-item reconciliation (S-03-01 to S-03-12) | [CA-AIR-001 §4](reviews/CA-AIR-001-deepseek.md#s-03) | Proposed; all items stay open |
 | Technical reconciliation, including the owner's additional dispositions | [CA-AIR-001 §5](reviews/CA-AIR-001-deepseek.md#technical) | Proposed |
 | Proposed threat model | [threat-model.md](threat-model.md) | Proposed; not specialist-reviewed |
@@ -58,7 +58,7 @@ The [CA-MS-03 implementation record](../ca-ms-03/implementation-record.md#integr
 | B-05 | Licensing reviewer unappointed; D2 deferred | E-3 admission and E-4 distribution of any tool in [dependency-requests](dependency-requests.md); E-1 evaluation of tools whose tier needs a specialist, unless the X-EVAL exception is approved | Appointment |
 | B-06 | Independent High and Critical risk acceptance authority unappointed | Acceptance of any High or Critical residual risk (RLS-01, ROLE-02, TLS-01 before Tier 2; sandbox escape) | Appointment |
 | B-07 | Workflow and setting changes need explicit approval | P2 CI certificates, P9 scanning jobs, P10 signing permissions; ruleset coverage | Owner approval naming each change |
-| B-AIR-1 | **Partly resolved.** Baseline `b71e41c`, supply date and the 25-finding inventory confirmed by the owner. **Open:** the source file (28,028 bytes, SHA-256 `f0a85514…4573`) has not reached the preparer, so it is not stored and its checksum is not verified; original severities are not yet recorded | Closing CA-AIR-001 | Store the file under [reviews/source/](reviews/source/README.md) and verify the checksum |
+| B-AIR-1 | **Resolved 2026-12-10.** Source stored unchanged and SHA-256 verified; 25 original findings match the source; original severities recorded and reconciled | — | — |
 | B-08 | CA-MS-01 Stage 2 outstanding | CA-MS-01 completion | Specialist dispositions (unchanged) |
 | B-09 | CA-MS-02 blocked (007c/D1, 007c/D9, S2; D12 lock) | CA-MS-33, CA-REL-4 | Unchanged |
 | B-11 | X-EVAL narrow evaluation exception and TR-01 to TR-07 not dispositioned | E-1 tool evaluation that needs a specialist | Owner disposition |

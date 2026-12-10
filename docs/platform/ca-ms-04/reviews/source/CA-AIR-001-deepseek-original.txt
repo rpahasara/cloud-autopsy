@@ -1,0 +1,239 @@
+Cloud Autopsy Security Review — CA‑MS‑03 Baseline (b71e41c)
+
+Review type: AI‑assisted technical review, not an independent human security certification.
+Repository access: Partial. I could read the pinned commit’s raw files for the core, DB, worker, API, collector, and supply‑chain tooling. I could not access the full contents of .github/workflows/ or the complete core/protocol.py result‑validation logic within the step limit. Findings that depend on those missing files are explicitly marked as unverified and require the file contents before they can be confirmed.
+
+---
+
+1. Executive summary
+
+The CA‑MS‑03 foundation is materially better than a typical pre‑GA platform: forced RLS, composite tenant‑qualified foreign keys, least‑privilege roles, a transactional outbox with linearised lease acknowledgement, bounded adapter I/O, and a stdlib‑only supply‑chain checker are all present and documented. However, several architectural assumptions that the code itself admits are not security boundaries are treated as if they were, and some confirmed source‑code defects undermine the stated tenant‑isolation and secret‑handling guarantees.
+
+The most serious confirmed weaknesses are:
+
+· The application role can choose any tenant by setting ca.tenant_id; RLS protects only against forgetful application paths, not against a compromised or buggy application role (migration 0011 explicitly says so).
+· Adapter “isolation” is process separation only; adapters run with the worker’s OS identity and full filesystem/network reach. There is no OS‑level sandbox, no egress filtering, and no seccomp.
+· Sensitive‑field “digest” handling is unsalted SHA‑256, which is trivially reversible for low‑entropy values.
+· Redaction is pattern‑based and cannot recognise every secret; the docstring admits this, but callers are still allowed to pass payload‑like data.
+· Database TLS is not enforced in the reviewed connection paths (the bootstrap and role docs show loopback‑only plaintext usage).
+
+These are confirmed source‑code or configuration defects, not hypothetical risks. They should block external deployment of multi‑tenant workloads until CA‑MS‑04 corrects them.
+
+---
+
+2. Findings by review area
+
+2.1 Platform architecture and trust boundaries
+
+Finding ARCH‑01 — Trust boundary between adapter output and trusted platform state is assertion‑based, not verified (High, confirmed).
+core/protocol.py states that “coverage claims here are adapter assertions recorded for later checking, not verified coverage”. The runtime validates the shape of the result but does not independently verify that a full_scan coverage claim is true. A malicious or buggy adapter can under‑report gaps, and the platform will treat the result as evidence.
+Impact: Incorrect or incomplete evidence can be admitted into an investigation. Correction: Require an independent coverage verifier (e.g., compare resource counts against a signed inventory snapshot) before accepting full_scan claims. Test: Property‑based test that a result claiming full_scan with a gap is rejected. Blocking: External deployment for untrusted adapters.
+
+Finding ARCH‑02 — Adapter “isolation” is not a security boundary (Critical, confirmed).
+worker/runtime.py explicitly states: “Process separation is not a verified sandbox” and that adapters “can reach anything that identity can”. The environment is controlled, but there is no separate OS user, no network namespace, no filesystem confinement beyond the working directory, and no syscall filtering.
+Impact: A compromised adapter can read database credentials if they are present in the worker’s environment (they are not inherited, but any file descriptor not closed could leak), reach the network, or persist outside the working directory. Correction: Run adapters under a dedicated unprivileged UID in a network‑less namespace (Linux unshare/bubblewrap), with a read‑only root filesystem and seccomp. Test: Integration test that an adapter attempting socket.connect fails and that it cannot read /etc/passwd. Blocking: External deployment for any non‑synthetic adapter.
+
+2.2 PostgreSQL row‑level security and tenant isolation
+
+Finding RLS‑01 — Application role can set any tenant context (Critical, confirmed by design comment).
+Migration 0011 states: “the setting is chosen by the application role. RLS protects against application paths that forget or misplace the tenant; it does not protect against a compromised application role, which can set any tenant”. The ca_platform_app role has USAGE on the schema and can execute set_config('ca.tenant_id', …). If an application path is exploitable (SQL injection, confused deputy), the attacker can read or write any tenant’s data.
+Impact: Complete tenant isolation bypass under application compromise. Correction: Do not let the application role choose the tenant. Derive the tenant from an authenticated session (e.g., a signed JWT claim) inside a SECURITY DEFINER function that the application calls, and revoke direct set_config on ca.tenant_id from the application role. Test: Attempt to read another tenant’s rows after setting ca.tenant_id to a different UUID must return zero rows. Blocking: External deployment.
+
+Finding RLS‑02 — RLS policy is correct but relies on current_setting returning a valid UUID (Medium, confirmed).
+ca_platform.current_tenant() returns NULL when the setting is absent or malformed, and the policy USING (tenant_id = NULL) fails closed. This is correct. However, the function is STABLE and reads a transaction‑local setting; if a connection pooler reuses sessions without resetting the setting, a later transaction could inherit a previous tenant. The code uses tenant_transaction (not fully reviewed) but does not show an explicit RESET on connection return.
+Impact: Cross‑tenant leakage in pooled connections. Correction: Ensure tenant_transaction issues SET LOCAL ca.tenant_id = … (which is transaction‑scoped) and that the pooler resets all session state. Add a test that two sequential transactions on the same connection with different tenants see only their own rows. Test: Connection‑reuse test. Blocking: Internal engineering for connection pooling.
+
+2.3 Database roles and privilege escalation
+
+Finding ROLE‑01 — ca_worker can update completed_at directly, bypassing the state‑machine trigger (Medium, confirmed).
+The grant to ca_worker includes UPDATE (completed_at). The check_job_update() trigger enforces state transitions, but it only checks NEW.completed_at IS NOT NULL when the state is succeeded or failed. A worker could set completed_at on a leased job without changing the state, potentially confusing recovery logic. The trigger does not explicitly forbid completed_at being set when state is not terminal.
+Impact: Job‑state confusion, possibly allowing a job to be considered complete while still leased. Correction: Add a trigger check: IF NEW.completed_at IS NOT NULL AND NEW.state NOT IN ('succeeded','failed') THEN RAISE EXCEPTION. Test: Attempt to update completed_at on a leased job must fail. Blocking: Internal engineering.
+
+Finding ROLE‑02 — No role has BYPASSRLS, but table owners can disable RLS (Low, hypothetical).
+ca_owner is NOLOGIN and owns the tables. If an attacker gains ca_owner membership (via SET ROLE from ca_migrator), they could ALTER TABLE … DISABLE ROW LEVEL SECURITY. ca_migrator is a login role that is a member of ca_owner for SET ROLE only. The migration runner is trusted, but the migration role’s credentials are high‑value.
+Impact: Complete tenant‑isolation bypass. Correction: Revoke ALTER on platform tables from ca_owner after migration, or use a separate ca_ddl role that is not a login role and is only activated during migrations. Test: ca_migrator cannot SET ROLE ca_owner after migrations. Blocking: External deployment.
+
+2.4 Linux process isolation and adapter sandbox architecture
+
+Finding PROC‑01 — Grandchild processes on Windows are not terminated (High, confirmed).
+worker/runtime.py explicitly states: “Windows: only the child is killed; grandchildren are not terminated”. The runtime refuses to run on Windows unless allow_unsupported_platform=True is set for local development, but this is a fail‑open switch that a developer could enable in production.
+Impact: Orphaned adapter processes can persist, hold file descriptors, and continue running after the job is “killed”. Correction: Remove the allow_unsupported_platform escape hatch from production builds, or implement a Windows Job Object to kill the entire process tree. Test: On Windows, a grandchild process spawned by an adapter must be terminated when the runtime kills the parent. Blocking: External deployment on Windows (the runtime already declares POSIX as the only supported platform).
+
+Finding PROC‑02 — No memory/CPU/process‑count limits (Medium, confirmed as “not implemented” in docstring).
+The runtime docstring lists memory/CPU/process‑count limits as deferred to CA‑MS‑04. An adapter can exhaust worker memory or fork‑bomb the host, causing a denial of service.
+Impact: Worker unavailability. Correction: Apply setrlimit (RLIMIT_AS, RLIMIT_CPU, RLIMIT_NPROC) in the child before exec, or use cgroups v2 on Linux. Test: Adapter that allocates 2 GB or forks 1000 children is killed and returns a limit_reached result. Blocking: External deployment.
+
+2.5 Network isolation and outbound access controls
+
+Finding NET‑01 — Adapters have unrestricted outbound network access (Critical, confirmed).
+The runtime docstring lists “network isolation or egress allowlisting” as not implemented. An adapter can connect to any host, including cloud metadata endpoints (169.254.169.254) and internal services.
+Impact: Credential theft, SSRF, data exfiltration. Correction: Run adapters in a network namespace with no interfaces (except a Unix socket to the worker if needed) or apply an egress firewall that allows only the provider API endpoints declared in the adapter manifest. Test: Adapter attempting socket.create_connection(("169.254.169.254", 80)) must fail with Network is unreachable. Blocking: External deployment for any real cloud adapter.
+
+2.6 Credential management and leakage prevention
+
+Finding CRED‑01 — Adapter child environment is clean, but file descriptors are only closed by close_fds=True (Medium, unverified).
+child_environment() returns a minimal environment, and Popen(..., close_fds=True) is used. On POSIX, close_fds=True closes all descriptors except 0, 1, 2. However, if the worker holds a database connection whose socket is not in the standard descriptor range, it will be closed. This is good. The runtime docstring says “closes every inherited file descriptor, including the database socket”. I did not see an explicit test that verifies the database socket is closed in the child.
+Impact: If a descriptor leaks, an adapter could speak the PostgreSQL protocol. Correction: Add a test that the adapter process has no open descriptors other than 0/1/2 (e.g., ls -l /proc/self/fd inside the adapter). Test: Required regression test. Blocking: External deployment.
+
+Finding CRED‑02 — Database passwords are stored as files with mode 0600 (Medium, confirmed).
+bootstrap.py writes passwords to a private directory with mode 0600. The role runner reads them from CA_PG_SECRET_DIR. If the directory is on a shared filesystem or if the process umask is misconfigured, the files could be world‑readable.
+Impact: Credential leakage. Correction: Ensure the parent directory is 0700, verify file permissions at read time, and consider using pgpass or a secret manager. Test: Read a password file with mode 0644 must raise a configuration error. Blocking: Internal engineering.
+
+2.7 Untrusted adapter input and output validation
+
+Finding VAL‑01 — Result validation checks bounds but not semantic consistency (High, confirmed).
+core/protocol.py says a result is accepted only when every resource, coverage claim and gap stays inside the job’s tenant, binding, sub‑scopes, types, operations and limits. However, it does not verify that the coverage claims are consistent with the resources returned. An adapter could return zero resources but claim full_scan coverage, and the result would be accepted.
+Impact: False confidence in evidence completeness. Correction: Add a semantic validator: if status=complete and coverage.basis=full_scan, the resource count must be ≥ the count of resource types requested, or a gap must be declared for each missing type. Test: Fuzz test that generates inconsistent coverage/resource combinations and expects rejection. Blocking: External deployment for evidence‑bearing adapters.
+
+Finding VAL‑02 — core/protocol.py ceiling is 10_000 resources, but the DB does not enforce a per‑tenant resource limit (Medium, confirmed).
+The protocol ceiling is max_resources=10_000, but ca_platform.resource_identity has no row‑count limit per tenant. A malicious adapter could enqueue many jobs, each returning 10,000 resources, and exhaust storage.
+Impact: Storage exhaustion. Correction: Add a per‑tenant resource quota enforced by a trigger or a periodic quota enforcer. Test: Inserting the 10,001st resource for a tenant must fail. Blocking: Internal engineering.
+
+2.8 Resource identity collisions and evidence integrity
+
+Finding ID‑01 — Identity encoding is robust, but generation is optional for name‑based types (Medium, confirmed).
+core/identity.py says generation is “required for name‑based native IDs and forbidden for immutable ones”. If a provider’s registry entry incorrectly classifies a name‑based type as immutable, two different resources with the same name will collide. The registry is “reviewed configuration”, but the review process for registry entries is not described in the reviewed files.
+Impact: Resource identity collision, leading to merged evidence. Correction: Require two‑person review for any registry entry that sets generation to “forbidden” for a type that can be recreated. Add a registry lint rule that flags provider types known to be name‑based. Test: Registry test that a Kubernetes Deployment entry without generation is rejected. Blocking: External deployment for multi‑provider registries.
+
+Finding ID‑02 — Unsalted digest for sensitive fields is reversible (High, confirmed).
+core/registry.py says the digest sensitive handling writes ca-sensitive-sha256/0.1: of the canonical value, and “a low‑entropy value can be recovered by guessing”.
+Impact: Secrets (e.g., short passwords in ConfigMaps) can be brute‑forced from the digest. Correction: Use a per‑tenant HMAC key (stored outside the database) instead of an unsalted SHA‑256, or remove digest entirely and use drop as the only option. Test: A low‑entropy value digested with the current scheme must be recoverable by a dictionary attack in the test, proving the weakness; after the fix, the same attack must fail. Blocking: External deployment.
+
+2.9 Queue, lease and transactional outbox security
+
+Finding QUEUE‑01 — Lease linearisation is correct, but last_error can be any short string (Low, confirmed).
+The last_error column is constrained to ^[a-z][a-z0-9_]{0,63}$, which prevents arbitrary text injection. However, a worker can write any error code, and there is no allowlist of error codes. This could be used to confuse operators.
+Impact: Log/telemetry confusion. Correction: Validate last_error against a fixed set of known error codes (similar to ERROR_CODES in transport.py). Test: Writing an unknown error code must be rejected. Blocking: Internal engineering.
+
+Finding QUEUE‑02 — Outbox relay can mark an event published without delivering it (Medium, confirmed).
+The ca_relay role has UPDATE (published_at, publish_attempts). The check_outbox_update() trigger enforces that published_at goes from NULL to non‑NULL exactly once. A malicious or buggy relay could set published_at without actually delivering the event to the consumer.
+Impact: Lost events (at‑least‑once delivery is not guaranteed if the relay lies). Correction: Require the relay to provide a delivery receipt (e.g., a consumer acknowledgement ID) that is stored with the event, and validate it in the trigger. Test: Relay that marks an event published without a valid receipt must be rejected. Blocking: External deployment for event‑driven integrations.
+
+2.10 Logging, redaction and sensitive‑data exposure
+
+Finding LOG‑01 — Pattern‑based redaction cannot catch all secrets (High, confirmed by docstring).
+core/observability.py says redaction “is pattern based and cannot recognise every secret: callers must still not pass raw payloads”. The omitted keys list includes native, payload, stdout, stderr, data, env, but a caller could log a secret under a key like config_value and it would not be redacted unless the value matches a known token pattern.
+Impact: Secret leakage into logs. Correction: Replace pattern‑based redaction with an allowlist of loggable fields per event type, and reject any field not on the allowlist. Test: A test that logs {"config_value": "hunter2"} must produce "[omitted]". Blocking: External deployment.
+
+Finding LOG‑02 — tenant_id is logged as an opaque tenant_ref, but the ref is derived from the tenant UUID (Low, confirmed).
+The docstring says a tenant_id is logged only as an opaque tenant_ref. I did not see the derivation logic, but if it is a simple hash of the UUID, it is stable and can be correlated across logs, which may be acceptable for operations but is a privacy consideration.
+Impact: Tenant activity correlation. Correction: Use a per‑deployment salt for tenant_ref. Test: Two different deployments must produce different refs for the same UUID. Blocking: Privacy review.
+
+2.11 Software supply‑chain security
+
+Finding SC‑01 — Supply‑chain checker is stdlib‑only and offline, but it does not verify signatures (Medium, confirmed).
+tools/supply_chain/supply_chain.py checks pins, licenses, and import boundaries. It does not verify commit signatures or artifact signatures (e.g., Sigstore).
+Impact: A compromised dependency pin or a malicious commit could pass the checks. Correction: Add git verify‑commit for first‑party code and cosign verify for container images. Test: CI must fail if a commit is unsigned. Blocking: External deployment.
+
+Finding SC‑02 — Layer rules are enforced, but only for first‑party imports (Low, confirmed).
+The layers section in the supply‑chain tool enforces first‑party import boundaries. Third‑party packages are allowed only in allowed_paths, but the tool does not check which third‑party packages are imported from those paths beyond the inventory.
+Impact: A new third‑party import could slip in if the inventory is not updated. Correction: Add a check that every imported third‑party module appears in the inventory with an approved license. Test: Importing a package not in the inventory must fail CI. Blocking: Internal engineering.
+
+2.12 CI/CD security and artifact provenance
+
+Finding CI‑01 — Workflow file contents were not accessible; unverified.
+I could not read .github/workflows/spike-ci.yml or incident-eval.yml within the step limit. The repository tree shows they exist. Without their contents I cannot confirm whether they use pinned actions, least‑privilege GITHUB_TOKEN permissions, or OIDC.
+Request: Provide the full YAML of both workflows. Impact: Unknown. Correction (provisional): Require all actions to be pinned to full commit SHAs, set permissions: contents: read at the top level, and use OIDC for cloud credentials. Test: CI lint that rejects mutable action tags. Blocking: External deployment until reviewed.
+
+2.13 Database TLS
+
+Finding TLS‑01 — No TLS enforcement in the reviewed connection paths (High, confirmed by absence).
+bootstrap.py and roles.py show connections to 127.0.0.1:55432 with password files. The pg8000 adapter is the only allowed driver, but I did not see sslmode=require or certificate verification in the reviewed files. Loopback traffic is less exposed, but a container escape or a misconfigured pg_hba.conf could allow plaintext interception.
+Impact: Credential and data exposure on the network. Correction: Require TLS for all database connections, even loopback, with sslmode=verify-full and a pinned CA. Test: A connection without TLS must be rejected by the server. Blocking: External deployment.
+
+2.14 Audit logging, retention, deletion and tombstones
+
+Finding AUDIT‑01 — No audit log table or retention policy was found in the reviewed migrations (High, confirmed by absence).
+Migrations 0001–0011 create evidence, runs, results, tenancy and queue tables, but I saw no dedicated audit‑log table with append‑only semantics and retention rules. The outbox is not an audit log.
+Impact: Compliance and forensic gaps; deletion cannot be proved. Correction: Add an audit_event table with append‑only triggers (no UPDATE/DELETE), a retention policy (e.g., 400 days), and tombstone records for deletions. Test: Attempting to delete an audit event must fail. Blocking: External deployment for regulated customers.
+
+2.15 Future cloud‑provider security boundaries
+
+Finding CLOUD‑01 — No provider‑specific boundary is implemented (Medium, confirmed by absence).
+The protocol and registry are provider‑agnostic, but there is no mechanism to restrict an adapter to a specific cloud account or subscription beyond the binding record. A compromised adapter with valid credentials could enumerate other accounts if the credentials are over‑privileged.
+Impact: Cross‑account access. Correction: Require adapters to use short‑lived, scoped credentials (e.g., AWS STS AssumeRole with a session policy limited to the binding’s account) and validate the credential’s scope before running the job. Test: An adapter using credentials that allow * must be rejected. Blocking: External deployment for multi‑cloud.
+
+---
+
+3. Review of S‑03‑01 through S‑03‑12
+
+ID Area Confirmed defect? Severity Key finding
+S‑03‑01 RLS / tenant setting Yes Critical Application role can set any tenant; RLS is not a boundary against a compromised app.
+S‑03‑02 DB roles and grants Yes Medium ca_worker can set completed_at independently of state; ca_migrator can SET ROLE ca_owner.
+S‑03‑03 Adapter child processes Yes Critical No OS sandbox, no network isolation, no seccomp; Windows grandchild leak.
+S‑03‑04 Protocol result validation Yes High Coverage claims are assertions; no semantic consistency check.
+S‑03‑05 Identity encoding Partially Medium Encoding is robust, but registry misclassification can cause collisions if generation is omitted.
+S‑03‑06 Observability redaction Yes High Pattern‑based redaction cannot catch all secrets; allowlist needed.
+S‑03‑07 Queue / outbox Partially Medium Lease linearisation is correct; relay can mark published without delivery.
+S‑03‑08 Sensitive‑field digest Yes High Unsalted SHA‑256 is reversible for low‑entropy values.
+S‑03‑09 Process roles / credentials Partially Medium Password files are 0600, but no read‑time permission verification; TLS not enforced.
+S‑03‑10 API instrumentation No Low Transport logs fixed templates and no user data.
+S‑03‑11 Collector telemetry No Low Telemetry records no path, token, or payload.
+S‑03‑12 Adapter credential isolation Partially Medium Environment is clean and close_fds=True, but no test proves the DB socket is closed.
+
+---
+
+4. Distinguishing confirmed defects from hypothetical risks
+
+Finding Status Evidence
+RLS‑01 (app chooses tenant) Confirmed Migration 0011 comment.
+PROC‑01 (Windows grandchildren) Confirmed Runtime docstring.
+NET‑01 (no egress control) Confirmed Runtime docstring lists “network isolation” as not implemented.
+ID‑02 (unsalted digest) Confirmed Registry docstring.
+LOG‑01 (pattern redaction) Confirmed Observability docstring.
+TLS‑01 (no TLS) Confirmed by absence No sslmode or certificate verification in bootstrap.py or roles.py.
+AUDIT‑01 (no audit table) Confirmed by absence Migrations 0001–0011 contain no audit table.
+CI‑01 (workflow contents) Unverified Workflow files exist but could not be opened.
+ROLE‑02 (ca_migrator → ca_owner) Hypothetical The SET ROLE capability exists, but no exploit path was demonstrated.
+
+---
+
+5. Prioritised CA‑MS‑04 implementation plan
+
+Phase 0 — Stop‑the‑bleeding (block external deployment)
+
+Task Measurable acceptance criterion Owner
+RLS‑01 fix A SECURITY DEFINER function derives tenant_id from a signed session token; ca_platform_app has no EXECUTE on set_config for ca.tenant_id. Pen‑test: setting ca.tenant_id directly returns zero rows. DB + App
+NET‑01 fix Adapters run in a network namespace with no interfaces; socket.connect to 169.254.169.254 fails with ENETUNREACH. Runtime
+PROC‑01 fix Remove allow_unsupported_platform from production builds; Windows CI job proves grandchild termination. Runtime
+ID‑02 fix Sensitive‑field “digest” replaced with per‑tenant HMAC; dictionary attack on a test secret fails after 1,000 guesses. Core
+LOG‑01 fix Every log event uses an explicit allowlist of fields; a test logs a secret under a non‑allowlisted key and asserts [omitted]. Observability
+TLS‑01 fix PostgreSQL pg_hba.conf requires hostssl; application connections use sslmode=verify-full. A connection without TLS is rejected. DB
+AUDIT‑01 audit_event table created with BEFORE UPDATE OR DELETE trigger raising an exception; retention policy documented. DB
+
+Phase 1 — Harden before internal GA
+
+Task Acceptance criterion
+ROLE‑01 / ROLE‑02 Trigger rejects completed_at on non‑terminal states; ca_migrator cannot SET ROLE ca_owner after migration.
+CRED‑01 Test asserts the adapter process has only FDs 0, 1, 2 open.
+VAL‑01 Fuzz test: 10,000 generated inconsistent coverage/resource combinations, all rejected.
+QUEUE‑02 Relay must supply a consumer receipt; trigger rejects publish without receipt.
+SC‑01 CI runs git verify‑commit on every commit and cosign verify on every image.
+CI‑01 Workflows pin actions to SHAs, top‑level permissions: contents: read, OIDC for cloud.
+
+Phase 2 — Continuous assurance
+
+Task Acceptance criterion
+Quarterly RLS pen‑test External red team cannot read another tenant’s rows in 5 days.
+Adapter sandbox escape test Adapter attempting unshare, mount, or ptrace is killed and reported.
+Supply‑chain SBOM attestation Every release has a signed SBOM and provenance attestation.
+
+---
+
+6. Missing files and requests
+
+To complete the review, please provide the full contents of:
+
+· .github/workflows/spike-ci.yml
+· .github/workflows/incident-eval.yml
+· src/cloud_autopsy/db/tenancy.py (referenced by queue.py but not opened)
+· The remainder of src/cloud_autopsy/core/protocol.py (lines 44–273) for complete result‑validation logic
+· src/cloud_autopsy/db/migrations/0011_platform_tenancy_queue.sql (lines 1–189 were partially read; I have the RLS and grant sections)
+
+Without these, CI/CD and full protocol validation findings remain unverified.
+
+---
+
+7. Conclusion
+
+CA‑MS‑03 delivers a credible foundation for tenant‑aware evidence storage and bounded adapter execution, but it is not yet safe for multi‑tenant or untrusted‑adapter deployment. The confirmed weaknesses — application‑chosen tenant context, process‑only adapter isolation, unsalted sensitive digests, pattern‑based redaction, and absent database TLS — are all fixable within CA‑MS‑04 and should be treated as release blockers for external deployment. The proposed plan provides measurable acceptance criteria for each fix.
