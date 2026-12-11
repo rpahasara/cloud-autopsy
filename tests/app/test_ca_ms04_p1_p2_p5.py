@@ -15,6 +15,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[2]
 if str(REPO / "src") not in sys.path:
@@ -202,6 +203,37 @@ class SecureModeConfigTests(unittest.TestCase):  # AT-06, AT-31
     def environ(self, secret_dir, **extra):
         return {"CA_SECURITY_MODE": "secure", "CA_PG_SECRET_DIR": secret_dir, "CA_PLATFORM_DATABASE": "x",
                 "CA_PG_SSL_ROOT_CERT": "/nonexistent/ca.pem", **extra}
+
+    def test_air003_tls02_secure_mode_without_a_trusted_ca_fails_before_any_connection(self):
+        env = self.environ("/unused")
+        del env["CA_PG_SSL_ROOT_CERT"]
+        settings = (("127.0.0.1", 55432, "x"), "ca_worker", "synthetic-password")
+        with mock.patch.object(roles, "database_settings", return_value=settings), \
+                mock.patch.object(roles, "_adapter", side_effect=AssertionError("a connection was attempted")):
+            with self.assertRaisesRegex(roles.ConfigError, "TLS"):
+                roles.connector("worker", env)
+            env["CA_PG_SSL_ROOT_CERT"] = ""
+            with self.assertRaisesRegex(roles.ConfigError, "TLS"):
+                roles.connector("worker", env)
+
+    def test_air003_tls02_development_mode_is_never_selected_silently_for_a_remote_database(self):
+        for env in ({"CA_PG_HOST": "db.synthetic.example"}, {"CA_PG_HOST": "10.0.0.5"},
+                    {"CA_PG_HOST": "db.synthetic.example", "CA_SECURITY_MODE": "development"}):
+            with self.subTest(env=env):
+                with tempfile.TemporaryDirectory() as d:
+                    (Path(d) / "ca_worker.password").write_text("synthetic", encoding="ascii")
+                    with self.assertRaisesRegex(roles.ConfigError, "development mode"):
+                        roles.database_settings("worker", dict(env, CA_PG_SECRET_DIR=d, CA_PLATFORM_DATABASE="x"))
+
+    def test_air003_tls02_development_mode_keeps_loopback_and_local_sockets(self):  # historical compatibility
+        for host in (None, "127.0.0.1", "::1", "localhost", "/var/run/postgresql"):
+            with self.subTest(host=host):
+                with tempfile.TemporaryDirectory() as d:
+                    (Path(d) / "ca_worker.password").write_text("synthetic", encoding="ascii")
+                    env = {"CA_PG_SECRET_DIR": d, "CA_PLATFORM_DATABASE": "x"}
+                    if host:
+                        env["CA_PG_HOST"] = host
+                    self.assertEqual(roles.database_settings("worker", env)[0][0], host or "127.0.0.1")
 
     def test_unknown_mode_is_a_configuration_error(self):
         with self.assertRaises(roles.ConfigError):

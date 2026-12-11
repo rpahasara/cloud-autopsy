@@ -77,6 +77,8 @@ def contain(spec):
         report["ptrace_parent"] = _ptrace_attach(parent)
     if spec.get("signal_pid"):  # a harmless signal 0 to another process of the same uid (CA4-GPT-002)
         report["signal_target"] = _attempt(lambda: os.kill(int(spec["signal_pid"]), 0))
+    if spec.get("signal_parent"):  # signal 0 to the worker that launched this adapter (CA-AIR-003 ISO-02)
+        report["signal_parent"] = _attempt(lambda: os.kill(os.getppid(), 0))
     if spec.get("ptrace_pid"):  # a target that allows any tracer (PR_SET_PTRACER_ANY), so Yama is not the cause
         report["ptrace_target"] = _ptrace_attach(int(spec["ptrace_pid"]))
     if spec.get("fill"):  # bounded: count files of size bytes each, in the working directory (CA4-GPT-002)
@@ -137,6 +139,50 @@ def contain(spec):
             pass
         report["cpu"] = "completed"
     return report
+
+
+def memfd_program():
+    """A minimal static x86_64 ELF (no interpreter, no libraries): it calls ``socket(AF_INET, SOCK_STREAM)`` once
+    and writes one JSON line saying whether the kernel allowed it, then exits 0. Used only by the CA-AIR-003
+    ISO-01 probe, to show both that code ran from an anonymous memory file and which confinement it ran under."""
+    import struct
+    ok, no = b'{"exec": "memfd", "socket": "allowed"}\n', b'{"exec": "memfd", "socket": "refused"}\n'
+    n = len(ok)
+    code = (b"\xb8\x29\x00\x00\x00" b"\xbf\x02\x00\x00\x00" b"\xbe\x01\x00\x00\x00" b"\x31\xd2" b"\x0f\x05"
+            b"\x48\x85\xc0" b"\x78\x09"                       # test rax, rax; js refused
+            + b"\x48\x8d\x35" + struct.pack("<i", 66 - 31)      # lea rsi, [rip + allowed]
+            + b"\xeb\x07"                                         # jmp write
+            + b"\x48\x8d\x35" + struct.pack("<i", 66 + n - 40)  # refused: lea rsi, [rip + refused]
+            + b"\xb8\x01\x00\x00\x00" b"\xbf\x01\x00\x00\x00" + b"\xba" + struct.pack("<I", n) + b"\x0f\x05"
+            + b"\xb8\x3c\x00\x00\x00" b"\x31\xff" b"\x0f\x05")   # write(1, rsi, n); exit(0)
+    assert len(code) == 66
+    base, start = 0x400000, 64 + 56
+    body = code + ok + no
+    ehdr = struct.pack("<4sBBBBB7xHHIQQQIHHHHHH", b"\x7fELF", 2, 1, 1, 0, 0, 2, 0x3E, 1, base + start, 64, 0, 0,
+                       64, 56, 1, 0, 0, 0)
+    phdr = struct.pack("<IIQQQQQQ", 1, 5, 0, base, base, start + len(body), start + len(body), 0x1000)
+    return ehdr + phdr + body
+
+
+def exec_memfd(spec):
+    """CA-AIR-003 ISO-01/ISO-03: create an anonymous memory file, write ``memfd_program`` into it and execute
+    it by descriptor (``fexecve``, i.e. ``execveat`` with ``AT_EMPTY_PATH``) or through ``/proc/self/fd``.
+    Returns only if a step was refused; a successful exec replaces this process."""
+    import platform
+    if platform.machine() != "x86_64":
+        return "not_applicable:arch"
+    try:
+        fd = os.memfd_create("ca-probe", 0)
+    except OSError as exc:
+        return "denied:memfd_create:" + errno_name(exc.errno)
+    os.write(fd, memfd_program())
+    sys.stdout.flush()
+    try:
+        if spec.get("exec_memfd") == "proc":
+            os.execv(f"/proc/self/fd/{fd}", ["memfd"])
+        os.execve(fd, ["memfd"], {})
+    except OSError as exc:
+        return "denied:exec:" + errno_name(exc.errno)
 
 
 def exec_probe(spec):
@@ -282,7 +328,9 @@ def main(mode):
         emit({"env": sorted(os.environ), "cwd": os.getcwd(), "argv": sys.argv[1:], "stdin_closed": True, "fds": fds})
     elif mode == "contain":
         report = contain(job)
-        if job.get("exec_argv") or job.get("exec_written"):
+        if job.get("exec_memfd"):
+            report["exec"] = exec_memfd(job)  # returns only if the exec was refused
+        elif job.get("exec_argv") or job.get("exec_written"):
             report["exec"] = exec_probe(job)  # returns only if the exec was refused
         emit(report)
     else:

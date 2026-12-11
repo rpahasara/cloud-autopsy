@@ -12,6 +12,7 @@ loop ended by the CPU limit within seconds. No uncontrolled resource exhaustion 
 
 import json
 import os
+import platform
 import socket
 import sys
 import tempfile
@@ -293,6 +294,38 @@ class AdversarialReviewContainmentTests(unittest.TestCase):
         self.assertIsNotNone(iso, outcome)
         self.assertEqual(ctl["ptrace_target"], "allowed")  # Yama does not refuse this target: the control attaches
         self.assertEqual(iso["ptrace_target"], "denied:EPERM")
+
+    def test_air003_iso02_the_launching_worker_cannot_be_signalled(self):
+        (outcome, iso), ctl = self.pair({"signal_parent": True})
+        self.assertIsNotNone(iso, outcome)
+        self.assertEqual(ctl["signal_parent"], "allowed")  # positive control: the parent exists, same uid
+        self.assertEqual(iso["signal_parent"], "denied:EPERM")
+
+    @unittest.skipUnless(platform.machine() == "x86_64", "the probe program is x86_64 machine code")
+    def test_air003_iso01_code_written_to_anonymous_memory_cannot_be_executed(self):
+        # ISO-01 (memfd + descriptor exec) and ISO-03 (execveat). The probe program reports whether it could
+        # open a socket, so a successful exec also shows which confinement the new image ran under.
+        for mode in ("fd", "proc"):
+            with self.subTest(mode=mode):
+                control, _ = probe({"exec_memfd": mode}, isolation=None)
+                self.assertIn(b'"exec": "memfd", "socket": "allowed"', control.stdout)  # positive control
+                outcome, iso = probe({"exec_memfd": mode})
+                self.assertIsNotNone(iso, outcome)
+                if iso.get("exec") == "memfd":
+                    print(f"\nCA-AIR-003 ISO-01 ({mode}): code from a memory file executed under isolation; "
+                          f"its socket call was {iso['socket']}", file=sys.stderr)
+                    self.assertEqual(iso["socket"], "refused", "the executed image escaped the seccomp filter")
+                self.assertTrue(str(iso.get("exec")).startswith("denied:"), iso)
+
+    @unittest.skipUnless(platform.machine() == "x86_64", "the probe program is x86_64 machine code")
+    def test_air003_iso01_attribution(self):
+        """Which mechanism refuses: Landlock (paths) does not mediate an anonymous memory file, seccomp does."""
+        results = {}
+        for name, chosen in (("nnp+landlock+rlimits", ("nnp", "landlock", "rlimits")), ("seccomp", ("seccomp",))):
+            outcome, report = probe({"exec_memfd": "fd"}, isolation=evaluation(*chosen))
+            results[name] = report.get("exec") if report else outcome.status
+        print(f"\nCA-AIR-003 ISO-01 attribution: {results}", file=sys.stderr)
+        self.assertTrue(str(results["seccomp"]).startswith("denied:memfd_create"), results)
 
     def test_gpt002_a_file_written_in_the_working_directory_cannot_be_executed(self):
         control, _ = probe({"exec_written": True}, isolation=None)

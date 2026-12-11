@@ -102,6 +102,24 @@ class CanaryTests(unittest.TestCase):  # AT-17
         self.assertEqual(records[1]["reason"], O.INVALID)  # truncated to 256 by redaction, over the 160 bound
         self.assertEqual(leaked(self.lines), [])
 
+    def test_air003_obs02_reasons_do_not_carry_low_or_high_entropy_secrets(self):
+        """CA-AIR-003 OBS-02: a reason is the product's own message, but a message that ever interpolates a value
+        would carry it. Low-entropy secrets match no redaction pattern, so only a closed vocabulary stops them."""
+        low = ("hunter2-synthetic", "letmein", "summer2026", "Password1")
+        high = ("ghp_" + "S" * 36, "AKIA" + "SYNTHETICOBS0002", "sk-" + "synthetic" * 3)
+        for secret in low + high:
+            self.obs.log("error", "configuration_error", role="worker", reason=f"cannot use credential {secret}")
+            self.obs.log("error", "consumer_error", reason=f"consumer refused {secret}")
+            self.obs.log("error", "configuration_error", role="worker", reason=secret)
+            self.obs.log("error", "consumer_error", reason=secret)
+        found = sorted({s for s in low + high for line in self.lines if s in line})
+        self.assertEqual(found, [], "secrets reached the log through a reason field")
+
+    def test_air003_obs02_every_field_kind_is_closed_or_structured(self):
+        open_text = sorted(f"{event}.{name}" for event, schema in O.EVENT_SCHEMAS.items()
+                           for name, kind in schema.items() if kind == "text")
+        self.assertEqual(open_text, [])
+
     def test_adapter_result_stderr_and_native_payload_canaries(self):
         canary = CANARIES[0].encode()
         report = SimpleNamespace(
