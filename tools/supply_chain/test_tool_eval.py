@@ -96,5 +96,101 @@ class LicenceGateTests(unittest.TestCase):
             self.assertTrue(snapshot.get(name), name)
 
 
+class EvaluationExceptionTests(unittest.TestCase):
+    """B-12: identified MPL, LGPL, GPL and CC licences are allowed only for E-1 evaluation; unknown never."""
+
+    def setUp(self):
+        self.permitted, self.exception = EVAL.policy()
+
+    def verdicts(self, known, scope=EVAL.EVALUATION_SCOPE):
+        v = EVAL.classify(sorted(known), known, self.permitted, exception=self.exception)
+        return v, EVAL._summary(v, scope)
+
+    def test_identified_weak_copyleft_is_evaluation_only(self):
+        v, s = self.verdicts({"a@1": ["MIT"], "b@1": ["MPL-2.0"], "c@1": ["Apache-2.0 AND CC-BY-SA-4.0"]})
+        self.assertEqual(v["b@1"], "exception:MPL-2.0")
+        self.assertEqual(s["decision"], "evaluation_permitted_under_exception")
+        self.assertEqual(set(s["under_exception"]), {"b@1", "c@1"})
+        _, other = self.verdicts({"b@1": ["MPL-2.0"]}, scope="product-runtime")
+        self.assertEqual(other["decision"], "refused:scope")  # unauthorized execution scope
+
+    def test_unknown_and_unlisted_licences_are_refused_in_every_scope(self):
+        for known in ({"a@1": []}, {"a@1": ["non-standard"]}, {"a@1": ["AGPL-3.0-only"]},
+                      {"a@1": ["MPL-2.0"], "b@1": []}):
+            with self.subTest(known=known):
+                _, s = self.verdicts(known)
+                self.assertEqual(s["decision"], "refused:licence")
+
+    def test_only_permitted_licences_need_no_exception(self):
+        _, s = self.verdicts({"a@1": ["MIT"], "b@1": ["Apache-2.0 OR GPL-2.0-or-later"]})
+        self.assertEqual(s["decision"], "execution_permitted")
+
+    def test_expressions(self):
+        allowed = {"MIT", "Apache-2.0"}
+        self.assertTrue(EVAL._expr_ok("(Apache-2.0 OR GPL-2.0-or-later) AND MIT", allowed))
+        self.assertFalse(EVAL._expr_ok("(Apache-2.0 OR MIT) AND CC-BY-4.0", allowed))
+        self.assertTrue(EVAL._expr_ok("GPL-2.0 OR (MIT AND Apache-2.0)", allowed))
+
+
+class ResolutionTests(unittest.TestCase):
+    def test_versions_and_names_are_normalised_only_where_equivalent(self):
+        known = {"boolean-py@5.0.0": ["BSD-2-Clause"], "pip@26.3.0": ["MIT"]}
+        self.assertEqual(EVAL.lookup("boolean.py@5.0", "pypi", known, {})[0], ["BSD-2-Clause"])
+        self.assertEqual(EVAL.lookup("pip@26.3.1", "pypi", known, {}), ([], None))  # drift is not equivalence
+        self.assertEqual(EVAL.lookup("example.com/m@v1.0", "go", {"example.com/m@v1.0.0": ["MIT"]}, {}), ([], None))
+
+    def test_every_locked_package_has_an_exact_version_resolution(self):
+        resolved = EVAL.resolutions()
+        lock = EVAL.read_lock(EVAL.HERE / "pip-audit.lock")
+        self.assertEqual(len(lock), 28)
+        self.assertEqual(lock["pip-audit@2.10.1"], EVAL.records()["tools"]["pip-audit"]["artifact"]["sha256"])
+        for component in lock:
+            with self.subTest(component=component):
+                entry = resolved[f"pypi:{component}"]
+                self.assertTrue(entry["evidence"])
+                self.assertNotEqual(entry["status"], "unresolved_policy_class")
+
+    def test_a_policy_class_needing_a_ruling_stays_unknown(self):
+        resolved = EVAL.resolutions()
+        key = "github.com/xi2/xz@v0.0.0-20171230120015-48954b6210f8"
+        self.assertEqual(EVAL.lookup(key, "go", {}, resolved)[0], [])
+        permitted, exception = EVAL.policy()
+        verdict = EVAL.classify([key], {}, permitted, exception=exception, resolved=resolved)
+        self.assertEqual(verdict[key], "unknown")
+
+    def test_every_resolution_cites_exact_version_evidence(self):
+        for key, entry in EVAL.resolutions().items():
+            with self.subTest(key=key):
+                self.assertIn(entry["version"], key)
+                for item in entry["evidence"]:
+                    self.assertTrue(item["source"].startswith("https://"))
+
+
+class IdentityTests(unittest.TestCase):
+    def setUp(self):
+        self.tool = EVAL.records()["tools"]["gitleaks"]
+        self.member = self.tool["artifact"]["member_sha256"]
+        self.good = {"name": "gitleaks", "tool": self.tool["repository"], "source_commit": self.tool["commit"],
+                     "toolchain_sha256": self.tool["identity"]["toolchain"]["sha256"], "built_sha256": self.member}
+
+    def test_a_matching_reproducible_build_establishes_identity(self):
+        self.assertTrue(EVAL.identity_from_evidence(self.tool, self.member, self.good)[0])
+
+    def test_identity_is_refused_without_matching_evidence(self):
+        self.assertFalse(EVAL.identity_from_evidence(self.tool, self.member, None)[0])
+        for field, value in (("built_sha256", "0" * 64), ("source_commit", "1" * 40), ("toolchain_sha256", "2" * 64)):
+            with self.subTest(field=field):
+                self.assertFalse(EVAL.identity_from_evidence(self.tool, self.member, dict(self.good, **{field: value}))[0])
+        # a release binary whose bytes differ from the pinned member is refused even with "matching" evidence
+        self.assertFalse(EVAL.identity_from_evidence(self.tool, "3" * 64, dict(self.good, built_sha256="3" * 64))[0])
+
+    def test_lock_entries_need_one_exact_hash(self):
+        import tempfile, os
+        with tempfile.NamedTemporaryFile("w", suffix=".lock", delete=False, encoding="utf-8") as fh:
+            fh.write("a==1.0 \\\n    --hash=sha256:" + "a" * 64 + "\nb>=2\nc==3\n")
+        self.addCleanup(os.unlink, fh.name)
+        self.assertEqual(EVAL.read_lock(fh.name), {"a@1.0": "a" * 64})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,22 +1,32 @@
-"""CA-MS-04 E-1 tool evaluation gate (owner GO of 2026-12-11, section A). Standard library only.
+"""CA-MS-04 E-1 tool evaluation gate (owner GOs of 2026-12-11, sections A to C). Standard library only.
 
-Runs in the disposable runner of the scratch workflow ``ca-ms-04-tool-evaluation``, never in a required job.
-Before any approved tool may be executed, for each tool in ``tools.json``:
+Runs in the disposable runners of the scratch workflow ``ca-ms-04-tool-evaluation``, never in a required job.
+Before an approved tool may be executed, for each tool in ``tools.json``:
 
-1. download the exact release artifact from its official GitHub release URL (or resolve the exact PyPI
-   distribution) and refuse it unless its SHA-256 equals the pinned value (``refused:integrity``);
-2. list the components bundled in it: for a Go binary, the module list Go embeds in every binary (read here
-   from the bytes, without executing anything); for a Python package, the resolved dependency closure
-   (``pip install --dry-run --report``: nothing installed); for nsjail, the libraries the built binary links;
-3. classify every component's licence against ``licences.json`` (deps.dev data, refreshed by hand) and the
-   permitted list in ``tools.json``; a copyleft, weak-copyleft, Creative Commons (other than CC0) or unknown
-   licence refuses execution (``refused:licence``) until the licensing reviewer approves it.
+1. **Integrity.** The exact release artifact is downloaded from its official URL and refused unless its SHA-256
+   equals the pinned value (``refused:integrity``). pip-audit is installed only from the hash lock
+   ``pip-audit.lock`` (``--require-hashes --no-deps``) into a disposable virtual environment, so no version can
+   drift; ``pip check`` must then pass.
+2. **Identity.** A Go binary's embedded build information must name the pinned main module and tag. Gitleaks
+   8.30.1 is built from ``main.go`` and names neither, which is not by itself evidence of a wrong binary; its
+   identity is accepted only with evidence that a pinned source build reproduces the release binary byte for
+   byte (``--identity-evidence``). A self-reported version string is never the only identity evidence.
+3. **Components.** For a Go binary, the modules Go embeds in it (read from the bytes, not by executing it); for
+   pip-audit, every locked package; for nsjail, the libraries the built binary links.
+4. **Licences.** Each component's licence comes from ``licence_resolutions.json`` (exact-version evidence) when
+   recorded there, else from the deps.dev snapshot ``licences.json``. A component whose licence is missing,
+   or whose recorded class needs a ruling, is refused (``unknown``), always.
+   * Every term on ``permitted_licences``: permitted (normal policy).
+   * Otherwise every term permitted or in the **B-12 evaluation exception** (identified MPL, LGPL, GPL and
+     Creative Commons licences): permitted **only** in the scope ``e1-evaluation`` and recorded as
+     ``evaluation_permitted_under_exception``. In any other scope such a tool is ``refused:scope``.
 
-The decision ``execution_permitted`` is evaluation evidence only: it approves nothing and admits nothing.
+``execution_permitted`` and ``evaluation_permitted_under_exception`` are evaluation evidence only: they approve
+nothing, admit nothing and are not dependency admission.
 
 Commands:
-  gate --work DIR                    verify and classify the downloadable tools; print one JSON record each
-  gate-nsjail --source DIR --binary  verify the nsjail checkout commits and classify the built binary
+  gate --work DIR [--only TOOL] [--scope SCOPE] [--identity-evidence FILE] [--out FILE]
+  gate-nsjail --source DIR --binary FILE [--scope SCOPE]
 """
 
 import argparse
@@ -32,6 +42,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 MAGIC = b"\xff Go buildinf:"
+EVALUATION_SCOPE = "e1-evaluation"
+PERMITTED_DECISIONS = ("execution_permitted", "evaluation_permitted_under_exception")
 
 
 def records():
@@ -40,6 +52,10 @@ def records():
 
 def snapshot():
     return json.loads((HERE / "licences.json").read_text(encoding="utf-8"))["tools"]
+
+
+def resolutions():
+    return json.loads((HERE / "licence_resolutions.json").read_text(encoding="utf-8"))["components"]
 
 
 def _uvarint(data, pos):
@@ -53,9 +69,10 @@ def _uvarint(data, pos):
         shift += 7
 
 
-def go_buildinfo(data):
+def go_buildinfo(data, settings=None):
     """(Go version, main module, [(path, version)] of bundled modules, replacements applied) from the
-    ``.go.buildinfo`` blob of a Go 1.18+ binary, without executing it.
+    ``.go.buildinfo`` blob of a Go 1.18+ binary, without executing it. ``settings``, if a dict, receives the
+    ``build`` lines (flags, tags, CGO and target), which a reproducible build must match.
 
     The magic string can also occur elsewhere (a tool that itself reads Go binaries contains it as a
     constant), so, like Go's own reader, only 16-byte-aligned occurrences with a valid header are tried."""
@@ -63,14 +80,14 @@ def go_buildinfo(data):
     while i >= 0:
         if i % 16 == 0 and len(data) >= i + 32 and data[i + 14] in (4, 8) and data[i + 15] & 0x2:
             try:
-                return _parse_buildinfo(data, i)
+                return _parse_buildinfo(data, i, settings)
             except (IndexError, UnicodeDecodeError, ValueError):
                 pass
         i = data.find(MAGIC, i + 1)
     raise ValueError("no Go 1.18+ build information")
 
 
-def _parse_buildinfo(data, i):
+def _parse_buildinfo(data, i, settings=None):
     pos = i + 32
     n, pos = _uvarint(data, pos)
     go_version = data[pos:pos + n].decode("utf-8")
@@ -93,35 +110,129 @@ def _parse_buildinfo(data, i):
             deps.append((parts[1], parts[2]))
         elif parts[0] == "=>" and len(parts) >= 3 and deps:
             deps[-1] = (parts[1], parts[2])  # the replacement is what was compiled in
+        elif parts[0] == "build" and len(parts) >= 2 and isinstance(settings, dict):
+            key, _, value = parts[1].partition("=")
+            settings[key] = value
     return go_version, main, deps
 
 
-def _expr_permitted(expr, permitted):
-    expr = expr.replace("(", " ").replace(")", " ").strip()
-    if " OR " in expr:
-        return any(_expr_permitted(e, permitted) for e in expr.split(" OR "))
-    return all(term.strip() in permitted for term in expr.split(" AND "))
+def pep503(name):
+    return re.sub(r"[-_.]+", "-", name).lower()
 
 
-def classify(components, known, permitted, overrides=None):
-    """{component: verdict}; verdict is 'permitted', 'not_permitted:<licences>' or 'unknown'."""
-    overrides = overrides or {}
+def version_key(version):
+    """Release versions compared without trailing zero components (``5.0`` equals ``5.0.0``), the
+    normalisation deps.dev applies; anything else must match exactly."""
+    parts = version.split(".")
+    while len(parts) > 1 and parts[-1] == "0":
+        parts.pop()
+    return ".".join(parts)
+
+
+def _terms(expr):
+    return [t for t in re.split(r"\s+(?:AND|OR)\s+|[()]", expr) if t.strip()]
+
+
+def _expr_ok(expr, allowed):
+    """True when the SPDX-style expression is satisfiable with licences in ``allowed`` (OR picks any branch)."""
+    expr = expr.strip()
+    while expr.startswith("(") and expr.endswith(")") and _balanced(expr[1:-1]):
+        expr = expr[1:-1].strip()
+    for op in (" OR ", " AND "):
+        parts = _split_top(expr, op)
+        if len(parts) > 1:
+            results = [_expr_ok(p, allowed) for p in parts]
+            return any(results) if op == " OR " else all(results)
+    return expr in allowed
+
+
+def _balanced(s):
+    depth = 0
+    for ch in s:
+        depth += {"(": 1, ")": -1}.get(ch, 0)
+        if depth < 0:
+            return False
+    return depth == 0
+
+
+def _split_top(expr, op):
+    parts, depth, start, i = [], 0, 0, 0
+    while i < len(expr):
+        ch = expr[i]
+        depth += {"(": 1, ")": -1}.get(ch, 0)
+        if depth == 0 and expr.startswith(op, i):
+            parts.append(expr[start:i])
+            start = i + len(op)
+            i = start
+            continue
+        i += 1
+    parts.append(expr[start:])
+    return [p.strip() for p in parts]
+
+
+_expr_permitted = _expr_ok  # earlier name, kept for the existing tests
+
+
+def policy():
+    recs = records()
+    exception = recs["evaluation_exception"]
+    return set(recs["permitted_licences"]), set(exception["licences"])
+
+
+def lookup(component, ecosystem, known, resolved):
+    """(licence expressions, source) for ``name@version``: an exact-version resolution first, then the
+    snapshot (with deps.dev's version normalisation), else ([], None)."""
+    name, _, version = component.rpartition("@")
+    rkey = f"{ecosystem}:{pep503(name) if ecosystem == 'pypi' else name}@{version}"
+    if rkey in resolved:
+        entry = resolved[rkey]
+        if entry["status"] == "unresolved_policy_class":
+            return [], "resolution:" + entry["status"]
+        return [entry["expression"]], "resolution:" + entry["status"]
+    for key, found in known.items():
+        kname, _, kversion = key.rpartition("@")
+        same_name = pep503(kname) == pep503(name) if ecosystem == "pypi" else kname == name
+        if same_name and (kversion == version or (ecosystem == "pypi" and version_key(kversion) == version_key(version))):
+            return list(found), "snapshot"
+    return [], None
+
+
+def classify(components, known, permitted, overrides=None, *, exception=(), ecosystem="go", resolved=None):
+    """{component: verdict}: 'permitted', 'exception:<expr>', 'not_permitted:<expr>' or 'unknown'.
+    Several snapshot entries for one component are combined with AND (conservatively)."""
+    overrides, resolved = overrides or {}, resolved or {}
+    allowed_with_exception = set(permitted) | set(exception)
     verdicts = {}
     for component in components:
-        found = overrides.get(component, known.get(component))
+        found = overrides.get(component)
+        if found is None:
+            found, _ = lookup(component, ecosystem, known, resolved)
         if not found:
             verdicts[component] = "unknown"
-        elif all(_expr_permitted(e, permitted) for e in found):
+            continue
+        expr = " AND ".join(f"({e})" if (" OR " in e or " AND " in e) else e for e in found)
+        if _expr_ok(expr, permitted):
             verdicts[component] = "permitted"
+        elif exception and _expr_ok(expr, allowed_with_exception):
+            verdicts[component] = "exception:" + expr
         else:
-            verdicts[component] = "not_permitted:" + " AND ".join(found)
+            verdicts[component] = "not_permitted:" + expr
     return verdicts
 
 
-def _summary(verdicts):
-    blocking = {c: v for c, v in sorted(verdicts.items()) if v != "permitted"}
-    return {"components": len(verdicts), "permitted": len(verdicts) - len(blocking), "blocking": blocking,
-            "decision": "execution_permitted" if not blocking else "refused:licence"}
+def _summary(verdicts, scope=EVALUATION_SCOPE):
+    blocking = {c: v for c, v in sorted(verdicts.items()) if v == "unknown" or v.startswith("not_permitted")}
+    excepted = {c: v.split(":", 1)[1] for c, v in sorted(verdicts.items()) if v.startswith("exception:")}
+    if blocking:
+        decision = "refused:licence"
+    elif excepted and scope != EVALUATION_SCOPE:
+        decision = "refused:scope"
+    elif excepted:
+        decision = "evaluation_permitted_under_exception"
+    else:
+        decision = "execution_permitted"
+    return {"components": len(verdicts), "permitted": sum(v == "permitted" for v in verdicts.values()),
+            "under_exception": excepted, "blocking": blocking, "decision": decision, "scope": scope}
 
 
 def _download(url, expected_sha256, expected_size):
@@ -131,7 +242,20 @@ def _download(url, expected_sha256, expected_size):
     return data, hashlib.sha256(data).hexdigest()
 
 
-def gate_go(name, tool, known, permitted, work):
+def identity_from_evidence(tool, member_sha256, evidence):
+    """Gitleaks: accept identity only from a reproducible pinned source build that matches byte for byte."""
+    rule = tool.get("identity", {})
+    if rule.get("method") != "reproducible_source_build":
+        return False, "no identity method"
+    if not evidence:
+        return False, "no reproducible-build evidence supplied"
+    ok = (evidence.get("tool") == tool["repository"] and evidence.get("source_commit") == tool["commit"]
+          and evidence.get("toolchain_sha256") == rule["toolchain"]["sha256"]
+          and evidence.get("built_sha256") == member_sha256 == tool["artifact"]["member_sha256"])
+    return ok, "reproducible source build matches the release binary" if ok else "reproducible build does not match"
+
+
+def gate_go(name, tool, known, resolved, permitted, exception, work, scope, evidence=None):
     art = tool["artifact"]
     data, actual = _download(art["url"], art["sha256"], art["size"])
     record = {"tool": name, "version": tool["version"], "artifact": art["name"], "sha256_expected": art["sha256"],
@@ -143,80 +267,99 @@ def gate_go(name, tool, known, permitted, work):
         with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
             data = tar.extractfile(art["member"]).read()
         record["member_sha256"] = hashlib.sha256(data).hexdigest()
+    settings = {}
     try:
-        go_version, main, deps = go_buildinfo(data)
+        go_version, main, deps = go_buildinfo(data, settings)
     except ValueError:
-        offsets, i = [], data.find(MAGIC)
-        while i >= 0 and len(offsets) < 8:
-            offsets.append({"offset": i, "header": data[i + 14:i + 48].hex()})
-            i = data.find(MAGIC, i + 1)
-        return dict(record, decision="refused:unverifiable", error="no readable Go build information",
-                    magic_occurrences=offsets)
-    record.update(go_version=go_version, main_module=main, main_module_expected=tool["main_module"])
-    verdicts = classify([f"{p}@{v}" for p, v in deps], known.get(name, {}), permitted)
-    if main is None or main[0] != tool["main_module"] or main[1] is None:
-        # The binary does not name the expected main module (for example a build from a file argument,
-        # "command-line-arguments"): its identity cannot be confirmed from the binary, so it is refused. The
-        # licence classification of what it does embed is recorded for the reviewer.
-        return dict(record, decision="refused:identity", licence_if_identity_confirmed=_summary(verdicts))
-    out = Path(work) / name
-    out.write_bytes(data)
-    out.chmod(0o700)
-    record.update(_summary(verdicts), binary=str(out))
+        return dict(record, decision="refused:unverifiable", error="no readable Go build information")
+    record.update(go_version=go_version, main_module=main, build_settings=settings)
+    verdicts = classify([f"{p}@{v}" for p, v in deps] + ([f"{main[0]}@{main[1] or '(devel)'}"]
+                        if main and main[1] is None and tool.get("identity") else []),
+                        known.get(name, {}), permitted, exception=exception, ecosystem="go", resolved=resolved)
+    summary = _summary(verdicts, scope)
+    if main == (tool["main_module"], tool["tag"]):
+        record["identity"] = "build information names the pinned main module and tag (with the pinned SHA-256)"
+    else:
+        ok, why = identity_from_evidence(tool, record.get("member_sha256"), evidence)
+        record["identity"] = why
+        if not ok:
+            return dict(record, decision="refused:identity", licence_if_identity_confirmed=summary)
+    record.update(summary)
+    if record["decision"] in PERMITTED_DECISIONS:
+        out = Path(work) / name
+        out.write_bytes(data)
+        out.chmod(0o700)
+        record["binary"] = str(out)
     return record
 
 
-def gate_python(name, tool, known, permitted, work):
-    report_path = Path(work) / f"{name}-resolution.json"
-    done = subprocess.run([sys.executable, "-m", "pip", "install", "--dry-run", "--ignore-installed",
-                           "--no-cache-dir", "--only-binary=:all:", "--report", str(report_path),
-                           f"{tool['package']}=={tool['version']}"], capture_output=True, timeout=600)
+def read_lock(path):
+    """{name@version: sha256} from a pip requirements file with exactly one hash per pinned package."""
+    entries, text = {}, Path(path).read_text(encoding="utf-8")
+    for match in re.finditer(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==(\S+) \\\n\s+--hash=sha256:([0-9a-f]{64})\s*$", text,
+                             re.M):
+        entries[f"{pep503(match.group(1))}@{match.group(2)}"] = match.group(3)
+    return entries
+
+
+def gate_python(name, tool, known, resolved, permitted, exception, work, scope):
+    lock_path = HERE / tool["lock"]
+    lock = read_lock(lock_path)
     record = {"tool": name, "version": tool["version"], "artifact": tool["artifact"]["name"],
-              "sha256_expected": tool["artifact"]["sha256"]}
-    if done.returncode != 0:
-        return dict(record, decision="refused:resolution_failed")
-    report = json.loads(report_path.read_text(encoding="utf-8"))
-    closure, actual = [], None
-    for item in report.get("install", []):
-        meta = item["metadata"]
-        closure.append(f"{meta['name'].lower().replace('_', '-')}@{meta['version']}")
-        if re.sub(r"[-_.]+", "-", meta["name"]).lower() == tool["package"]:
-            url = item["download_info"]["url"]
-            record["artifact_url"] = url
-            if url.startswith("https://files.pythonhosted.org/") and url.endswith("/" + tool["artifact"]["name"]):
-                # Hash the bytes actually served, not a hash the resolver reports.
-                _, actual = _download(url, tool["artifact"]["sha256"], tool["artifact"]["size"])
-    record.update(sha256_actual=actual, resolved=sorted(closure))
-    if actual != tool["artifact"]["sha256"]:
-        return dict(record, integrity="mismatch", decision="refused:integrity")
-    record["integrity"] = "verified"
-    normalized = {re.sub(r"[-_.]+", "-", k.split("@")[0]).lower() + "@" + k.split("@")[1]: v
-                  for k, v in known.get(name, {}).items()}
-    verdicts = classify(sorted(closure), normalized, permitted, tool.get("licence_overrides"))
-    record.update(_summary(verdicts))
+              "sha256_expected": tool["artifact"]["sha256"], "lock": tool["lock"], "locked": sorted(lock)}
+    pinned = lock.get(f"{tool['package']}@{tool['version']}")
+    if pinned != tool["artifact"]["sha256"]:
+        return dict(record, integrity="mismatch", decision="refused:integrity",
+                    detail="the lock does not pin the approved wheel hash")
+    venv = Path(work) / f"{name}-venv"
+    subprocess.run([sys.executable, "-m", "venv", str(venv)], check=True, capture_output=True, timeout=300)
+    py = venv / "bin" / "python"
+    install = subprocess.run([str(py), "-m", "pip", "install", "--no-cache-dir", "--require-hashes", "--no-deps",
+                              "--only-binary=:all:", "-r", str(lock_path)], capture_output=True, timeout=900)
+    if install.returncode != 0:
+        return dict(record, decision="refused:integrity", detail="hash-locked install failed",
+                    stderr_tail=install.stderr[-400:].decode("utf-8", "replace"))
+    check = subprocess.run([str(py), "-m", "pip", "check"], capture_output=True, timeout=300)
+    frozen = subprocess.run([str(py), "-m", "pip", "list", "--format=json"], capture_output=True, check=True,
+                            timeout=300)
+    installed = {f"{pep503(p['name'])}@{p['version']}" for p in json.loads(frozen.stdout)}
+    record.update(integrity="verified (every package hash-checked by pip --require-hashes)",
+                  pip_check=check.returncode == 0, installed_not_locked=sorted(installed - set(lock)))
+    # The venv's own pip and setuptools come from the interpreter, not the lock; they are recorded, not run.
+    drift = [p for p in installed - set(lock) if pep503(p.split("@")[0]) not in ("pip", "setuptools")]
+    if check.returncode != 0 or drift:
+        return dict(record, decision="refused:drift", detail=check.stdout[-400:].decode("utf-8", "replace"))
+    verdicts = classify(sorted(lock), known.get(name, {}), permitted, exception=exception, ecosystem="pypi",
+                        resolved=resolved)
+    record.update(_summary(verdicts, scope))
+    if record["decision"] in PERMITTED_DECISIONS:
+        record["binary"] = str(venv / "bin" / "pip-audit")
     return record
 
 
-def gate(work):
-    recs, known = records(), snapshot()
-    permitted = set(recs["permitted_licences"])
+def gate(work, only=None, scope=EVALUATION_SCOPE, evidence=None):
+    recs, known, resolved = records(), snapshot(), resolutions()
+    permitted, exception = policy()
     Path(work).mkdir(parents=True, exist_ok=True)
     results = []
     for name, tool in recs["tools"].items():
+        if only and name not in only:
+            continue
         try:
             if tool["kind"] == "go-binary":
-                results.append(gate_go(name, tool, known, permitted, work))
+                results.append(gate_go(name, tool, known, resolved, permitted, exception, work, scope,
+                                       (evidence or {}).get(name)))
             elif tool["kind"] == "python-package":
-                results.append(gate_python(name, tool, known, permitted, work))
+                results.append(gate_python(name, tool, known, resolved, permitted, exception, work, scope))
         except Exception as exc:  # noqa: BLE001 - an unverifiable artifact is refused, never executed
             results.append({"tool": name, "version": tool["version"], "decision": "refused:unverifiable",
                             "error": type(exc).__name__, "detail": str(exc)[:200]})
     return results
 
 
-def gate_nsjail(source, binary):
+def gate_nsjail(source, binary, scope=EVALUATION_SCOPE):
     tool = records()["tools"]["nsjail"]
-    permitted = set(records()["permitted_licences"])
+    permitted, exception = policy()
 
     def git(*args):
         return subprocess.run(["git", "-C", str(source), *args], capture_output=True, text=True,
@@ -228,22 +371,27 @@ def gate_nsjail(source, binary):
               "tree_clean": git("status", "--porcelain", "--ignore-submodules=none", "--untracked-files=no") == ""}
     if (record["commit_actual"], record["kafel_actual"]) != (tool["commit"], tool["submodules"]["kafel"]["commit"]):
         return dict(record, integrity="mismatch", decision="refused:integrity")
-    record["integrity"] = "verified (git commit of the tag and of the submodule)"
+    if not record["tree_clean"]:
+        return dict(record, integrity="modified source", decision="refused:integrity")
+    record["integrity"] = "verified (git commit of the tag and of the submodule; unmodified tree)"
     record["binary_sha256"] = hashlib.sha256(Path(binary).read_bytes()).hexdigest()
     ldd = subprocess.run(["ldd", str(binary)], capture_output=True, text=True, check=True).stdout
     libs = sorted({line.split()[0] for line in ldd.splitlines() if line.strip()})
-    verdicts, platform = {}, {}
+    overrides, platform = {}, {}
     for lib in libs:
         match = next((v for k, v in tool["linked_libraries"].items() if lib.startswith(k) or k in lib), None)
         if match is None:
-            verdicts[lib] = "unknown"
-        elif match.startswith("platform:"):
+            continue  # absent from overrides: classified "unknown"
+        if match.startswith("platform:"):
             platform[lib] = match
         else:
-            verdicts[lib] = "permitted" if _expr_permitted(match, permitted) else "not_permitted:" + match
-    verdicts["nsjail@3.6"] = "permitted"
-    verdicts["kafel@" + tool["submodules"]["kafel"]["commit"][:12]] = "permitted"
-    record.update(_summary(verdicts), platform_libraries=platform, linked=libs)
+            overrides[lib] = [match]
+    overrides["nsjail@3.6"] = [tool["licence"]]
+    kafel = "kafel@" + tool["submodules"]["kafel"]["commit"][:12]
+    overrides[kafel] = [tool["submodules"]["kafel"]["licence"]]
+    components = [lib for lib in libs if lib not in platform] + ["nsjail@3.6", kafel]
+    verdicts = classify(components, {}, permitted, overrides, exception=exception)
+    record.update(_summary(verdicts, scope), platform_libraries=platform, linked=libs)
     return record
 
 
@@ -252,17 +400,30 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="command", required=True)
     g = sub.add_parser("gate")
     g.add_argument("--work", required=True)
+    g.add_argument("--only", action="append")
+    g.add_argument("--scope", default=EVALUATION_SCOPE)
+    g.add_argument("--identity-evidence", action="append", default=[])
+    g.add_argument("--out")
     n = sub.add_parser("gate-nsjail")
     n.add_argument("--source", required=True)
     n.add_argument("--binary", required=True)
+    n.add_argument("--scope", default=EVALUATION_SCOPE)
     args = parser.parse_args(argv)
     if args.command == "gate":
-        for result in gate(args.work):
+        evidence = {}
+        for path in args.identity_evidence:
+            doc = json.loads(Path(path).read_text(encoding="utf-8"))
+            evidence[doc["name"]] = doc
+        results = gate(args.work, args.only, args.scope, evidence)
+        for result in results:
             print(json.dumps(result, sort_keys=True))
+        if args.out:
+            Path(args.out).write_text(json.dumps({r["tool"]: r for r in results}, indent=1, sort_keys=True) + "\n",
+                                      encoding="utf-8")
         return 0
-    result = gate_nsjail(args.source, args.binary)
+    result = gate_nsjail(args.source, args.binary, args.scope)
     print(json.dumps(result, sort_keys=True))
-    return 0 if result["decision"] == "execution_permitted" else 3
+    return 0 if result["decision"] in PERMITTED_DECISIONS else 3
 
 
 if __name__ == "__main__":
