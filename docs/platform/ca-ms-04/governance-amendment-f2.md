@@ -104,6 +104,8 @@ TR-01 to TR-07 ([requests](dependency-requests.md)) remain requests until each i
 
 ### <a id="exception"></a>5.2 Proposed narrow evaluation exception (for owner review; not approved)
 
+*Status note (2026-12-11): the text below is the proposal as approved on 2026-12-10, kept unchanged. X-EVAL was later approved as a restricted framework, and condition 2 was amended by [§5.3](#b12-amendment).*
+
 Where the policy requires a specialist approval that would prevent E-1 evaluation, the owner may approve **X-EVAL**: a tool evaluated under E-1 without that specialist's prior approval, if all of the following hold:
 1. the environment is disposable and holds only synthetic data, with no repository secret, no cloud credential and no write token;
 2. the tool's licence is classified, and copyleft or unknown licences are excluded unless the licensing reviewer has approved them;
@@ -113,6 +115,31 @@ Where the policy requires a specialist approval that would prevent E-1 evaluatio
 6. adopting the tool under E-2, E-3 or E-4 still needs the full approval for that category.
 
 X-EVAL waives no licensing obligation and approves no tool.
+
+### <a id="b12-amendment"></a>5.3 Restricted amendment to X-EVAL condition 2 (owner, 2026-12-11; B-12)
+
+The owner disposed of blocker B-12 in the GO "CA-MS-04 restricted licence exception and DeepSeek follow-up" (2026-12-11). Condition 2 above is amended for **evaluation only**:
+
+> Evaluation-only execution of separately licensed security tools containing identified MPL, LGPL, GPL and Creative Commons components is permitted, where the actual licences permit the intended activity and their applicable conditions are satisfied.
+
+This is a narrow internal engineering policy exception. It is not a waiver of copyright or licensing obligations, and it is not dependency admission. It holds only while all of the following hold:
+
+1. E-1 disposable evaluation only;
+2. no runtime product dependency is admitted;
+3. no third-party binary, library or tool image is redistributed;
+4. nothing is incorporated into shipped Cloud Autopsy artifacts;
+5. the project's licensing position is not modified;
+6. no unknown or unidentified licence is approved;
+7. licence notices and applicable attribution requirements are preserved;
+8. no new mandatory CI dependency is introduced;
+9. no actual customer data or credentials are used;
+10. no independent legal or specialist acceptance is claimed.
+
+**How it is enforced.** The evaluation gate ([`tools/tool_eval/evaluate.py`](../../../tools/tool_eval/evaluate.py), policy in [`tools.json`](../../../tools/tool_eval/tools.json) `evaluation_exception`) keeps three outcomes apart: `execution_permitted` (every component under the normal permitted list), `evaluation_permitted_under_exception` (some component needs an identified licence from the exception list: MPL-2.0, LGPL-2.1, GPL-2.0, CC-BY-4.0, CC-BY-SA-4.0) and a refusal. The exception applies only in the `e1-evaluation` scope; any other scope is refused (`refused:scope`). Unknown licences, an unlisted licence, a wrong identity, a mismatched hash and version drift are refused in every scope, and the refusal tests are retained ([`test_tool_eval.py`](../../../tools/supply_chain/test_tool_eval.py)). The licence gate is not disabled.
+
+**Why the activity is permitted by the licences themselves.** The tools are run unmodified, internally, on disposable runners, and are not distributed. MPL-2.0, LGPL-2.1 and GPL-2.0 attach their source and notice obligations to distribution or modification, not to running the program. The CC-BY and CC-BY-SA components are documentation files inside Go modules; their conditions attach to sharing that material, which does not happen. This is an engineering reading, not legal advice (condition 10).
+
+**What it does not cover.** A component whose licence is not identified, or whose licence class is outside the four named families, stays blocked: the public-domain dedication of `github.com/xi2/xz` (bundled in Syft) needed its own owner ruling. *Later (2026-12-11): the owner approved that one component, at that exact version, for evaluating Syft 1.57.2 only; see the table below and [tool evaluation §6.7](tool-evaluation-record.md#b12-tr05).* No other public-domain dedication or unidentified licence is covered. Admission under E-2, E-3 or E-4 still needs the full approval for that category (condition 6 of §5.2).
 
 ## <a id="kept"></a>6. Obligations kept, and where they bind
 
@@ -172,3 +199,12 @@ X-EVAL waives no licensing obligation and approves no tool.
 | Amendment E: dependency governance | Tiered policy preserved; four use categories; a narrow synthetic-only exception proposed for owner review; TR-01 to TR-07 remain requests |
 | Effect | Only after controlled integration of this record into `main` and owner acceptance |
 | Not decided | X-EVAL ([§5.2](#exception)); TR-01 to TR-07; any CA-MS-04 GO |
+
+Later dispositions (recorded here so the amendment and its conditions stay together):
+
+| Date | Item | Disposition |
+|---|---|---|
+| 2026-12-11 | X-EVAL | Approved as a restricted framework (CA-MS-04 GO; [implementation record §2](implementation-record.md#f2)) |
+| 2026-12-11 | B-12: X-EVAL condition 2 | **Restricted amendment approved** for E-1 evaluation of identified MPL, LGPL, GPL and CC components under ten conditions ([§5.3](#b12-amendment)). Not admission, not a licence waiver |
+| 2026-12-11 | Public-domain dedication of `github.com/xi2/xz` `v0.0.0-20171230120015-48954b6210f8` (LICENSE blob `b56f2e6a2ca4e686c1a1a32d401fea5ff0ea6ab3`) | **Approved as that exact component, solely for E-1 evaluation of Syft 1.57.2**, under the same ten conditions. Classified as an identified public-domain dedication, not as CC0-1.0, the Unlicense or another standardized licence. No blanket permission for unidentified licences; no runtime admission, redistribution, shipped-dependency approval or legal acceptance (GO "CA-MS-04 final Syft evaluation and acceptance preparation", section A) |
+| 2026-12-11 | nsjail 3.6 | Retained as the **preferred evaluated candidate** for future adapter containment. E-3 runtime admission **not approved**; D-01 outstanding ([exit matrix §6](exit-matrix.md#containment)) |

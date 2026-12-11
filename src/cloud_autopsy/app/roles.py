@@ -55,9 +55,11 @@ from ..core import registry as R
 from ..core.observability import Observer, tenant_ref
 from ..db import queue
 from ..worker import runtime as RT
+from ..worker import isolation as ISO
 from . import platform_worker
 
 LOOPBACK = "127.0.0.1"
+DEVELOPMENT, SECURE = "development", "secure"  # CA-MS-04: CA_SECURITY_MODE (development is the historical default)
 EXIT_OK, EXIT_CONFIG, EXIT_DB_UNAVAILABLE, EXIT_DB_ERROR, EXIT_CONSUMER, EXIT_INTERRUPTED = 0, 2, 3, 4, 5, 130
 IDENTITY_SQL = ("SELECT current_user::text, rolsuper, rolbypassrls, current_setting('default_transaction_read_only') "
                 "FROM pg_roles WHERE rolname = current_user")
@@ -74,7 +76,14 @@ BOUNDS = {"poll_interval": (0.05, 60.0), "backoff_cap": (0.1, 60.0), "max_db_fai
 
 
 class ConfigError(ValueError):
-    """The process was started with an invalid or incomplete configuration (exit 2)."""
+    """The process was started with an invalid or incomplete configuration (exit 2).
+
+    The message is for the operator's terminal and tests; only ``code``, a member of the closed vocabulary
+    ``observability.CONFIGURATION_REASONS``, is logged (CA-AIR-003 OBS-02)."""
+
+    def __init__(self, message, code="configuration_invalid"):
+        super().__init__(message)
+        self.code = code
 
 
 def _adapter():
@@ -94,7 +103,7 @@ def transient(exc):
 def _bounded(name, value):
     low, high = BOUNDS[name]
     if value is None or isinstance(value, bool) or not low <= value <= high:
-        raise ConfigError(f"--{name.replace('_', '-')} must be within {low}..{high}")
+        raise ConfigError(f"--{name.replace('_', '-')} must be within {low}..{high}", code=f"{name}_out_of_range")
     return value
 
 
@@ -104,12 +113,88 @@ def _tenants(values):
         try:
             I.validate_tenant(value)
         except I.IdentityError:
-            raise ConfigError("--tenant must be a lowercase UUID") from None
+            raise ConfigError("--tenant must be a lowercase UUID", code="tenant_invalid") from None
         if value not in tenants:
             tenants.append(value)
     if not tenants:
-        raise ConfigError("at least one --tenant is required")
+        raise ConfigError("at least one --tenant is required", code="tenant_missing")
     return tuple(tenants)
+
+
+def security_mode(environ):
+    """``development`` (historical default) or ``secure`` (CA-MS-04), from ``CA_SECURITY_MODE``."""
+    mode = environ.get("CA_SECURITY_MODE", DEVELOPMENT)
+    if mode not in (DEVELOPMENT, SECURE):
+        raise ConfigError(f"CA_SECURITY_MODE must be {DEVELOPMENT!r} or {SECURE!r}", code="security_mode_invalid")
+    return mode
+
+
+def _secure_password(secret_dir, user, environ):
+    """Secure mode (CA-MS-04 P1/P5): the role's own credential directory, checked on the opened objects.
+
+    Refused (AT-06) if the process can see any migration credential: a migration credential directory in its
+    environment, or a migrator password, or any other role's password file in its directory."""
+    from ..db import credentials
+    if environ.get("CA_PG_MIGRATION_SECRET_DIR"):
+        raise ConfigError("secure mode refuses a process role that is given the migration credential directory", code="migration_credential_present")
+    try:
+        names = os.listdir(secret_dir)
+    except OSError:
+        raise ConfigError("cannot list CA_PG_SECRET_DIR", code="secret_dir_unreadable") from None
+    foreign = sorted(n for n in names if n != f"{user}.password")
+    if any(n.startswith("ca_migrator") for n in foreign):
+        raise ConfigError("secure mode refuses to start: the migrator credential is readable by this process role", code="migration_credential_readable")
+    if foreign:
+        raise ConfigError("secure mode requires a credential directory holding only this role's credential", code="credential_dir_not_exclusive")
+    if os.geteuid() == 0:
+        raise ConfigError("secure mode refuses to run a process role as root", code="root_refused")
+    if _foreign_credential_readable(secret_dir, user):
+        # CA4-GPT-006: per-role directories under one OS user are directory separation only.
+        raise ConfigError("secure mode refuses to start: credentials are not separated by OS identity "
+                          "(another role's credential is readable by this process)", code="credentials_not_separated")
+    try:
+        return credentials.read_secret(secret_dir, f"{user}.password")
+    except credentials.CredentialError as exc:
+        raise ConfigError(f"the {user} credential file is refused ({exc.check})", code="credential_file_refused") from None
+
+
+def _foreign_credential_readable(secret_dir, user):
+    """True if this process can open another login role's credential in the documented layout next to its own
+    directory: ``<parent>/<role>.password`` or ``<parent>/<role>/<role>.password``. With one OS user per process
+    role (a root-owned 0711 credential root, each role's directory owned by that role's user) none is openable.
+    Credentials stored outside that layout are not discoverable here; the deployment must keep them out of the
+    process's reach."""
+    from ..db import bootstrap
+    parent = os.path.dirname(os.path.realpath(secret_dir))
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    for role, (login, _) in bootstrap.ROLES.items():
+        if not login or role == user:
+            continue
+        for candidate in (os.path.join(parent, f"{role}.password"), os.path.join(parent, role, f"{role}.password")):
+            try:
+                os.close(os.open(candidate, flags))
+                return True
+            except OSError:
+                continue
+    return False
+
+
+def tls_settings(environ):
+    """Secure mode: (ssl_context, minimum) from ``CA_PG_SSL_ROOT_CERT`` and ``CA_PG_SSL_MIN_PROTOCOL``."""
+    from ..db import tls
+    minimum = environ.get("CA_PG_SSL_MIN_PROTOCOL", tls.DEFAULT_MINIMUM)
+    try:
+        return tls.verified_context(environ.get("CA_PG_SSL_ROOT_CERT"), minimum), minimum
+    except tls.TlsConfigError as exc:
+        raise ConfigError(f"secure mode TLS configuration: {exc}", code="tls_configuration_invalid") from None
+
+
+LOCAL_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
+
+
+def _local_host(host):
+    """True for a loopback address, ``localhost`` or a Unix-socket directory (an absolute path)."""
+    return host in LOCAL_HOSTS or host.startswith("/")
 
 
 def database_settings(role, environ):
@@ -117,18 +202,29 @@ def database_settings(role, environ):
     user, db_var = ROLE_DATABASE[role]
     secret_dir, database = environ.get("CA_PG_SECRET_DIR"), environ.get(db_var)
     if not secret_dir or not database:
-        raise ConfigError(f"CA_PG_SECRET_DIR and {db_var} must be set")
+        raise ConfigError(f"CA_PG_SECRET_DIR and {db_var} must be set",
+                          code="secret_dir_missing" if not secret_dir else "database_name_missing")
     try:
         port = int(environ.get("CA_PG_PORT", "55432"))
     except ValueError:
-        raise ConfigError("CA_PG_PORT must be an integer") from None
-    try:
-        password = (Path(secret_dir) / f"{user}.password").read_text(encoding="ascii").strip()
-    except (OSError, UnicodeDecodeError):
-        raise ConfigError(f"cannot read the {user} password file in CA_PG_SECRET_DIR") from None
+        raise ConfigError("CA_PG_PORT must be an integer", code="port_invalid") from None
+    host = environ.get("CA_PG_HOST", LOOPBACK)
+    mode = security_mode(environ)
+    if mode == DEVELOPMENT and not _local_host(host):
+        # CA-AIR-003 TLS-02: development mode (no TLS, shared credential directory) is never selected, by default
+        # or explicitly, for a database that is not on this machine. A remote database needs secure mode.
+        raise ConfigError("development mode is limited to a loopback or local-socket database; "
+                          "set CA_SECURITY_MODE=secure for any other host", code="development_mode_remote_refused")
+    if mode == SECURE:
+        password = _secure_password(secret_dir, user, environ)
+    else:
+        try:
+            password = (Path(secret_dir) / f"{user}.password").read_text(encoding="ascii").strip()
+        except (OSError, UnicodeDecodeError):
+            raise ConfigError(f"cannot read the {user} password file in CA_PG_SECRET_DIR", code="password_unreadable") from None
     if not password:
-        raise ConfigError(f"the {user} password file is empty")
-    return (environ.get("CA_PG_HOST", LOOPBACK), port, database), user, password
+        raise ConfigError(f"the {user} password file is empty", code="password_empty")
+    return (host, port, database), user, password
 
 
 def identity_problem(row, role, user):
@@ -144,19 +240,38 @@ def identity_problem(row, role, user):
     return None
 
 
+_IDENTITY_CODES = (("must connect as", "database_identity_wrong_user"),
+                   ("superuser", "database_identity_superuser"),
+                   ("bypasses row-level security", "database_identity_bypasses_rls"),
+                   ("read-only", "database_identity_not_read_only"),
+                   ("refuses the connection", "database_tls_refused"))
+
+
+def _identity_code(problem):
+    """The fixed code for one of ``identity_problem``'s (or the TLS check's) refusals; the message is not logged."""
+    return next((code for marker, code in _IDENTITY_CODES if marker in problem), "database_identity_refused")
+
+
 def connector(role, environ, timeout=10, refuse=None):
     """A ``connect()`` for ``role`` that verifies the database identity of every connection it opens.
 
     A rejected connection is closed and ``refuse(reason)`` is raised (default: ``ConfigError``)."""
     endpoint, user, password = database_settings(role, environ)
-    refuse = refuse or ConfigError
+    refuse = refuse or (lambda problem: ConfigError(problem, code=_identity_code(problem)))
+    context, minimum = tls_settings(environ) if security_mode(environ) == SECURE else (None, None)
 
     def connect():
         a = _adapter()
         db = a.Database(a.Endpoint(*endpoint), user, password, timeout=timeout,
-                        application_name=f"cloud-autopsy-{role}")
+                        application_name=f"cloud-autopsy-{role}", ssl_context=context)
         try:
             problem = identity_problem(db.one(IDENTITY_SQL), role, user)
+            if problem is None and context is not None:
+                from ..db import tls
+                try:
+                    tls.require_tls(db, minimum)  # the server's own view of this connection
+                except tls.TlsVerificationError as exc:
+                    problem = f"the {role} role refuses the connection: {exc}"
         except BaseException:
             db.close()
             raise
@@ -296,13 +411,18 @@ def run_worker(args, environ, observer, shutdown):
     tenants = _tenants(args.tenant)
     lease = _bounded("lease_seconds", args.lease_seconds)
     if args.adapter_entry not in RT.APPROVED_ENTRY_POINTS:
-        raise ConfigError("--adapter-entry must name an approved entry point")
+        raise ConfigError("--adapter-entry must name an approved entry point", code="adapter_entry_unapproved")
     if not queue.WORKER_ID.fullmatch(args.worker_id):
-        raise ConfigError("--worker-id is malformed")
+        raise ConfigError("--worker-id is malformed", code="worker_id_invalid")
+    if security_mode(environ) == SECURE and args.allow_unsupported_platform:
+        # CA-MS-04 P3 (PROC-01 secondary aspect, AT-31): the development escape hatch is refused in secure mode.
+        raise ConfigError("secure mode refuses --allow-unsupported-platform", code="unsupported_platform_refused")
     try:
-        runtime = RT.AdapterRuntime(allow_unsupported_platform=args.allow_unsupported_platform)
+        # CA-MS-04 P3/P4: secure mode runs every adapter through the isolation launcher, or refuses to start.
+        isolation = ISO.DEFAULT_POLICY if security_mode(environ) == SECURE else None
+        runtime = RT.AdapterRuntime(allow_unsupported_platform=args.allow_unsupported_platform, isolation=isolation)
     except RT.RuntimeConfigError as exc:
-        raise ConfigError(str(exc)) from None
+        raise ConfigError(str(exc), code=getattr(exc, "code", "runtime_configuration_invalid")) from None
     registry, manifests, adapter_id = approved_adapters()
     step = worker_step(tenants, args.worker_id, runtime, registry, manifests, {adapter_id: args.adapter_entry},
                        lease, shutdown, observer)
@@ -315,7 +435,12 @@ def run_worker(args, environ, observer, shutdown):
 # ------------------------------------------------------------------------------------------------ relay
 
 class ConsumerError(RuntimeError):
-    """The local test consumer cannot accept deliveries safely; nothing is acknowledged."""
+    """The local test consumer cannot accept deliveries safely; nothing is acknowledged. Only ``code`` (from
+    ``observability.CONSUMER_REASONS``) is logged."""
+
+    def __init__(self, message, code="consumer_failed"):
+        super().__init__(message)
+        self.code = code
 
 
 class FileConsumer:
@@ -366,7 +491,7 @@ class FileConsumer:
         for number, line in enumerate(committed.splitlines(), 1):
             record = _delivery_record(line)
             if record is None:
-                raise ConsumerError(f"consumer record {number} is not a valid delivery record; refusing to continue")
+                raise ConsumerError(f"consumer record {number} is not a valid delivery record; refusing to continue", code="consumer_record_invalid")
             if not record["duplicate"]:
                 applied.add(record["event_id"])
         if tail:
@@ -391,7 +516,7 @@ class FileConsumer:
 
     def deliver(self, event):
         if self._broken or self._fh is None:
-            raise ConsumerError("the consumer stopped after an uncertain write; restart to recover")
+            raise ConsumerError("the consumer stopped after an uncertain write; restart to recover", code="consumer_write_uncertain")
         duplicate = event.event_id in self.applied
         record = {"event_id": event.event_id, "job_id": event.job_id, "event_type": event.event_type,
                   "tenant_ref": tenant_ref(event.tenant_id), "payload": event.payload, "duplicate": duplicate}
@@ -408,7 +533,7 @@ class FileConsumer:
                 self._fh.flush()
             except OSError:
                 pass
-            raise ConsumerError("a delivery could not be made durable; it is not acknowledged") from None
+            raise ConsumerError("a delivery could not be made durable; it is not acknowledged", code="consumer_not_durable") from None
         if duplicate:
             self.duplicates += 1
         else:
@@ -446,7 +571,7 @@ def _lock_exclusive(lock_path):
             fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         fh.close()
-        raise ConsumerError("the consumer file is in use by another consumer (single writer only)") from None
+        raise ConsumerError("the consumer file is in use by another consumer (single writer only)", code="consumer_in_use") from None
     return fh
 
 
@@ -488,13 +613,13 @@ def run_relay(args, environ, observer, shutdown):
     tenants = _tenants(args.tenant)
     batch = _bounded("batch", args.batch)
     if not args.consumer_file:
-        raise ConfigError("--consumer-file is required (the local test consumer; no external delivery)")
+        raise ConfigError("--consumer-file is required (the local test consumer; no external delivery)", code="consumer_file_missing")
     try:
         consumer = FileConsumer(args.consumer_file)
     except ConsumerError as exc:
-        raise ConfigError(str(exc)) from None
+        raise ConfigError(str(exc), code=exc.code) from None  # e.g. consumer_in_use
     except OSError:
-        raise ConfigError("--consumer-file is not a readable consumer file") from None
+        raise ConfigError("--consumer-file is not a readable consumer file", code="consumer_file_unreadable") from None
     try:
         if consumer.recovered_incomplete:
             observer.log("warning", "consumer_incomplete_record_quarantined", count=consumer.recovered_incomplete)
@@ -503,7 +628,7 @@ def run_relay(args, environ, observer, shutdown):
             code = _run_polling("relay", args, environ, observer, shutdown, step,
                                 dict(tenants=[tenant_ref(t) for t in tenants], batch=batch))
         except ConsumerError as exc:  # the batch was rolled back: nothing it held is marked published
-            observer.log("error", "consumer_error", reason=str(exc))
+            observer.log("error", "consumer_error", reason=exc.code)
             code = EXIT_CONSUMER
         observer.log("info", "consumer_summary", applied=len(consumer.applied), duplicates=consumer.duplicates)
         return code
@@ -530,7 +655,7 @@ def _run_polling(role, args, environ, observer, shutdown, step, started):
 
 def run_api(args, environ, observer, shutdown):
     if not args.grants:
-        raise ConfigError("--grants is required")
+        raise ConfigError("--grants is required", code="grants_missing")
     probe = connector("api", environ)  # refuses an unexpected identity with ConfigError (exit 2)
     try:
         probe().close()  # checked before the port is bound: a wrong identity never serves a request
@@ -591,7 +716,7 @@ def main(argv=None, environ=None, sink=None):
     try:
         return run(args, environ, observer, shutdown)
     except ConfigError as exc:
-        observer.log("error", "configuration_error", role=args.role, reason=str(exc))
+        observer.log("error", "configuration_error", role=args.role, reason=exc.code)
         return EXIT_CONFIG
     except KeyboardInterrupt:
         observer.log("warning", "interrupted", role=args.role)

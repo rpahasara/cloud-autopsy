@@ -23,7 +23,7 @@
         "source": "https://docs.python.org/3.13/license.html",
         "review": "pending"
       },
-      "upgrade_owner": "Unassigned (repository maintainer nomination pending under CA-DEC-008)",
+      "upgrade_owner": "Product owner (confirmed by A-1 and D7 on 2026-12-09; CA-MS-04 P9 alignment)",
       "notes": "CI resolves the latest 3.13 patch at run time. Exact patch pin is decision CA-P2-001-D3."
     },
     {
@@ -42,7 +42,7 @@
         "source": "https://github.com/actions/checkout/blob/11bd71901bbe5b1630ceea73d27597364c9af683/LICENSE",
         "review": "pending"
       },
-      "upgrade_owner": "Unassigned (repository maintainer nomination pending under CA-DEC-008)"
+      "upgrade_owner": "Product owner (confirmed by A-1 and D7 on 2026-12-09; CA-MS-04 P9 alignment)"
     },
     {
       "id": "actions-setup-python",
@@ -60,7 +60,7 @@
         "source": "https://github.com/actions/setup-python/blob/a26af69be951a213d495a4c3e4e4022e16d87065/LICENSE",
         "review": "pending"
       },
-      "upgrade_owner": "Unassigned (repository maintainer nomination pending under CA-DEC-008)"
+      "upgrade_owner": "Product owner (confirmed by A-1 and D7 on 2026-12-09; CA-MS-04 P9 alignment)"
     },
     {
       "id": "runner-ubuntu-24-04",
@@ -78,7 +78,7 @@
         "source": "https://github.com/actions/runner-images/blob/main/LICENSE",
         "review": "pending"
       },
-      "upgrade_owner": "Unassigned (repository maintainer nomination pending under CA-DEC-008)",
+      "upgrade_owner": "Product owner (confirmed by A-1 and D7 on 2026-12-09; CA-MS-04 P9 alignment)",
       "notes": "MIT covers the image definition repository only; preinstalled software carries its own licenses and is never shipped. The CA-P2-006c browser tests drive the image's preinstalled Google Chrome headless against 127.0.0.1 only; no browser is downloaded, pinned or shipped."
     },
     {

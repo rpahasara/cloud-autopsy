@@ -34,6 +34,8 @@ from dataclasses import dataclass
 
 from ..contracts import canonical
 from ..contracts.errors import ContractError
+from ..core import errors as E
+from ..core.protocol import GAP_REASONS
 from .tenancy import tenant_transaction
 
 MAX_PAYLOAD_BYTES = 1_048_576
@@ -47,6 +49,26 @@ LEASE_EXPIRED_SQLSTATE = "CAL01"  # raised by the job-row trigger of migration 0
 IDEMPOTENCY_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", re.ASCII)
 WORKER_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}", re.ASCII)
 ERROR_CODE = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
+
+# CA-MS-04 P1 (QUEUE-01, AT-30): the closed vocabulary of job error codes and each code's retry class.
+# ``fail()`` refuses an unregistered code, and a ``retryable`` flag that differs from the code's class, before
+# any statement runs. "retryable" codes are retried while attempts remain; "final" codes never are.
+# A new code needs an entry here (and a review of its class); the database still checks only the format.
+RETRYABLE, FINAL = "retryable", "final"
+ERROR_CODES = {
+    **{code: FINAL for code in E.ALL_CODES},                       # platform contract rejections
+    # worker runtime failures (worker.runtime.FAILURE_GAPS; "rejected" is reported by its contract code)
+    "timeout": RETRYABLE, "exit_nonzero": RETRYABLE, "spawn_failed": RETRYABLE, "orphaned_output": RETRYABLE,
+    "cleanup_failed": RETRYABLE, "output_limit": FINAL, "isolation_unavailable": FINAL, "workdir_limit": FINAL,
+    # a valid adapter result that reports a failed acquisition (platform_worker._failed_acquisition_code)
+    **{"acquisition_" + reason: RETRYABLE for reason in GAP_REASONS}, "acquisition_failed_mixed": RETRYABLE,
+    # queue-internal codes
+    "payload_digest_mismatch": FINAL, "worker_crashed": RETRYABLE,
+    # synthetic test codes used by the queue and process test suites (synthetic data only)
+    "synthetic_error": RETRYABLE, "late_acknowledgement": RETRYABLE,
+}
+# Set by the claim-time recovery only (migration 0011 trigger); never accepted from ``fail()``.
+SYSTEM_ERROR_CODES = frozenset({"lease_expired_attempts_exhausted"})
 
 
 class QueueError(ValueError):
@@ -225,6 +247,11 @@ def fail(db, job, error_code, base_delay_seconds=1, retryable=True):
     _bounded_int(base_delay_seconds, 0, MAX_BACKOFF_SECONDS, "base_delay_seconds")
     if not isinstance(retryable, bool):
         raise QueueError("retryable must be a boolean")
+    error_class = ERROR_CODES.get(error_code)
+    if error_class is None:
+        raise QueueError("error code is not registered")
+    if retryable != (error_class == RETRYABLE):
+        raise QueueError(f"retryable={retryable} contradicts the {error_class} class of this error code")
     with _acknowledgement(), tenant_transaction(db, job.tenant_id):
         rows = db.run(
             "UPDATE ca_platform.job SET state = CASE WHEN :r AND attempts < max_attempts THEN 'queued' ELSE 'failed' END"
@@ -277,3 +304,21 @@ def stats(db, tenant_id):
     return {"depth": {s: depth.get(s, 0) for s in ("queued", "leased", "succeeded", "failed")},
             "oldest_job_age_seconds": float(row[0]), "expired_leases": int(row[1])}
 
+
+
+def reconcile_delivery(db, tenant_id, consumer_event_ids):
+    """CA-MS-04 P7 (QUEUE-02, AT-19): compare the relay's acknowledgements with what a consumer recorded.
+
+    ``published_at`` means only that the relay reports ``publish()`` returned (relay acknowledgement); it is
+    not independent evidence of delivery. Delivery is established on the consumer side: ``consumer_event_ids``
+    are the event IDs the consumer's own idempotent ledger holds. Read-only; returns
+    ``{"published_not_delivered": [...], "delivered_not_published": [...], "unknown_to_outbox": [...]}``.
+    """
+    consumer = {str(e) for e in consumer_event_ids}
+    with tenant_transaction(db, tenant_id):
+        rows = db.run("SELECT event_id::text, published_at IS NOT NULL FROM ca_platform.outbox_event")
+    published = {e for e, p in rows if p}
+    known = {e for e, _ in rows}
+    return {"published_not_delivered": sorted(published - consumer),
+            "delivered_not_published": sorted((consumer & known) - published),
+            "unknown_to_outbox": sorted(consumer - known)}

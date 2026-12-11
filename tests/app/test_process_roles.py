@@ -73,31 +73,31 @@ class ConfigurationTests(unittest.TestCase):
         code, logs = run_main(argv, self.env() if environ is None else environ)
         self.assertEqual(code, roles.EXIT_CONFIG, logs)
         self.assertEqual(logs[-1]["event"], "configuration_error")
-        if reason:
-            self.assertIn(reason, logs[-1]["reason"])
+        if reason:  # CA-AIR-003 OBS-02: the log carries the refusal's code, never its message
+            self.assertEqual(logs[-1]["reason"], reason)
         self.assertNotIn(SENTINEL, json.dumps(logs))
         return logs[-1]
 
     def test_invalid_configuration_is_refused_before_any_connection(self):
         dev = ["--allow-unsupported-platform"]
-        self.refused(["worker", "--tenant", "not-a-uuid", *dev], reason="lowercase UUID")
-        self.refused(["worker", "--tenant", TENANT.upper(), *dev], reason="lowercase UUID")
-        self.refused(["worker", "--tenant", TENANT, "--lease-seconds", "0", *dev], reason="lease-seconds")
-        self.refused(["worker", "--tenant", TENANT, "--poll-interval", "0.001", *dev], reason="poll-interval")
-        self.refused(["worker", "--tenant", TENANT, "--max-db-failures", "0", *dev], reason="max-db-failures")
-        self.refused(["worker", "--tenant", TENANT, "--backoff-cap", "600", *dev], reason="backoff-cap")
-        self.refused(["worker", "--tenant", TENANT, "--adapter-entry", "../../bin/sh", *dev], reason="approved")
-        self.refused(["worker", "--tenant", TENANT, "--worker-id", "Bad Id", *dev], reason="worker-id")
-        self.refused(["relay", "--tenant", TENANT, "--consumer-file", "x.jsonl", "--batch", "1001"], reason="batch")
-        self.refused(["worker", "--tenant", TENANT, *dev], environ={}, reason="CA_PG_SECRET_DIR")
+        self.refused(["worker", "--tenant", "not-a-uuid", *dev], reason="tenant_invalid")
+        self.refused(["worker", "--tenant", TENANT.upper(), *dev], reason="tenant_invalid")
+        self.refused(["worker", "--tenant", TENANT, "--lease-seconds", "0", *dev], reason="lease_seconds_out_of_range")
+        self.refused(["worker", "--tenant", TENANT, "--poll-interval", "0.001", *dev], reason="poll_interval_out_of_range")
+        self.refused(["worker", "--tenant", TENANT, "--max-db-failures", "0", *dev], reason="max_db_failures_out_of_range")
+        self.refused(["worker", "--tenant", TENANT, "--backoff-cap", "600", *dev], reason="backoff_cap_out_of_range")
+        self.refused(["worker", "--tenant", TENANT, "--adapter-entry", "../../bin/sh", *dev], reason="adapter_entry_unapproved")
+        self.refused(["worker", "--tenant", TENANT, "--worker-id", "Bad Id", *dev], reason="worker_id_invalid")
+        self.refused(["relay", "--tenant", TENANT, "--consumer-file", "x.jsonl", "--batch", "1001"], reason="batch_out_of_range")
+        self.refused(["worker", "--tenant", TENANT, *dev], environ={}, reason="secret_dir_missing")
         self.refused(["worker", "--tenant", TENANT, *dev],
                      environ={"CA_PG_SECRET_DIR": "/nonexistent-ca-dir", "CA_PLATFORM_DATABASE": "x"},
-                     reason="password file")
-        self.refused(["api", "--grants", "g.json"], environ={"CA_PG_SECRET_DIR": "x"}, reason="CA_API_DATABASE")
+                     reason="password_unreadable")
+        self.refused(["api", "--grants", "g.json"], environ={"CA_PG_SECRET_DIR": "x"}, reason="database_name_missing")
 
     @unittest.skipIf(os.name == "posix", "the adapter runtime is supported on POSIX")
     def test_the_worker_refuses_an_unsupported_platform_without_the_explicit_opt_in(self):
-        self.refused(["worker", "--tenant", TENANT], reason="POSIX")
+        self.refused(["worker", "--tenant", TENANT], reason="platform_unsupported")
 
     def test_role_entry_points_are_separately_invocable(self):
         for role in ("api", "worker", "relay"):

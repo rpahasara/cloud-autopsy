@@ -350,7 +350,7 @@ Each milestone records eleven fields: objective, features, dependencies, prerequ
 | Security implications | Advisory scanning and provenance (CA-P2-001/D6 and D9); database TLS; retention, purge and audit log foundations; platform threat model |
 | Acceptance criteria | Advisory scanning in CI; signed build artifacts; database TLS; purge and tombstones for the existing store (CA-DEC-005 as dispositioned); audit log module; threat model with PTB boundaries reviewed |
 | Verification | CI checks; CA-TEST-SEC-005, 007 and 008 extended |
-| Current status | Proposed. Preparation recorded 2026-12-10 (documentation only): F-2 approved with amendments (not yet effective), AI-assisted review CA-AIR-001 (25 original findings reconciled), proposed threat model and work packages P0 to P12 ([record](../platform/ca-ms-04/README.md)). Not started; no GO |
+| Current status | **In progress (synthetic-only internal engineering, F-2 Tier 1).** F-2 effective (PR #58, `b1c6d64`, push run 48548901705, owner acceptance 2026-12-10). CA-MS-04 GO 2026-12-10. P0 to P12 implemented on draft PR #59, with the exceptions and blockers in the [implementation record](../platform/ca-ms-04/implementation-record.md). Internal verification on CI only. **No specialist acceptance, no owner acceptance, not integrated, not internally completed.** Preparation record: [README](../platform/ca-ms-04/README.md) |
 | Release target | CA-REL-0 |
 | Outstanding risks | CA-PRISK-004; carried from CA-MS-03: CA-PRISK-024, CA-PRISK-025 and S-03-01 to S-03-12 |
 

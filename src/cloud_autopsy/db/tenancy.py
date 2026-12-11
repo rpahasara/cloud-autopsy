@@ -5,7 +5,8 @@ whose first statement sets the transaction-local ``ca.tenant_id`` (``set_config(
 setting ends with the transaction and never leaks to the next use of a pooled connection. Row-level
 security in migration 0011 keys every read and write on that setting and fails closed without it.
 
-Before commit, ``tenant_transaction`` re-reads the setting and rolls the transaction back if anything
+Before setting it, ``tenant_transaction`` refuses a connection that already carries a tenant setting (CA-MS-04,
+AT-03). Before commit, ``tenant_transaction`` re-reads the setting and rolls the transaction back if anything
 changed it: a code path that switches tenants mid-transaction cannot commit. This is defence in depth
 against application mistakes, not a control against a compromised database role (S-03-01).
 
@@ -34,6 +35,11 @@ def tenant_transaction(db, tenant_id, isolation="READ COMMITTED"):
     except I.IdentityError:
         raise TenantContextError("tenant_id must be a lowercase UUID") from None
     with db.transaction(isolation):
+        # CA-MS-04 P1 (RLS-02, AT-03): a connection that already carries a tenant setting (a session-level SET,
+        # or state left by a pooler) is refused before any statement runs under it.
+        leftover = db.one("SELECT current_setting('ca.tenant_id', true)")[0]
+        if leftover not in (None, ""):
+            raise TenantContextError("connection already carries a tenant context; refused")
         db.run("SELECT set_config('ca.tenant_id', :t, true)", t=tenant_id)
         yield db
         current = db.one("SELECT current_setting('ca.tenant_id', true)")[0]

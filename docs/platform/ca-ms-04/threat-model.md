@@ -1,5 +1,7 @@
 # CA-MS-04 proposed platform threat model
 
+**Activation (2026-12-10, CA-MS-04 P0): ACTIVE FOR INTERNAL SYNTHETIC ENGINEERING USE ONLY.** Under the CA-MS-04 GO, this model now guides internal engineering at F-2 Tier 1. The status line below is kept as written: the model is still **not reviewed by a security specialist**, and CA-PRQ-PSEC-001's acceptance criterion is still **not met**. The reconciliation of each finding against the implementation (reproduced defect, architectural limitation, mitigated, deferred requirement, incorrect, unverified hypothesis, future obligation), with threat, component, control, evidence and residual risk, is in the [implementation record §5](implementation-record.md#findings). The original DeepSeek report is unchanged (SHA-256 `f0a85514…4573`).
+
 **Status: PROPOSED; AI-ASSISTED; NOT REVIEWED BY A SECURITY SPECIALIST; REVISED 2026-12-10 for the 25-finding reconciliation.** This is the P0 starting point for CA-FEAT-PSEC-001. Its acceptance criterion is "reviewed by the named security reviewer" (CA-PRQ-PSEC-001), and that criterion **is not met**. The model covers the platform as integrated at `b71e41c` plus the CA-MS-04 additions proposed in the [security architecture](security-architecture.md). It refines the product-level trust boundaries PTB-0 to PTB-9 in [SECURITY-ARCHITECTURE](../../product/SECURITY-ARCHITECTURE.md) and does not replace the Phase 1 threat model (`docs/security/threat-model.md`), which stays unchanged.
 
 ## <a id="scope"></a>1. Scope and assumptions

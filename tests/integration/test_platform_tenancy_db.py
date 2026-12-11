@@ -75,7 +75,10 @@ class TenancyTests(unittest.TestCase):
                                 {"metadata": {"uid": uid or uuid.uuid4().hex, "namespace": "default"}})
 
     def test_0011_is_applied_last_and_adds_nothing_to_schema_ca(self):
-        self.assertEqual(self.fx.applied[-1], "0011_platform_tenancy_queue.sql")
+        # CA-MS-04: 0012 now follows 0011; expectation updated from "0011 is last", recorded for review.
+        # CA-MS-04: 0013 and 0014 follow; expectation updated, recorded for review.
+        self.assertEqual(self.fx.applied[-4:], ["0011_platform_tenancy_queue.sql", "0012_job_insert_initial_state.sql",
+                                                "0013_platform_audit.sql", "0014_lifecycle_purge_tombstones.sql"])
         su = self.superuser()
         self.assertEqual(su.run("SELECT table_name FROM information_schema.columns "
                                 "WHERE table_schema = 'ca' AND column_name = 'tenant_id'"), [])
@@ -252,7 +255,9 @@ class UpgradeFromBaselineTests(unittest.TestCase):
 
     def test_only_0011_is_applied_on_upgrade(self):
         self.assertEqual(len(self.applied_first), 10)
-        self.assertEqual(self.applied_second, ["0011_platform_tenancy_queue.sql"])
+        # CA-MS-04: the upgrade now also applies 0012; expectation updated, recorded for review.
+        self.assertEqual(self.applied_second, ["0011_platform_tenancy_queue.sql", "0012_job_insert_initial_state.sql",
+                                               "0013_platform_audit.sql", "0014_lifecycle_purge_tombstones.sql"])
         self.assertEqual(self.platform_before, 0)
         self.assertEqual([tuple(r) for r in self.ledger_after[:10]], [tuple(r) for r in self.ledger_before])
 

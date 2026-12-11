@@ -142,6 +142,8 @@ def check_inventory(inv):
         for field in ("name", "version", "purpose", "upgrade_owner"):
             if not isinstance(c.get(field), str) or not c[field].strip():
                 problems.append(f"{where}: {field} required")
+        if isinstance(c.get("upgrade_owner"), str) and c["upgrade_owner"].strip().lower().startswith("unassigned"):
+            problems.append(f"{where}: upgrade_owner must name an owner (D7, CA-MS-04 P9)")
         if c.get("type") not in COMPONENT_TYPES:
             problems.append(f"{where}: type must be one of {sorted(COMPONENT_TYPES)}")
         if c.get("scope") not in SCOPES:
@@ -416,6 +418,20 @@ def _first_party_targets(rel_parts, node):
     return out
 
 
+# CA-MS-04 P9: the only product modules allowed a native interface: the isolation launcher (P3/P4) and the
+# synthetic test adapter, whose containment probe attempts ptrace to show that isolation refuses it.
+NATIVE_INTERFACE_MODULES = frozenset({"src/cloud_autopsy/worker/isolation.py",
+                                      "src/cloud_autopsy/worker/adapters/synthetic_adapter.py"})
+
+
+def _top_modules(node):
+    if isinstance(node, ast.Import):
+        return {a.name.split(".", 1)[0] for a in node.names}
+    if node.level == 0 and node.module:
+        return {node.module.split(".", 1)[0]}
+    return set()
+
+
 def check_layers(root, files):
     problems = []
     for path in files:
@@ -450,6 +466,8 @@ def check_layers(root, files):
                     tops = set()
                 for top in sorted(tops & PURE_FORBIDDEN):
                     problems.append(f"{rel}:{node.lineno}: pure layer {package!r} may not import {top!r}")
+            if "ctypes" in _top_modules(node) and rel not in NATIVE_INTERFACE_MODULES:
+                problems.append(f"{rel}:{node.lineno}: only {sorted(NATIVE_INTERFACE_MODULES)} may import 'ctypes'")
     return problems
 
 

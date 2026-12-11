@@ -60,8 +60,25 @@ def _write_secret(directory, name, value):
     return path
 
 
-def bootstrap_roles(superuser_db, secret_dir):
-    """Create or reset the roles in ``ROLES``; return {role: password} (also written to ``secret_dir``)."""
+MIGRATION_ROLE = "ca_migrator"
+
+
+def bootstrap_roles(superuser_db, secret_dir, migration_secret_dir=None, per_role_dirs=False):
+    """Create or reset the roles in ``ROLES``; return {role: password} (also written to ``secret_dir``).
+
+    CA-MS-04 P1 (credential separation). Historical default: every password in ``secret_dir``. With
+    ``migration_secret_dir`` the migrator's password is written only there (it must be another directory),
+    so no runtime credential directory holds it. With ``per_role_dirs`` each runtime role's password is
+    written to its own private subdirectory ``secret_dir/<role>/`` (mode 0700), the layout the secure
+    operating mode of the process roles requires. The directories are separated by path only: separation
+    that a process cannot bypass needs one OS user per process role owning its directory (CA4-GPT-006), which
+    a deployment provides; secure mode refuses to start when another role's credential is readable.
+    """
+    if migration_secret_dir is not None and os.path.realpath(migration_secret_dir) == os.path.realpath(secret_dir):
+        raise ValueError("the migration credential directory must differ from the runtime one")
+    if per_role_dirs and migration_secret_dir is None:
+        # CA4-GPT-006: the secure layout never places the migrator's credential beside the runtime roles'.
+        raise ValueError("per-role credential directories require a separate migration credential directory")
     passwords = {}
     for role, (login, owner_member) in ROLES.items():
         exists = superuser_db.one("SELECT 1 FROM pg_roles WHERE rolname = :r", r=role)
@@ -75,7 +92,15 @@ def bootstrap_roles(superuser_db, secret_dir):
                 raise RuntimeError("unexpected verifier format")
             superuser_db.run(f"ALTER ROLE {role} WITH PASSWORD '{verifier}'")
             passwords[role] = password
-            _write_secret(secret_dir, role, password)
+            if role == MIGRATION_ROLE and migration_secret_dir is not None:
+                _write_secret(migration_secret_dir, role, password)
+            elif per_role_dirs:
+                own = Path(secret_dir) / role
+                own.mkdir(mode=0o700, exist_ok=True)
+                os.chmod(own, 0o700)
+                _write_secret(own, role, password)
+            else:
+                _write_secret(secret_dir, role, password)
         if owner_member:
             superuser_db.run(f"GRANT ca_owner TO {role} WITH INHERIT FALSE, SET TRUE")
     return passwords

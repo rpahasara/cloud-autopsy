@@ -55,4 +55,4 @@
 | TR-06 signing and provenance | E-1 (scratch repository or branch, no release) | E-2, with a workflow permission change | Security reviewer (D9) and an explicit workflow-permission approval | E-1 only with a separately approved scratch workflow; no change to `main` workflows |
 | TR-07 pooler | Not requested now | E-3 | Security reviewer | Deferred |
 
-X-EVAL is a proposal for owner review ([F-2 §5.2](governance-amendment-f2.md#exception)). It is not approved by this record.
+X-EVAL is a proposal for owner review ([F-2 §5.2](governance-amendment-f2.md#exception)). It is not approved by this record. **Later:** X-EVAL was approved as a restricted framework on 2026-12-11, and its condition 2 was amended for E-1 evaluation of identified MPL, LGPL, GPL and CC components ([F-2 §5.3](governance-amendment-f2.md#b12-amendment)). That amendment permits evaluation only; it admits none of TR-01 to TR-07 as a dependency.

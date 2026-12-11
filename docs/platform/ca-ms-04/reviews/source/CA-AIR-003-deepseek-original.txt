@@ -1,0 +1,282 @@
+Cloud Autopsy CA‑MS‑04 Adversarial Security Review (Commit 31b55ad)
+
+Review type: AI-assisted engineering security review. Not an independent specialist acceptance. Tests were read, not executed; no claim is made that any test passes. All findings reference the pinned commit 31b55ad8f39c52dc96af77675db66928a20e842d.
+
+---
+
+1. Executive summary
+
+CA‑MS‑04 materially improves the platform: Landlock and seccomp are now applied in a fail-closed launcher, audit integrity is enforced with a hash chain and guarded tables, TLS is available with full verification, credential loading checks opened objects rather than paths, and lifecycle purge has transactional verification. The implementation record is unusually honest about what is not provided (no dedicated OS identity, no aggregate disk quota, no external audit anchor, no signature verification).
+
+However, the isolation layer contains confirmed gaps that automated tests are unlikely to catch because they require adversarial reasoning about syscall aliases and same‑UID signalling, not simply asserting that a probe fails. The most serious are:
+
+· memfd_create + execveat can bypass Landlock’s path‑based execution restriction, allowing arbitrary code execution inside the “isolated” process.
+· The adapter can signal or kill the worker because kill, tgkill and tkill are not denied, and the adapter runs with the worker’s UID.
+· TLS is not mandatory by default: if CA_PG_SSL_ROOT_CERT is unset, roles fall back to plaintext without refusing to start.
+· ca_worker and ca_relay can append audit events directly, weakening the separation between operational roles and the audit log.
+
+These are confirmed source‑code defects, not hypothetical risks. They should block promotion of CA‑MS‑04 beyond internal engineering until corrected.
+
+---
+
+2. New findings (defects automated tests may miss)
+
+ISO‑01 — memfd_create + execveat bypasses Landlock execution restriction (High, confirmed)
+
+Affected file: src/cloud_autopsy/worker/isolation.py
+Lines: 51–53 (DENIED tuple), 83–90 (seccomp_program)
+
+Evidence: The seccomp filter denies socket, fork, ptrace, unshare, mount and other calls, but does not deny memfd_create or execveat. Landlock restricts execution by file path. A memfd is an anonymous inode with no path; Landlock’s EXECUTE rule therefore cannot mediate execution of a memfd‑backed binary. An adapter can:
+
+1. Call memfd_create to obtain an anonymous file descriptor.
+2. Write ELF bytes to it.
+3. Call execveat(fd, "", AT_EMPTY_PATH) to execute the in‑memory binary.
+
+This executes arbitrary code inside the “isolated” process without violating any Landlock path rule.
+
+Impact: The execution restriction that is supposed to prevent an adapter from running attacker‑controlled binaries is bypassable. This defeats a core containment objective.
+
+Remediation: Add memfd_create, execveat and fexecve (if present) to the seccomp DENIED list, returning EPERM. Denying memfd_create is the smallest fix; denying execveat as well provides defence in depth.
+
+Regression test: A probe that attempts memfd_create followed by fexecve/execveat must be killed with EPERM. The test must also include a positive control (the same sequence without isolation succeeds) to prove the denial comes from isolation.
+
+Blocking: External deployment of any non‑synthetic adapter.
+
+---
+
+ISO‑02 — Same‑UID adapter can signal or kill the worker (Medium, confirmed)
+
+Affected file: src/cloud_autopsy/worker/isolation.py
+Lines: 29–32 (docstring: “A dedicated per‑adapter OS identity is NOT provided … the adapter keeps the worker’s uid”), 51–53 (DENIED tuple)
+
+Evidence: The seccomp filter does not deny kill, tgkill or tkill. The adapter therefore retains the ability to send signals to any process with the same UID, including the worker process. PR_SET_DUMPABLE 0 prevents ptrace and core dumps but does not prevent signalling.
+
+Impact: An adapter can send SIGKILL to the worker, causing a denial of service. It could also send other signals (e.g., SIGSTOP) to disrupt worker operation. This is especially relevant because the worker holds database credentials and the lease to the job.
+
+Remediation: Deny kill, tgkill and tkill in the seccomp filter. Alternatively, provide a dedicated OS identity per adapter (the long‑term fix already identified in the implementation record).
+
+Regression test: A probe that reads the worker’s PID from /proc (if /proc is reachable; it is not in the Landlock allowlist, so the adapter may not know the PID) and calls os.kill(worker_pid, SIGKILL) must fail with EPERM. Because /proc is not in the Landlock read‑only list, the adapter cannot easily discover the worker PID; however, the worker PID may be predictable or discoverable through other means. The seccomp denial is the robust control.
+
+Blocking: External deployment.
+
+---
+
+ISO‑03 — execveat is not denied as defence in depth (Medium, unverified hypothesis)
+
+Affected file: src/cloud_autopsy/worker/isolation.py
+Lines: 51–53
+
+Evidence: execveat is not in the DENIED list. The runtime uses close_fds=True, so no file descriptors are inherited today. However, if a future change introduces an inherited file descriptor (e.g., a socket or a memfd), execveat could execute it. This is a latent risk rather than an exploited path in the current code.
+
+Impact: Future‑proofing: an FD‑inheritance regression would become an execution bypass.
+
+Remediation: Deny execveat in seccomp, returning EPERM. This is cheap and removes the latent path.
+
+Regression test: A probe calling execveat on a regular file must be denied with EPERM.
+
+Blocking: Internal engineering hygiene; not a current external‑deployment blocker.
+
+---
+
+TLS‑02 — TLS is not mandatory by default (Medium, confirmed)
+
+Affected file: src/cloud_autopsy/app/roles.py
+Lines: 98–104 (tls_settings), 130 (ssl_context=context)
+
+Evidence: tls_settings returns (None, minimum) when CA_PG_SSL_ROOT_CERT is not set. The Database constructor receives ssl_context=None, which is the historical plaintext behaviour. The implementation record says “Secure mode connects only over TLS”, but secure mode is not enforced: a deployment that forgets the environment variable starts in plaintext without an error.
+
+Impact: A misconfigured production deployment silently transmits database credentials and query results in plaintext on the network.
+
+Remediation: In secure mode, require CA_PG_SSL_ROOT_CERT to be present and fail closed if it is missing. The role should exit with a configuration error rather than proceeding without TLS.
+
+Regression test: Starting a role without CA_PG_SSL_ROOT_CERT in secure mode must exit with a configuration error and must not open a plaintext connection.
+
+Blocking: External deployment.
+
+---
+
+AUDIT‑02 — ca_worker and ca_relay can forge audit events (Medium, confirmed)
+
+Affected file: src/cloud_autopsy/db/migrations/0013_platform_audit.sql
+Lines: 126–128
+
+Evidence:
+
+```sql
+GRANT EXECUTE ON FUNCTION ca_audit.append(text, uuid, text, jsonb)
+  TO ca_platform_admin, ca_platform_app, ca_worker, ca_relay, ca_lifecycle;
+```
+
+ca_worker and ca_relay have no operational need to append arbitrary audit events. A compromised worker or relay can append false job.state_changed, authorization.denied or other events. The hash chain remains internally consistent, so the forgery is not detectable by verify.
+
+Impact: Audit‑log integrity is weakened: a compromised operational role can inject misleading records. This matters because the audit log is intended to be a trusted record of security‑relevant transitions.
+
+Remediation: Revoke EXECUTE on ca_audit.append from ca_worker and ca_relay. Job state transitions are already audited by the AFTER UPDATE trigger on ca_platform.job (lines 120–122), so the worker does not need direct append access. The relay does not need audit‑append access at all.
+
+Regression test: ca_worker and ca_relay calling ca_audit.append must be denied with insufficient_privilege.
+
+Blocking: External deployment for regulated customers.
+
+---
+
+MIGRATION‑01 — Race window in close_window between NOLOGIN and REVOKE (Low, confirmed)
+
+Affected file: src/cloud_autopsy/db/migration_window.py
+Lines: 38–41
+
+Evidence:
+
+```python
+controller.run(f"ALTER ROLE {MIGRATOR} WITH NOLOGIN")
+if state(controller)["owner_set"]:
+    controller.run(f"REVOKE {OWNER} FROM {MIGRATOR}")
+terminated = 0
+# then terminates backends
+```
+
+A session that is already open can execute SET ROLE ca_owner in the window between NOLOGIN and REVOKE. NOLOGIN only blocks new logins; it does not end existing sessions. The subsequent pg_terminate_backend loop will eventually kill the session, but the session may perform owner‑privileged DDL before it is terminated.
+
+Impact: A brief window of unauthorized owner authority. The practical exploitability depends on the attacker’s ability to run a concurrent session and issue SET ROLE within a very short interval, but the race is real.
+
+Remediation: Reverse the order: revoke membership before setting NOLOGIN. Revoking membership prevents new SET ROLE immediately; existing sessions that have already set the role must still be terminated, but the window is smaller. Alternatively, perform ALTER ROLE ... NOLOGIN and REVOKE in a single transaction.
+
+Regression test: A concurrent session that attempts SET ROLE ca_owner during close_window must be refused (or terminated before it can commit an owner‑privileged statement).
+
+Blocking: Internal engineering hardening.
+
+---
+
+OBS‑02 — text fields can carry low‑entropy secrets that pattern redaction misses (Medium, confirmed)
+
+Affected file: src/cloud_autopsy/core/observability.py
+Lines: 82–84 (_valid for text), 124–125 (redact string handling)
+
+Evidence: The text kind accepts any printable string up to MAX_TEXT (160) characters. redact only replaces strings that match _SECRET_VALUE (private keys, cloud tokens, JWTs, etc.). A low‑entropy secret such as "hunter2" logged under a text field with a non‑sensitive key (e.g., {"consumer_error": {"reason": "hunter2"}}) would pass both redaction and the allowlist and be written to the sink.
+
+Impact: Secret leakage through logs if a caller logs sensitive data under a text field. The implementation record acknowledges “callers must still not pass raw payloads”, but the allowlist does not enforce that for text.
+
+Remediation: Restrict text fields to a small set of known‑safe values (e.g., enumerated error reasons), or require text fields to pass an explicit “not a secret” check. The strongest fix is to remove the generic text kind and use code for all bounded free text.
+
+Regression test: Log a low‑entropy secret under a text field and assert it is either redacted or rejected. The test must fail before the fix and pass after.
+
+Blocking: External deployment for any workload that logs adapter‑supplied strings.
+
+---
+
+SUPPLY‑01 — Provenance verify does not verify signatures (Deferred, confirmed)
+
+Affected file: tools/supply_chain/evidence.py
+Lines: 15–16 (docstring: “signature block that says unsigned”), 17–20 (“verify … a record that claims a signature this tool cannot verify is rejected”)
+
+Evidence: The provenance record is always unsigned. verify recomputes artifact digests but does not verify a cryptographic signature. This is explicitly deferred (TR‑06). The implementation record classifies SC‑01 as DR (deferred requirement).
+
+Impact: Supply‑chain integrity relies on unsigned artifacts. A compromised build environment could produce a malicious artifact with a valid digest but no signature to verify.
+
+Remediation: Implement signature verification (Cosign or equivalent) and require a signed provenance record before an artifact is considered verified.
+
+Regression test: A provenance record with a valid signature must pass; a record with an invalid or missing signature must fail.
+
+Blocking: External deployment of release artifacts (deferred, but must be resolved before GA).
+
+---
+
+3. Reassessment of the 25 CA‑AIR‑001 findings
+
+The implementation record’s matrix (lines 104–149) is largely accurate. The table below records my independent classification, with notes where I disagree or where the evidence is partial.
+
+ID CA‑AIR‑001 summary Status at 31b55ad Evidence / note
+ARCH‑01 Adapter coverage is asserted Partially resolved (AL) Labelled adapter_asserted; no independent verifier. Architectural limitation remains.
+ARCH‑02 Process separation not a sandbox Partially resolved (MIT) Isolation launcher now applies Landlock/seccomp; but no dedicated UID, and ISO‑01/ISO‑02 show gaps.
+RLS‑01 App role can choose any tenant Unresolved (AL) Documented limitation; AT‑01 demonstrates it. Not accepted (B‑06).
+RLS‑02 Context survives pooled reuse Resolved (MIT) tenant_transaction refuses leftover context and re‑reads before commit (tenancy.py lines 25–32).
+ROLE‑01 Worker sets completed_at early Incorrect (INC) Already constrained by 0011; AT‑05 regression passes. No defect.
+ROLE‑02 Migrator reaches owner authority Partially resolved (MIT) Migration window controls it; MIGRATION‑01 race remains.
+PROC‑01 Escape hatch is fail‑open Resolved (MIT) AdapterRuntime refuses allow_unsupported_platform when isolation is set (runtime.py lines 166–167).
+PROC‑02 No CPU/memory/process limits Resolved (MIT) rlimits and seccomp process denial applied (isolation.py lines 118–123, 88–90). Aggregate disk remains unbounded (acknowledged).
+NET‑01 Unrestricted adapter network Resolved (MIT) Seccomp denies socket/socketpair; Landlock denies TCP on ABI ≥4 (isolation.py lines 19–22, 102).
+CRED‑01 Database socket reaches adapter Resolved (MIT) close_fds=True and controlled environment (runtime.py lines 115–116); AT‑14 passes with live DB.
+CRED‑02 Password files unchecked Resolved (Fixed) credentials.read_secret checks opened objects (credentials.py lines 5–15).
+VAL‑01 Coverage not checked against resources Incorrect (INC) Remedy rejected (empty inventories); AT‑27. No defect.
+VAL‑02 No per‑tenant quotas Deferred (FO) Out of scope; per‑job limits only.
+ID‑01 Misclassified immutable type Resolved (MIT) generation mandatory; AT‑26 identity fuzzing.
+ID‑02 Unsalted digest reversible Resolved (MIT) Registry 0.2 refuses digest (AT‑15); 0.1 kept for history.
+QUEUE‑01 Error codes not allowlisted Resolved (Fixed) Closed vocabulary with retry classes (queue.py lines 50–63, 173–176).
+QUEUE‑02 Relay self‑asserts publication Partially resolved (MIT) reconcile_delivery separates relay ack from consumer delivery (queue.py lines 210–223); still needs consumer ledgers.
+LOG‑01 Pattern redaction incomplete Partially resolved (MIT) Event allowlists plus redaction (observability.py lines 88–115); OBS‑02 shows text gap.
+LOG‑02 tenant_ref stable Unresolved (AL) Documented as pseudonymous, not anonymous (observability.py lines 27–30).
+SC‑01 No signature verification Deferred (DR) Unsigned provenance recorded as unsigned (evidence.py lines 15–16); SUPPLY‑01.
+SC‑02 Uninventoried imports Resolved (MIT) Existing check plus ctypes boundary (supply_chain.py lines 43–66).
+CI‑01 Workflow controls unverified Deferred (DR) No workflow change; proposals only. Inaccessible: I could not read .github/workflows/.
+TLS‑01 No verified TLS Partially resolved (Fixed) tls.py provides verified contexts; TLS‑02 shows secure mode is not mandatory.
+AUDIT‑01 No audit log Partially resolved (MIT) 0013 provides hash‑chained log and verifier; AUDIT‑02 shows worker/relay can forge; no external checkpoint.
+CLOUD‑01 No provider boundary Deferred (FO) Out of synthetic scope.
+
+---
+
+4. Answers to the review‑package questions (DeepSeek focus)
+
+Q1 — Seccomp program: architecture/x32 handling, aliases, clone behaviour.
+
+· Architecture handling is correct: the filter loads arch, compares to the expected audit arch, and kills on mismatch (isolation.py lines 84–86). This blocks 32‑bit and x32 calls.
+· socketcall is not listed, but on x86_64 the kernel uses the socket syscall; 32‑bit socketcall is blocked by the architecture check. On aarch64, socket is the only path.
+· clone3 returns ENOSYS, which causes fallback to clone; clone without CLONE_THREAD is denied (lines 88–90). This is correct.
+· Gap: memfd_create and execveat are not denied (ISO‑01), enabling execution bypass.
+· Gap: kill/tgkill/tkill are not denied (ISO‑02), enabling same‑UID signalling.
+
+Q2 — Landlock ruleset: readable paths that could expose credentials.
+
+· Landlock allows read‑only access to sys.base_prefix, /usr, /lib, /lib64, /etc/ld.so.cache and the adapters directory (isolation.py lines 134–136). It does not allow /proc, /tmp, the home directory or the credential directory. This is correct.
+· Residual risk: /usr may contain world‑readable configuration files or test fixtures, but not worker credentials. The credential directories are outside the allowed paths. This is acceptable.
+· Residual risk: The ELF loader execute rule is narrow (loader only); execution is otherwise denied. However, ISO‑01 bypasses this via memfd.
+
+Q3 — Resource limits: can an adapter exceed bounds?
+
+· RLIMIT_AS 512 MiB, RLIMIT_CPU, RLIMIT_NOFILE 32, RLIMIT_FSIZE 16 MiB per file (isolation.py lines 118–123). mmap is bounded by RLIMIT_AS. Threads are allowed (via clone with CLONE_THREAD), but each thread consumes address space and file descriptors, so the limits still apply.
+· Gap: Aggregate disk use is not bounded. An adapter can create many files, each up to 16 MiB, exhausting the disk. This is acknowledged in the docstring (lines 32–33) and the implementation record (§7). It is an architectural limitation, not a source defect.
+
+Q4 — Same‑UID adapter and worker: can it signal, trace or read the worker?
+
+· PR_SET_DUMPABLE 0 and seccomp ptrace denial prevent tracing. process_vm_* is denied. Reading /proc/<worker> is blocked by Landlock ( /proc is not allowed). However, signalling is not blocked (ISO‑02). The adapter can send SIGKILL to the worker.
+
+Q5 — Re‑examine CA‑AIR‑001 findings.
+Addressed in the table above. The most important corrections to the implementation record’s matrix are:
+
+· ARCH‑02 and ROLE‑02 are partially resolved, not fully mitigated.
+· TLS‑01 is partially resolved because secure mode is not mandatory.
+· AUDIT‑01 is partially resolved because worker/relay can forge events.
+
+Q6 — credentials.read_secret: remaining race?
+
+· The function opens the directory with O_DIRECTORY | O_NOFOLLOW and the file relative to that descriptor with O_NOFOLLOW, then fstats the opened objects (credentials.py lines 7–13). There is no check‑then‑open race for the final component. The parent path may contain symlinks (acknowledged, lines 17–18), but that is deployment configuration, not a race. No race found in the final component.
+
+---
+
+5. Prioritised recommendations
+
+Priority Action Acceptance criterion
+P0 (block external deployment) Deny memfd_create and execveat in seccomp (ISO‑01). Probe attempting memfd execution is killed with EPERM; positive control succeeds.
+P0 Deny kill, tgkill and tkill in seccomp (ISO‑02). Probe attempting os.kill(worker_pid, SIGKILL) is killed with EPERM.
+P0 Make TLS mandatory in secure mode (TLS‑02). Role without CA_PG_SSL_ROOT_CERT exits with configuration error.
+P1 Revoke ca_audit.append from ca_worker and ca_relay (AUDIT‑02). ca_worker calling ca_audit.append is denied.
+P1 Reverse the order in close_window: revoke membership before NOLOGIN (MIGRATION‑01). Concurrent SET ROLE during closure is refused.
+P1 Remove or harden the text kind in observability (OBS‑02). Low‑entropy secret in a text field is redacted or rejected.
+P2 Implement signature verification for provenance (SUPPLY‑01). Unsigned artifact fails verification; signed artifact passes.
+P2 Add aggregate disk quota (PROC‑02 residual). Adapter cannot exceed a defined total working‑directory size.
+
+---
+
+6. Inaccessible files
+
+I could not read the following files at the pinned commit; findings that depend on them are marked unverified:
+
+· .github/workflows/spike-ci.yml
+· .github/workflows/incident-eval.yml
+· The full contents of tests/integration/test_ca_ms04_db.py, tests/app/test_ca_ms04_p1_p2_p5.py, tests/app/test_ca_ms04_p6.py, and tests/integration/test_ca_ms04_audit_lifecycle_db.py (I read only the test file test_ca_ms04_p3_p4.py).
+· docs/platform/ca-ms-04/threat-model.md (referenced but not opened).
+· The remainder of implementation-record.md beyond line 288.
+
+To complete CI/CD and test‑coverage findings, please provide the workflow YAMLs and the test files listed above.
+
+---
+
+Conclusion. CA‑MS‑04 is a credible security foundation with honest documentation of its limits. However, the confirmed isolation gaps (ISO‑01, ISO‑02), the TLS default (TLS‑02) and the audit privilege over‑grant (AUDIT‑02) mean it is not yet ready for external deployment of multi‑tenant or non‑synthetic adapters. The P0 items above should be corrected and regression‑tested before any promotion beyond internal engineering.

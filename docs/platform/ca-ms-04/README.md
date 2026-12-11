@@ -1,6 +1,8 @@
 # CA-MS-04 Security and supply-chain foundation: governance amendment and review preparation
 
-**Status: PREPARATION ONLY; CA-MS-04 NOT STARTED; F-2 APPROVED WITH AMENDMENTS (2026-12-10) BUT NOT YET EFFECTIVE.** This package records the amended governance amendment F-2, the AI-assisted security review CA-AIR-001 with all 25 original findings reconciled, and the proposed CA-MS-04 plan. It is documentation only. No security control is implemented, no tool is installed, no dependency is admitted and no specialist review is marked completed. F-2 takes effect only after controlled integration of this record and owner acceptance. CA-MS-04 then still needs its own synthetic-only internal engineering GO.
+**Update (2026-12-10): F-2 IS EFFECTIVE** (PR #58, merge `b1c6d6454a2f25ac80ae023fc402d77a25a47980`, push run 48548901705, owner acceptance 2026-12-10), **and CA-MS-04 engineering has started** under its GO on draft PR #59. See the [implementation record](implementation-record.md). **Update (2026-12-11):** under the GO for tool evaluation, security review and final hardening, see the [tool evaluation record](tool-evaluation-record.md) and the ChatGPT review record [CA-AIR-002](reviews/CA-AIR-002-chatgpt.md). Blockers B-01 and B-02 are resolved; B-11 is replaced by per-version tool dispositions. The rest of this file is the preparation record, kept as written.
+
+**Status (preparation, historical): PREPARATION ONLY; CA-MS-04 NOT STARTED; F-2 APPROVED WITH AMENDMENTS (2026-12-10) BUT NOT YET EFFECTIVE.** This package records the amended governance amendment F-2, the AI-assisted security review CA-AIR-001 with all 25 original findings reconciled, and the proposed CA-MS-04 plan. It is documentation only. No security control is implemented, no tool is installed, no dependency is admitted and no specialist review is marked completed. F-2 takes effect only after controlled integration of this record and owner acceptance. CA-MS-04 then still needs its own synthetic-only internal engineering GO.
 
 | Field | Value |
 |---|---|
@@ -16,7 +18,9 @@
 |---|---|---|
 | F-2 governance amendment, with every affected decision and prerequisite | [governance-amendment-f2.md](governance-amendment-f2.md) | Approved with amendments 2026-12-10; not yet effective |
 | DeepSeek AI-assisted review record and complete finding disposition matrix (25 original findings and CA4-OBS-01) | [reviews/CA-AIR-001-deepseek.md](reviews/CA-AIR-001-deepseek.md) | Recorded; reconciliation proposed |
-| Original DeepSeek source report, kept separately | [reviews/source/](reviews/source/README.md) | Stored unchanged; SHA-256 verified |
+| Original DeepSeek source reports (CA-AIR-001 and CA-AIR-003), kept separately | [reviews/source/](reviews/source/README.md) | Stored unchanged; SHA-256 verified |
+| Consolidated exit matrix (seven features, P0–P12, acceptance tests, carried obligations, criteria needing owner disposition) | [exit-matrix.md](exit-matrix.md) | Prepared for final controlled integration review 2026-12-11; not accepted |
+| DeepSeek AI-assisted review of `31b55ad` (eight findings and the 25-finding reassessment), record and reconciliation | [reviews/CA-AIR-003-deepseek.md](reviews/CA-AIR-003-deepseek.md) | Recorded 2026-12-11; dispositions proposed |
 | Twelve-security-item reconciliation (S-03-01 to S-03-12) | [CA-AIR-001 §4](reviews/CA-AIR-001-deepseek.md#s-03) | Proposed; all items stay open |
 | Technical reconciliation, including the owner's additional dispositions | [CA-AIR-001 §5](reviews/CA-AIR-001-deepseek.md#technical) | Proposed |
 | Proposed threat model | [threat-model.md](threat-model.md) | Proposed; not specialist-reviewed |

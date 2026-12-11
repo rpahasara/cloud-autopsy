@@ -81,7 +81,9 @@ class MigrationTests(PostgresCase):
     def test_migrations_applied_once_and_environment_checked(self):  # CA-IT-001, CA-IT-025, CA-IT-031
         self.assertEqual(self.fx.applied, [m.filename for m in migrate.discover()])
         # CA-MS-03: 0011 (schema ca_platform, additive) included; expectation updated from 10, recorded for review.
-        self.assertEqual(len(self.fx.applied), 11)
+        # CA-MS-04: 0012 (job insert privileges, additive) included; expectation updated from 11, recorded for review.
+        # CA-MS-04: 0013 (audit) and 0014 (lifecycle) included; expectation updated from 12, recorded for review.
+        self.assertEqual(len(self.fx.applied), 14)
         self.assertEqual(migrate.apply(self.owner), [])
         ingest.check_environment(self.reader)
         self.assertEqual(sqlstate(self.owner.run, "UPDATE ca.data_classification SET classification = 'x'"),
