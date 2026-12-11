@@ -308,6 +308,28 @@ Every expected denial in these tests is paired with a positive control or a prer
 
 ## <a id="ci"></a>15. CI results
 
+### 15.1 After the GO of 2026-12-11
+
+The **code head is `ee00b5b`**: the last commit to change code, tests or workflows. Later commits change documentation only. The final head and its full manual dispatch are given in the PR description, because a record cannot name the commit that contains it.
+
+| Evidence | Run | Result |
+|---|---|---|
+| Before: reproduction tests only (`dbb45fa`) | 48625077518 | `offline-checks` and `db-integration` **failed** as expected (23 reproduced; [CA-AIR-002 §3](reviews/CA-AIR-002-chatgpt.md#matrix)) |
+| After: fixes (`86d6a44`) | 48711440072 | 9 of 9 jobs succeeded |
+| PR run on `1171e64` (contains code head `ee00b5b`) | 48713071679 | **9 of 9 jobs succeeded**, including the new non-required `advisory-evidence`. `db-integration`: 224 tests, none skipped |
+| Scratch tool evaluation on `ee00b5b` | 48711745569 | `gate`, `sandbox-comparison` and `privileged-identity` succeeded. Every tool's integrity verified; **every tool refused execution** ([tool evaluation record](tool-evaluation-record.md)) |
+
+**Skipped tests on the PR run.** In `offline-checks`, these are the Windows-only cases, one off-POSIX refusal, one database-mode CLI case, and the two CA4-GPT-006 distinct-identity tests. Those two need root; they ran and passed in the scratch `privileged-identity` job. No containment, AT-10, credential, TLS, audit or database security test was skipped.
+
+**Artifact evidence (P10) at `1171e64`:**
+
+- synthetic source artifact `sha256:2c164d6eb352cae3ae7a90fb8af63479dc0293267ec35c471bd5c741c213015e` (1,433,600 bytes);
+- source SBOM `sha256:0d8a3546d975ac783f94ac432ce718c59056550ec33643610b8c360740c6157d`;
+- inventory `sha256:c51a72b9722daa3fb9d42d02ea8e3f0ef7c06f527b25c24fa0dc3a4753ba4383`;
+- signature: **unsigned** (Cosign refused, B-12).
+
+### 15.2 Before the GO of 2026-12-11 (historical)
+
 **Code head `2a21c9b`** (the last commit that changes code or tests). Pull-request run **48579370692**: **8 of 8 jobs succeeded**.
 
 | Job | Result | Notes |
