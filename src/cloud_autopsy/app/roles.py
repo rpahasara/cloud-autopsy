@@ -617,7 +617,7 @@ def run_relay(args, environ, observer, shutdown):
     try:
         consumer = FileConsumer(args.consumer_file)
     except ConsumerError as exc:
-        raise ConfigError(str(exc), code="consumer_file_invalid") from None
+        raise ConfigError(str(exc), code=exc.code) from None  # e.g. consumer_in_use
     except OSError:
         raise ConfigError("--consumer-file is not a readable consumer file", code="consumer_file_unreadable") from None
     try:

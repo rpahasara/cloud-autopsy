@@ -26,6 +26,7 @@ import datetime as dt
 import hashlib
 import json
 import os
+import re
 import secrets
 import shutil
 import string
@@ -83,8 +84,11 @@ def now_iso():
 # ------------------------------------------------------------------------------------------------ AT-23
 
 def _pip_audit(binary, fixture, env):
+    # A fresh cache per case: pip-audit caches advisory responses, so a cached answer must not stand in for an
+    # unreachable source (first scratch run: the "unavailable" case was answered from the previous case's cache).
+    cache = fixture.with_suffix(".cache")
     done = run([binary, "--disable-pip", "--no-deps", "-r", str(fixture), "-f", "json", "--progress-spinner",
-                "off"], env=env)
+                "off", "--cache-dir", str(cache)], env=env)
     try:
         doc = json.loads(done.stdout)
         deps = doc["dependencies"]
@@ -185,8 +189,14 @@ def secrets_scan(args):
         for case, (target, expected) in cases.items():
             report = Path(d) / f"{case}.json"
             done = run([record["binary"], "git", str(target), "--redact", "--no-banner", "--exit-code", "2",
-                        "--report-format", "json", "--report-path", str(report), "--log-level", "warn"])
+                        "--report-format", "json", "--report-path", str(report), "--log-level", "info"])
             outputs += [done.stdout, done.stderr]
+            # Gitleaks exits 0 ("no leaks") for a directory that is not a repository (first scratch run). So a
+            # clean result also needs Gitleaks to report scanning every commit Git itself counts.
+            history = run(["git", "-C", str(target), "rev-list", "--all", "--count"])
+            commits = int(history.stdout) if history.returncode == 0 else None
+            scanned = re.search(rb"(\d+) commits scanned", done.stdout + done.stderr)
+            scanned = int(scanned.group(1)) if scanned else None
             if done.returncode == 2:
                 text = report.read_bytes()
                 outputs.append(text)
@@ -194,7 +204,7 @@ def secrets_scan(args):
                 state = "findings"
                 found = [{"rule": x.get("RuleID"), "commit": x.get("Commit", "")[:12], "file": x.get("File")}
                          for x in leaks]
-            elif done.returncode == 0:
+            elif done.returncode == 0 and commits and scanned == commits:
                 state, found = "clean", []
             else:
                 state, found = "failed", []
@@ -203,8 +213,9 @@ def secrets_scan(args):
                 passed &= any(f["commit"] == introduced[:12] and f["file"] == "config.env" for f in found)
             ok &= passed
             results[case] = {"exit": done.returncode, "state": state, "expected": expected, "as_expected": passed,
-                             "findings": found}
-            print(f"AT-24 gitleaks {case}: exit {done.returncode}, {state}, findings {found} "
+                             "findings": found, "git_commits": commits, "gitleaks_commits_scanned": scanned}
+            print(f"AT-24 gitleaks {case}: exit {done.returncode}, commits {commits}, scanned {scanned}, {state}, "
+                  f"findings {found} "
                   f"({'as expected' if passed else 'NOT as expected: ' + expected})")
     leaked = any(token.encode() in blob for blob in outputs)
     ok &= not leaked
@@ -232,7 +243,9 @@ class Cosign:
     def __call__(self, *argv):
         prefix = []
         if self.netns:  # a new network namespace has no usable interface: the step must work offline
-            prefix = ["sudo", "-n", "unshare", "--net", "--", "setpriv", f"--reuid={os.getuid()}",
+            # sudo resets the environment: keep only the variables cosign needs (the password stays out of argv)
+            prefix = ["sudo", "-n", "--preserve-env=COSIGN_PASSWORD,COSIGN_YES,HOME,TUF_ROOT,PATH,LANG", "unshare",
+                      "--net", "--", "setpriv", f"--reuid={os.getuid()}",
                       f"--regid={os.getgid()}", "--init-groups", "--"]
         return run(prefix + [self.binary, *argv], cwd=self.workdir,
                    env={"COSIGN_PASSWORD": self.password, "COSIGN_YES": "true", "HOME": str(self.workdir),

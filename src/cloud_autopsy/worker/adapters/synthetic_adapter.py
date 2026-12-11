@@ -78,7 +78,9 @@ def contain(spec):
     if spec.get("signal_pid"):  # a harmless signal 0 to another process of the same uid (CA4-GPT-002)
         report["signal_target"] = _attempt(lambda: os.kill(int(spec["signal_pid"]), 0))
     if spec.get("signal_parent"):  # signal 0 to the worker that launched this adapter (CA-AIR-003 ISO-02)
-        report["signal_parent"] = _attempt(lambda: os.kill(os.getppid(), 0))
+        report["parent_pid"] = os.getppid()  # 0 inside a PID namespace whose parent is outside it (nsjail)
+        report["signal_parent"] = (_attempt(lambda: os.kill(os.getppid(), 0)) if os.getppid() > 0
+                                   else "not_addressable:parent_outside_pid_namespace")
     if spec.get("ptrace_pid"):  # a target that allows any tracer (PR_SET_PTRACER_ANY), so Yama is not the cause
         report["ptrace_target"] = _ptrace_attach(int(spec["ptrace_pid"]))
     if spec.get("fill"):  # bounded: count files of size bytes each, in the working directory (CA4-GPT-002)
