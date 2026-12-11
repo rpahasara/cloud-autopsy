@@ -1,3 +1,4 @@
 # Original AI-assisted source report: stored byte-for-byte as supplied (SHA-256 verified); no line-ending conversion.
 CA-AIR-001-deepseek-original.txt -text
 SHA256SUMS -text
+CA-AIR-003-deepseek-original.txt -text
