@@ -34,9 +34,11 @@ import hashlib
 import io
 import json
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import urllib.request
 from pathlib import Path
 
@@ -255,6 +257,66 @@ def identity_from_evidence(tool, member_sha256, evidence):
     return ok, "reproducible source build matches the release binary" if ok else "reproducible build does not match"
 
 
+def identity_build(name, work, out):
+    """Rebuild ``name`` from its pinned commit with the pinned Go toolchain and the build recorded in the release
+    binary, and write identity evidence (the built binary's SHA-256). Disposable runner only: the toolchain,
+    module cache and source are placed at the release build's absolute paths, which the caller has created and
+    handed to this user. Module downloads are checked by the go command against go.sum and sum.golang.org."""
+    tool = records()["tools"][name]
+    rule = tool["identity"]
+    chain, build, paths = rule["toolchain"], rule["build"], rule["build"]["paths"]
+    evidence = {"name": name, "tool": tool["repository"], "tag": tool["tag"], "method": rule["method"]}
+    data, actual = _download(chain["url"], chain["sha256"], chain["size"])
+    evidence["toolchain_sha256"] = actual
+    if actual != chain["sha256"]:
+        evidence["result"] = "toolchain hash mismatch; nothing built"
+        Path(out).write_text(json.dumps(evidence, indent=1) + "\n", encoding="utf-8")
+        return 3
+    goroot = Path(paths["goroot"])
+    with tempfile.TemporaryDirectory(dir=work) as staging:
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
+            tar.extractall(staging, filter="data")
+        goroot.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(Path(staging) / "go"), str(goroot))
+    source = Path(paths["source"])
+    source.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "clone", "--quiet", "--branch", tool["tag"], "--depth", "1",
+                    f"https://github.com/{tool['repository']}.git", str(source)], check=True, timeout=600)
+    commit = subprocess.run(["git", "-C", str(source), "rev-parse", "HEAD"], capture_output=True, text=True,
+                            check=True).stdout.strip()
+    evidence["source_commit"] = commit
+    if commit != tool["commit"]:
+        evidence["result"] = "source commit mismatch; nothing built"
+        Path(out).write_text(json.dumps(evidence, indent=1) + "\n", encoding="utf-8")
+        return 3
+    env = {"PATH": f"{goroot}/bin:/usr/bin:/bin", "HOME": str(Path(work)), "GOROOT": str(goroot),
+           "GOPATH": paths["gopath"], "GOMODCACHE": f"{paths['gopath']}/pkg/mod", "GOTOOLCHAIN": "local",
+           "GOFLAGS": "", "GOPROXY": "https://proxy.golang.org", "GOSUMDB": "sum.golang.org",
+           "GOCACHE": str(Path(work) / "gocache"), **build["env"]}
+    built = Path(work) / f"{name}-rebuilt"
+    done = subprocess.run([str(goroot / "bin" / "go"), "build", f"-tags={build['tags']}",
+                           f"-ldflags={build['ldflags']}", "-o", str(built), build["main"]],
+                          cwd=source, env=env, capture_output=True, timeout=1800)
+    evidence["go_version"] = subprocess.run([str(goroot / "bin" / "go"), "version"], env=env, capture_output=True,
+                                            text=True).stdout.strip()
+    if done.returncode:
+        evidence["result"] = "build failed"
+        evidence["stderr_tail"] = done.stderr[-600:].decode("utf-8", "replace")
+        Path(out).write_text(json.dumps(evidence, indent=1) + "\n", encoding="utf-8")
+        return 3
+    evidence["built_sha256"] = hashlib.sha256(built.read_bytes()).hexdigest()
+    settings = {}
+    go_buildinfo(built.read_bytes(), settings)
+    evidence["built_settings"] = settings
+    evidence["expected_member_sha256"] = tool["artifact"]["member_sha256"]
+    evidence["result"] = ("byte-identical to the release binary"
+                          if evidence["built_sha256"] == tool["artifact"]["member_sha256"] else
+                          "differs from the release binary")
+    Path(out).write_text(json.dumps(evidence, indent=1) + "\n", encoding="utf-8")
+    print(json.dumps(evidence, sort_keys=True))
+    return 0 if evidence["result"].startswith("byte-identical") else 3
+
+
 def gate_go(name, tool, known, resolved, permitted, exception, work, scope, evidence=None):
     art = tool["artifact"]
     data, actual = _download(art["url"], art["sha256"], art["size"])
@@ -273,8 +335,10 @@ def gate_go(name, tool, known, resolved, permitted, exception, work, scope, evid
     except ValueError:
         return dict(record, decision="refused:unverifiable", error="no readable Go build information")
     record.update(go_version=go_version, main_module=main, build_settings=settings)
-    verdicts = classify([f"{p}@{v}" for p, v in deps] + ([f"{main[0]}@{main[1] or '(devel)'}"]
-                        if main and main[1] is None and tool.get("identity") else []),
+    # A binary built from a file (goreleaser ``main: main.go``) names no module: "command-line-arguments". Its own
+    # code is then the pinned main module at "(devel)", once identity is established by reproducible build.
+    own = [f"{tool['main_module']}@(devel)"] if main and main[1] is None and tool.get("identity") else []
+    verdicts = classify([f"{p}@{v}" for p, v in deps] + own,
                         known.get(name, {}), permitted, exception=exception, ecosystem="go", resolved=resolved)
     summary = _summary(verdicts, scope)
     if main == (tool["main_module"], tool["tag"]):
@@ -408,7 +472,14 @@ def main(argv=None):
     n.add_argument("--source", required=True)
     n.add_argument("--binary", required=True)
     n.add_argument("--scope", default=EVALUATION_SCOPE)
+    ib = sub.add_parser("identity-build")
+    ib.add_argument("--tool", required=True)
+    ib.add_argument("--work", required=True)
+    ib.add_argument("--out", required=True)
     args = parser.parse_args(argv)
+    if args.command == "identity-build":
+        Path(args.work).mkdir(parents=True, exist_ok=True)
+        return identity_build(args.tool, args.work, args.out)
     if args.command == "gate":
         evidence = {}
         for path in args.identity_evidence:

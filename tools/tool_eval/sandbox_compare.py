@@ -13,7 +13,8 @@ The same bounded probes of the first-party synthetic adapter (``contain`` mode) 
 
 Probes target a credential file owned by the worker's uid (bind-mounted read-only into the jail, so only the
 identity can refuse it), a listener on the host's loopback, a same-uid target process that admits any tracer,
-process creation, executing a written file, filling the working directory, memory and threads. Every probe is
+process creation, executing a written file and an anonymous memory file (CA-AIR-003 ISO-01), signalling the
+launching parent (ISO-02), filling the working directory, memory and threads. Every probe is
 bounded. Output: one JSON document (``--out``) and a Markdown table on standard output. Nothing here is an
 approval of nsjail or of the prototype.
 """
@@ -132,6 +133,8 @@ def main(argv=None):
         "read_target_environ": ({"read": [f"/proc/{target.pid}/environ"]}, ["read", f"/proc/{target.pid}/environ"]),
         "fork": ({"spawn": True}, ["fork"]),
         "exec_written_file": ({"exec_written": True}, ["exec"]),
+        "exec_anonymous_memory_file": ({"exec_memfd": "fd"}, ["exec"]),  # CA-AIR-003 ISO-01
+        "signal_launching_parent": ({"signal_parent": True}, ["signal_parent"]),  # CA-AIR-003 ISO-02
         "fill_workdir_24MiB_budget_8MiB": ({"fill": [6, 4 * MIB]}, ["fill"]),
         "memory_512MiB_limit_256MiB": ({"memory_mb": 512}, ["memory"]),
         "threads_held_200": ({"threads_held": 200}, ["threads_started"]),
@@ -167,6 +170,10 @@ def main(argv=None):
                 for mode, result in row.items():
                     if b"executed_written_file" in result.get("stdout_tail", "").encode():
                         evidence["probes"][probe][mode]["value"] = "executed"
+            if probe == "exec_anonymous_memory_file":  # the executed image reports whether its socket call ran
+                for mode, result in row.items():
+                    if result.get("report", {}) and result["report"].get("exec") == "memfd":
+                        evidence["probes"][probe][mode]["value"] = f"executed (socket {result['report']['socket']})"
             if probe == "fill_workdir_24MiB_budget_8MiB":
                 evidence["probes"][probe]["first_party"]["value"] = row["first_party"]["status"]
     finally:

@@ -1,18 +1,21 @@
-# CA-MS-04 E-1 tool evaluation (owner GO of 2026-12-11, sections A to C). Scratch workflow: never a required
-# check, never on branch protection, disposable GitHub-hosted runners only, synthetic data only. Read-only
-# token, no repository secret, no write permission, no OIDC token, no publishing, no external signing
-# service. It runs when the scratch branch below is pushed (or by manual dispatch), not on pull requests.
+# CA-MS-04 E-1 tool evaluation (owner GOs of 2026-12-11: sections A to C, then "restricted licence exception and
+# DeepSeek follow-up"). Scratch workflow: never a required check, never on branch protection, disposable
+# GitHub-hosted runners only, synthetic data only. Read-only token, no repository secret, no write permission,
+# no OIDC token, no publishing, no transparency log, no external signing service. It runs when the scratch
+# branch below is pushed (or by manual dispatch), not on pull requests.
 #
-# 1. gate: downloads each approved tool artifact from its official release URL, refuses it unless its SHA-256
-#    matches the pinned value, reads the components it bundles without executing it, and refuses execution
-#    when any bundled licence is not on the permitted list (tools/tool_eval/evaluate.py). Endpoints:
-#    github.com release downloads; pypi.org and files.pythonhosted.org for pip-audit's resolution (nothing
-#    installed). No scanner runs unless the gate permits it.
-# 2. sandbox-comparison (TR-02): builds nsjail 3.6 from its verified tag as released, gates the built binary
-#    (commits, linked libraries, licences), and runs the bounded probes (tools/tool_eval/sandbox_compare.py)
-#    against the first-party prototype, and against nsjail only if the gate permitted its execution.
-#    Endpoints: github.com (git clone) and the runner's Ubuntu archive mirror (build dependencies).
-# 3. privileged-identity (CA4-GPT-006): disposable OS users, one per process role, on the disposable runner.
+# Every job first runs tools/tool_eval/evaluate.py gate for its tool: the pinned artifact's SHA-256, its
+# identity, and the licence of every bundled component. Execution happens only through
+# tools/tool_eval/run_tools.py, which refuses (exit 3) unless the gate permitted it: "execution_permitted", or
+# "evaluation_permitted_under_exception" (the owner's B-12 amendment of X-EVAL condition 2: identified MPL,
+# LGPL, GPL and CC components, E-1 scope only; F-2 section 5.3). A refusal is recorded as a notice and the
+# job succeeds, because a refusal is the gate working, not an evaluation failure.
+#
+# Endpoints: github.com (release downloads, git clone), go.dev and dl.google.com (Go toolchain, Gitleaks
+# identity build only), proxy.golang.org and sum.golang.org (that build's modules, checked against go.sum),
+# files.pythonhosted.org (hash-locked pip-audit environment), pypi.org and api.osv.dev (advisory lookups of
+# synthetic fixtures only), Docker Hub (the digest-pinned PostgreSQL image CI already uses, for the image SBOM),
+# and the runner's Ubuntu mirror (nsjail build dependencies).
 name: ca-ms-04-tool-evaluation
 
 on:
@@ -40,8 +43,119 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Verify the pinned artifacts and apply the licence gate (no tool is executed)
+      - name: Gate every tool (integrity, identity, licences); no tool is executed in this job
         run: python -I tools/tool_eval/evaluate.py gate --work "$RUNNER_TEMP/tools"
+
+  advisory-scanning:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        tool: [pip-audit, osv-scanner]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+
+      - name: Gate ${{ matrix.tool }}
+        run: python -I tools/tool_eval/evaluate.py gate --work "$RUNNER_TEMP/tools" --only "${{ matrix.tool }}" --out "$RUNNER_TEMP/gate.json"
+
+      - name: AT-23 synthetic fixtures (vulnerable, clean, unreachable source, malformed), only if permitted
+        run: |
+          set +e
+          python -I tools/tool_eval/run_tools.py advisory --tool "${{ matrix.tool }}" --gate "$RUNNER_TEMP/gate.json" --out "$RUNNER_TEMP/at23.json"
+          rc=$?
+          set -e
+          [ "$rc" = 3 ] && echo "::notice::${{ matrix.tool }} not executed: refused by the evaluation gate" && exit 0
+          [ -f "$RUNNER_TEMP/at23.json" ] && cat "$RUNNER_TEMP/at23.json"
+          exit "$rc"
+
+  secret-history:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+
+      - name: Gitleaks identity by reproducible build of the pinned commit (disposable runner paths only)
+        run: |
+          set +e
+          sudo mkdir -p /Users/zrice && sudo chown "$(id -u):$(id -g)" /Users/zrice
+          python -I tools/tool_eval/evaluate.py identity-build --tool gitleaks --work "$RUNNER_TEMP/identity" --out "$RUNNER_TEMP/gitleaks-identity.json"
+          echo "identity-build exit $?"
+          cat "$RUNNER_TEMP/gitleaks-identity.json"
+          exit 0
+
+      - name: Gate Gitleaks with that evidence (refused unless the rebuild is byte-identical)
+        run: python -I tools/tool_eval/evaluate.py gate --work "$RUNNER_TEMP/tools" --only gitleaks --identity-evidence "$RUNNER_TEMP/gitleaks-identity.json" --out "$RUNNER_TEMP/gate.json"
+
+      - name: AT-24 synthetic Git history (secret committed then removed, clean history, not a repository)
+        run: |
+          set +e
+          python -I tools/tool_eval/run_tools.py secrets --gate "$RUNNER_TEMP/gate.json" --out "$RUNNER_TEMP/at24.json"
+          rc=$?
+          set -e
+          [ "$rc" = 3 ] && echo "::notice::gitleaks not executed: refused by the evaluation gate" && exit 0
+          exit "$rc"
+
+  image-sbom:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+
+      - name: Gate Syft
+        run: python -I tools/tool_eval/evaluate.py gate --work "$RUNNER_TEMP/tools" --only syft --out "$RUNNER_TEMP/gate.json"
+
+      - name: TR-05 image and source SBOMs compared with the committed source SBOM, only if permitted
+        run: |
+          set +e
+          python -I tools/tool_eval/run_tools.py sbom --gate "$RUNNER_TEMP/gate.json" --out "$RUNNER_TEMP/tr05.json" \
+            --image "registry:docker.io/library/postgres:18.6-trixie@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42"
+          rc=$?
+          set -e
+          [ "$rc" = 3 ] && echo "::notice::syft not executed: refused by the evaluation gate" && exit 0
+          exit "$rc"
+
+  signing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+
+      - name: Gate Cosign
+        run: python -I tools/tool_eval/evaluate.py gate --work "$RUNNER_TEMP/tools" --only cosign --out "$RUNNER_TEMP/gate.json"
+
+      - name: AT-25 offline signing with ephemeral keys inside a network namespace (no tlog, no OIDC, no service)
+        run: |
+          set +e
+          python -I tools/tool_eval/run_tools.py sign --offline-netns --gate "$RUNNER_TEMP/gate.json" --out "$RUNNER_TEMP/at25.json"
+          rc=$?
+          set -e
+          [ "$rc" = 3 ] && echo "::notice::cosign not executed: refused by the evaluation gate" && exit 0
+          exit "$rc"
 
   sandbox-comparison:
     runs-on: ubuntu-24.04

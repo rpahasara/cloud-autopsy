@@ -134,7 +134,20 @@
      "main": "main.go",
      "tags": "gore2regex",
      "ldflags": "-s -w -X=github.com/zricethezav/gitleaks/v8/version.Version=8.30.1",
-     "source": ".goreleaser.yml at v8.30.1"
+     "source": ".goreleaser.yml at v8.30.1",
+     "paths": {
+      "why": "The release was built without -trimpath, on the maintainer's macOS host (cross-compiled to linux/amd64), so its symbol table holds these absolute paths. Go cross-builds do not depend on the host, so the disposable runner places the linux toolchain, module cache and source at the same paths.",
+      "goroot": "/Users/zrice/Go/pkg/mod/golang.org/toolchain@v0.0.1-go1.24.11.darwin-arm64",
+      "gopath": "/Users/zrice/Go",
+      "source": "/Users/zrice/code/gitleaks-org/gitleaks"
+     },
+     "env": {
+      "CGO_ENABLED": "0",
+      "GOOS": "linux",
+      "GOARCH": "amd64",
+      "GOAMD64": "v1"
+     },
+     "observed_in_release_binary": "go1.24.11; path command-line-arguments; -buildmode=exe -compiler=gc -tags=gore2regex -ldflags as above; CGO_ENABLED=0 GOARCH=amd64 GOOS=linux GOAMD64=v1; no -trimpath"
     },
     "endpoints": [
      "go.dev and dl.google.com (toolchain)",
