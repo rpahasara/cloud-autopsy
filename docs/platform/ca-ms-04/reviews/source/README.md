@@ -19,3 +19,19 @@ Verify with:
 ```
 sha256sum -c SHA256SUMS
 ```
+
+## CA-AIR-003 source report (original DeepSeek output)
+
+**Status: STORED UNCHANGED; CHECKSUM VERIFIED (2026-12-11).** Reconciled in [CA-AIR-003](../CA-AIR-003-deepseek.md). AI-assisted; DeepSeek read the repository at the commit below and **executed no tests**.
+
+| Field | Value |
+|---|---|
+| File | `CA-AIR-003-deepseek-original.txt`, stored byte for byte as supplied (CRLF line endings kept; `-text` in `.gitattributes`) |
+| Source | DeepSeek AI-assisted adversarial security review |
+| Reviewed commit | `31b55ad8f39c52dc96af77675db66928a20e842d` (earlier than the head submitted with it, `62595f6`) |
+| Supplied | 2026-12-11, by the product owner |
+| Size | 21,473 bytes (matches the owner-supplied value) |
+| SHA-256 | `83c840606b19eccb867cc92f2f37d9c315002abdf1147973aaaf223a951c4f04` (matches the owner-supplied value; verified before and after staging) |
+| Checksum file | `SHA256SUMS` |
+| Original finding IDs | 8: ISO-01, ISO-02, ISO-03, TLS-02, AUDIT-02, MIGRATION-01, OBS-02, SUPPLY-01; plus a reassessment of the 25 CA-AIR-001 findings |
+| Declared inaccessible | Listed in [CA-AIR-003 §1.1](../CA-AIR-003-deepseek.md#record) |

@@ -52,6 +52,8 @@ When a reply arrives, the owner (or Claude on the owner's instruction) stores it
 
 ## <a id="final"></a>6. Final pinned DeepSeek package (prepared 2026-12-11; not sent)
 
+*Update (2026-12-11): the owner supplied a DeepSeek report. It reviewed `31b55ad`, not the head this package pins, and is archived and reconciled as [CA-AIR-003](CA-AIR-003-deepseek.md). Claude sent nothing.*
+
 **For the owner to send. Claude has not sent it, has not predicted the response, and will not write one.** When the genuine report returns, it is stored unchanged under `source/`, with its SHA-256 and size recorded in a `SHA256SUMS` entry. It is then reconciled under a new record, **CA-AIR-003**, using the classification and P12 rules in [§5](#recording). AT-28 stays outstanding until then.
 
 **Pin.** Send the head of draft PR [rpahasara/cloud-autopsy#59](https://github.com/rpahasara/cloud-autopsy/pull/59) as given in the [implementation record §15](../implementation-record.md#ci) (a record cannot name the commit that contains it). Before sending, confirm that the files below match these SHA-256 values (`git show <head>:<path> | sha256sum`). A mismatch means the package is out of date.

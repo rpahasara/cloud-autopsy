@@ -37,6 +37,8 @@
 
 No new runtime dependency is admitted and no shipped component is approved.
 
+**Later the same day** the owner disposed of B-12 with a restricted amendment to X-EVAL condition 2 ([F-2 §5.3](governance-amendment-f2.md#b12-amendment)). Under it, nsjail, pip-audit, OSV-Scanner, Gitleaks (identity established by a byte-identical reproducible build) and Cosign were executed for E-1 evaluation only; Syft stays refused (`xi2/xz`, public-domain dedication). The "State" column above records the earlier run; current state: [§17](#b12-followup) and [tool evaluation §6](tool-evaluation-record.md#b12).
+
 ## <a id="packages"></a>3. Work package status
 
 | WP | Scope | Implementation | Internal verification |
@@ -91,12 +93,12 @@ Classes follow the GO: **RD** reproduced defect, **AL** architectural limitation
 | ID-02 | Unsalted digest reversible | MIT | Registry 0.2 refuses `digest` (AT-15). 0.1 kept for history | Low for 0.2; 0.1 documents still carry digests |
 | QUEUE-01 | Error codes not allowlisted | **Fixed** | Closed vocabulary with retryability classes (AT-30) | Low |
 | QUEUE-02 | Relay self-asserts publication | MIT | `reconcile_delivery` separates acknowledgement from consumer delivery (AT-19) | Medium: needs consumer ledgers |
-| LOG-01 | Pattern redaction incomplete | MIT | Event-specific allowlists plus redaction (AT-16, AT-17) | Low |
+| LOG-01 | Pattern redaction incomplete | MIT | Event-specific allowlists plus redaction (AT-16, AT-17); since CA-AIR-003 OBS-02 every reason is a closed vocabulary and no free-text field remains | Low |
 | LOG-02 | `tenant_ref` stable | AL | Documented as pseudonymous, not anonymous | Low internally; revisit before export |
 | SC-01 | No signature verification | DR | Unsigned provenance recorded as unsigned; a required signature is refused when absent; signature policy shown with ephemeral keys; Cosign blocked (B-12) | Medium |
 | SC-02 | Uninventoried imports | MIT | Existing check, plus the ctypes boundary | Low |
 | CI-01 | Workflow controls unverified | DR | Required jobs unchanged; a non-required advisory job and a read-only scratch evaluation workflow added under the GO of 2026-12-11, both checked by `supply_chain.py check` (read-only token, full-SHA pins, no secrets) | Low |
-| TLS-01 | No verified TLS | **Fixed** | `ssl_context` with CA, chain and hostname verification and a protocol minimum; no fallback (AT-08, AT-08b) | Low in secure mode; development mode is labelled plaintext |
+| TLS-01 | No verified TLS | **Fixed** | `ssl_context` with CA, chain and hostname verification and a protocol minimum; no fallback (AT-08, AT-08b). Since CA-AIR-003 TLS-02, development mode refuses any database host that is not loopback or a local socket | Low in secure mode; development mode is labelled plaintext and local-only |
 | AUDIT-01 | No audit log | MIT | `0013` and verifier (AT-18, AT-21); per-event role and schema policy and single-snapshot verification (CA4-GPT-003, CA4-GPT-004) | Medium: no external trusted checkpoint |
 | CLOUD-01 | No provider boundary | FO | Out of synthetic scope (CA-PAD-009) | — |
 
@@ -245,7 +247,7 @@ No advisory affects a selected version. The licence refusals are blocker **B-12*
 | AT-09 | Pass on the CI runner (specialist acceptance outstanding) | `test_ca_ms04_p3_p4` |
 | AT-10 | Pass on the CI runner, **with attribution**. A target process admits any tracer, so the unisolated control succeeds. `no_new_privs` alone refuses nothing; `no_new_privs` plus seccomp refuses ptrace and signals; `no_new_privs` plus Landlock refuses ptrace and `/proc` reads (and signals at Landlock ABI ≥ 6). The setuid case measures privilege: unisolated `sudo -n id -u` prints `0`, rlimits alone still print `0`, `no_new_privs` prevents the elevation, and full isolation refuses the execution. Each probe is bounded | `test_ca_ms04_p3_p4` |
 | AT-11 | Pass | `test_ca_ms04_p3_p4` |
-| AT-11b | First-party prototype measured against an unisolated control on 14 bounded probes; nsjail built but **not executed** (licence gate) | [Tool evaluation §3](tool-evaluation-record.md#tr02) |
+| AT-11b | First-party prototype and **nsjail 3.6 (executed under the B-12 exception)** measured against an unisolated control on 17 bounded probes, including the CA-AIR-003 memory-file and parent-signal probes ([tool evaluation §6.8](tool-evaluation-record.md#b12-tr02)). Earlier run: nsjail built, not executed | [Tool evaluation §3](tool-evaluation-record.md#tr02) |
 | AT-12 | Pass on the CI runner | `test_ca_ms04_p3_p4` |
 | AT-13 | Pass on the CI runner (memory, descriptors, processes, CPU) | `test_ca_ms04_p3_p4` |
 | AT-14 | Pass, with a live PostgreSQL connection, with and without isolation | `test_ca_ms04_descriptor_db`, `test_ca_ms04_p3_p4` |
@@ -257,12 +259,12 @@ No advisory affects a selected version. The licence refusals are blocker **B-12*
 | AT-20 | Pass | `test_ca_ms04_audit_lifecycle_db` |
 | AT-21 | Pass | `test_ca_ms04_audit_lifecycle_db` |
 | AT-22 | Pass | `test_ca_ms04_audit_lifecycle_db` |
-| AT-23 | **Blocked** (B-12: pip-audit and OSV-Scanner refused by the licence gate). Separately, and **not AT-23**: the non-required `advisory-evidence` job checks the classifier on 12 synthetic fixtures | `advisory_fixtures.py`, `test_evidence` |
-| AT-24 | **Blocked** (B-12: Gitleaks refused, identity unconfirmed). No history scanned | — |
-| AT-25 | **Partial**: artifact, SBOM and provenance alteration, untrusted signer, invalid signature and a missing required signature are all refused, using ephemeral OpenSSL Ed25519 keys (signature policy). **Cosign signing blocked** (B-12) | `test_evidence`, `test_signing_eval` |
+| AT-23 | **Pass on synthetic fixtures** with pip-audit 2.10.1 and OSV-Scanner 2.7.1 (executed under the B-12 exception): vulnerable fixture `findings`, clean fixture `no_known_findings_in_scanned_scope`, unreachable source `scan_unavailable`, malformed fixture `scan_failed`, for each tool. A first-run defect (pip-audit answered the unreachable case from its cache) was corrected. Separately, the non-required `advisory-evidence` job still checks the classifier on 12 fixtures. **No real dependency set was scanned as AT-23** | [`run_tools.py advisory`](../../../tools/tool_eval/run_tools.py), [tool evaluation §6.4](tool-evaluation-record.md#b12-at23) |
+| AT-24 | **Pass on a synthetic repository** with Gitleaks 8.30.1 (identity by reproducible build; executed under the B-12 exception): a committed-then-removed fake token is found (rule, commit, file); a clean history is clean; a non-repository is `failed` (Gitleaks itself exits 0 there; the wrapper requires every commit to be scanned); the value appears in no output. **No real repository history was scanned** | [`run_tools.py secrets`](../../../tools/tool_eval/run_tools.py), [tool evaluation §6.5](tool-evaluation-record.md#b12-at24) |
+| AT-25 | **Pass for the Cosign part, offline, on a synthetic artifact**: Cosign 3.1.6 in a network namespace with ephemeral keys, no transparency log, no OIDC; valid signature accepted; altered artifact, SBOM or record, untrusted signer, invalid signature and missing signature refused. The OpenSSL Ed25519 policy evaluation stays separate evidence. **No release provenance is signed** | `test_evidence`, `test_signing_eval`, [`run_tools.py sign`](../../../tools/tool_eval/run_tools.py), [tool evaluation §6.6](tool-evaluation-record.md#b12-at25) |
 | AT-26 | Pass (seeded, bounded) | `test_ca_ms04_p12` |
 | AT-27 | Pass | `test_ca_ms04_p12` |
-| AT-28 | **Outstanding.** ChatGPT review of `31b55ad` received through the owner and reconciled ([CA-AIR-002](reviews/CA-AIR-002-chatgpt.md)); DeepSeek final package prepared, not sent, no response ([review packages §6](reviews/review-packages.md#final)) | — |
+| AT-28 | **Records present; dispositions proposed; not all findings resolved.** Both DeepSeek original reports are stored byte for byte with checksums and reconciled finding by finding with original and reconciled severity: [CA-AIR-001](reviews/CA-AIR-001-deepseek.md) (25 findings) and [CA-AIR-003](reviews/CA-AIR-003-deepseek.md) (8 new findings, plus its reassessment of the 25). ChatGPT's review is recorded from the owner's GO in [CA-AIR-002](reviews/CA-AIR-002-chatgpt.md) (no raw output supplied). AI-assisted; **not independent**, not specialist acceptance; open limitations remain (D-01 to D-05) | `test_ca_air003_db`, `test_ca_ms04_p3_p4`, `test_ca_ms04_p6`, `test_ca_ms04_p1_p2_p5` |
 | AT-29 | Pass on Linux (POSIX-only; skipped on Windows development machines) | `test_ca_ms04_p1_p2_p5` |
 | AT-30 | Pass | `test_ca_ms04_db`, `test_ca_ms04_p1_p2_p5` |
 | AT-31 | Pass | `test_ca_ms04_p1_p2_p5` |
@@ -299,8 +301,8 @@ Every expected denial in these tests is paired with a positive control or a prer
 | B-07 | **Resolved by the GO of 2026-12-11** for the approved scope: a non-required `advisory-evidence` job and the read-only scratch workflow `ca-ms-04-tool-evaluation`. `id-token: write` was **not** approved and is not used. Ruleset coverage is unchanged | — |
 | B-10 | X-1 to X-6 not executed (private reporting, secret scanning, push protection) | Separate authorization |
 | B-11 | Version-specific dispositions | **Given** 2026-12-11 (E-1 for six versions) |
-| B-12 | Licence gate refuses all six E-1 tools: MPL-2.0, LGPL-2.1, CC-BY and unknown licences among bundled components; the Gitleaks binary's identity is unconfirmed | Licensing-reviewer or owner decision, component by component ([tool evaluation §2](tool-evaluation-record.md#records)). Until then AT-23, AT-24, TR-05 and the Cosign part of AT-25 stay blocked |
-| D-01 | Dedicated OS identity per adapter; namespaces; cgroup limits; aggregate disk quota (the prototype's working-directory budget is polled, not a quota) | Privileged launcher design and specialist review |
+| B-12 | Licence gate refused all six E-1 tools (MPL-2.0, LGPL-2.1, CC-BY and unknown licences; Gitleaks identity unconfirmed) | **Disposed by the owner 2026-12-11**: restricted amendment to X-EVAL condition 2 ([F-2 §5.3](governance-amendment-f2.md#b12-amendment)). Unknowns resolved from exact-version evidence; Gitleaks identity established. **Remaining:** Syft blocked on `xi2/xz` (public-domain dedication), which needs an owner ruling; TR-05 not performed ([tool evaluation §6.1](tool-evaluation-record.md#b12-components)) |
+| D-01 | Dedicated OS identity per adapter; namespaces; cgroup limits; aggregate disk quota (the prototype's working-directory budget is polled, not a quota) | Privileged launcher design and specialist review. nsjail was observed to provide identity, namespaces, per-jail cgroups and a real filesystem bound, but it is an **unadmitted** component; the admission request is in [§17](#b12-followup). Outstanding |
 | D-02 | External trusted audit checkpoint (outside the database) | Design and key/storage decision |
 | D-03 | Verified restore path for purged evidence | CA-DEC-005 disposition |
 | D-04 | Connection pooling (TR-07). It must preserve transaction-local tenant context, refuse session state, and keep TLS verification to the server | Future pooling GO |
@@ -386,5 +388,25 @@ The documentation-only commit that adds this section, and the full manual `workf
 | Tool evaluation | [Tool evaluation record](tool-evaluation-record.md): integrity verified for all six versions; all six refused execution by the licence gate (B-12) |
 | Workflows | `spike-ci.yml` gains the non-required `advisory-evidence` job only; the required jobs are unchanged. New `ca-ms-04-tool-evaluation.yml`: `contents: read`, no secrets, no `id-token`, no publishing, scratch branch or manual dispatch only |
 | Migrations | Provisional `0013` and `0014` corrected; disposable-database recreation in [§4](#migrations) |
-| DeepSeek | Final pinned package prepared ([review packages §6](reviews/review-packages.md#final)); **not sent; no response**. AT-28 outstanding |
+| DeepSeek | Final pinned package prepared ([review packages §6](reviews/review-packages.md#final)); not sent by Claude. *Later: a DeepSeek report of `31b55ad` was supplied by the owner and is reconciled as CA-AIR-003 ([§17](#b12-followup))* |
 | Not done | X-1 to X-6 not executed. No real cloud or AI integration, no customer data, no runtime dependency admitted, CA-MS-05 not started, no merge. **No independent security acceptance is claimed** |
+
+## <a id="b12-followup"></a>17. Restricted licence exception and DeepSeek follow-up (GO 2026-12-11)
+
+| Item | Record |
+|---|---|
+| Starting head | `62595f6d0446cb2fd8503c838fb5c0eebbd0b7a4` (main `b1c6d6454a2f25ac80ae023fc402d77a25a47980`) |
+| B-12 | **Disposed by the owner**: restricted amendment to X-EVAL condition 2, recorded in [F-2 §5.3](governance-amendment-f2.md#b12-amendment) with its ten conditions. The gate distinguishes `evaluation_permitted_under_exception` from `execution_permitted` (admission is neither), applies the exception only in the `e1-evaluation` scope, and keeps refusing unknown licences, unlisted licences, wrong identities, mismatched hashes, version drift and other scopes (tests in [`test_tool_eval.py`](../../../tools/supply_chain/test_tool_eval.py)) |
+| Licence and identity reconciliation | [Tool evaluation §6.1](tool-evaluation-record.md#b12-components): every unknown resolved from exact-version evidence, or kept unresolved. pip-audit hash-locked with drift refused ([§6.2](tool-evaluation-record.md#b12-pip)). Gitleaks identity by a byte-identical reproducible build ([§6.3](tool-evaluation-record.md#b12-gitleaks)) |
+| Executed (E-1, synthetic only) | nsjail 3.6, pip-audit 2.10.1, OSV-Scanner 2.7.1, Gitleaks 8.30.1, Cosign 3.1.6. **Not executed:** Syft 1.57.2 (public-domain dedication of `xi2/xz` awaits an owner ruling) |
+| AT results | AT-23 and AT-24 pass on synthetic fixtures; AT-25 Cosign part passes offline; AT-11b now includes nsjail; TR-05 not performed; AT-28 records present ([§12](#at)) |
+| CA-AIR-003 | [DeepSeek report of `31b55ad`](reviews/CA-AIR-003-deepseek.md), archived byte for byte (21,473 bytes, SHA-256 `83c84060…4c04f04`). Reproduced and corrected: ISO-01 (with ISO-03) and OBS-02. Corrected earlier: ISO-02 (CA4-GPT-002), AUDIT-02 (CA4-GPT-003). Disproved as stated: TLS-02 (a related development-mode default corrected). MIGRATION-01: the window exists as described, no authority survives closure; closure now verifies that nothing else can act as owner, and the linearization point and its limits are documented. SUPPLY-01: Cosign evaluated offline; release provenance stays deferred |
+| Migrations | `0001`–`0014` **unchanged** by this GO (no migration correction was needed) |
+| Workflows | `spike-ci.yml` unchanged by this GO. The scratch workflow gained per-tool jobs; it keeps `contents: read`, no secrets, no `id-token`, no publishing, scratch branch or manual dispatch only. `advisory-evidence` remains a fixture-policy test. Required checks and branch protection unchanged. The scratch branch and its runs are kept |
+| Interface change | Log `reason` fields now carry fixed codes instead of messages (OBS-02). Three historical tests that matched message text now match the exact code, each as specific as before |
+
+**Admission request (not acted on; the runtime criterion stays outstanding).** A first-party design that gives each adapter its own OS identity, aggregate cgroup limits and a real filesystem quota needs a privileged supervisor. The only one evaluated is nsjail. If the owner wants D-01 met that way, the request is: **admit nsjail 3.6** (tag `3.6`, commit `f78475530b46d0186111a9096b30725f816b55fe`, kafel `76d0f41bf3eb5c4008713d64b9767b461a9129a3`), built from source with libnl-3 and libnl-route-3 (LGPL-2.1-only, dynamically linked), libprotobuf (BSD-3-Clause) and zlib, as an **E-3 runtime dependency of the worker host**. That would need root or unprivileged user namespaces on that host, a parent cgroup for aggregate limits, licensing review for distributing LGPL libraries with a deployment, and security review. No such admission is made or assumed here.
+
+**Remaining limitations.** The isolation prototype is not a verified sandbox: denying `memfd_create`, `memfd_secret` and `execveat` closes the paths tested, not every path. No dedicated adapter identity, no aggregate cgroup limit and no filesystem quota in the prototype (D-01). Owner authority used inside a migration window has lasting effects; closure ends the authority only. Application audit assertions remain claims by their role. Advisory unavailability is inferred from tool error text. Gitleaks's own exit status does not distinguish a non-repository from a clean history. No specialist, licensing or legal acceptance is claimed, and no High or Critical risk is accepted.
+
+**CI evidence for code head `bcdc8a5`.** PR run **48762210786**: 9 of 9 jobs succeeded, no workflow step skipped. `db-integration`: 233 tests, none skipped. `offline-checks`: every suite passed; 8 skipped tests, all platform- or privilege-specific, listed in [CA-AIR-003 §5](reviews/CA-AIR-003-deepseek.md#after). Scratch run **48762255456**: 8 of 8 jobs succeeded (gate, advisory scanning for both tools, secret history, image SBOM with Syft refused, signing, sandbox comparison, privileged identity). Before evidence: run 48752928203 on `713e5c9` (reproduction tests only). The final head that contains this record has its own PR run and manual dispatch, reported on the pull request (a record cannot name the commit that contains it).

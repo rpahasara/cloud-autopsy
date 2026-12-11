@@ -18,7 +18,8 @@
 |---|---|---|
 | F-2 governance amendment, with every affected decision and prerequisite | [governance-amendment-f2.md](governance-amendment-f2.md) | Approved with amendments 2026-12-10; not yet effective |
 | DeepSeek AI-assisted review record and complete finding disposition matrix (25 original findings and CA4-OBS-01) | [reviews/CA-AIR-001-deepseek.md](reviews/CA-AIR-001-deepseek.md) | Recorded; reconciliation proposed |
-| Original DeepSeek source report, kept separately | [reviews/source/](reviews/source/README.md) | Stored unchanged; SHA-256 verified |
+| Original DeepSeek source reports (CA-AIR-001 and CA-AIR-003), kept separately | [reviews/source/](reviews/source/README.md) | Stored unchanged; SHA-256 verified |
+| DeepSeek AI-assisted review of `31b55ad` (eight findings and the 25-finding reassessment), record and reconciliation | [reviews/CA-AIR-003-deepseek.md](reviews/CA-AIR-003-deepseek.md) | Recorded 2026-12-11; dispositions proposed |
 | Twelve-security-item reconciliation (S-03-01 to S-03-12) | [CA-AIR-001 §4](reviews/CA-AIR-001-deepseek.md#s-03) | Proposed; all items stay open |
 | Technical reconciliation, including the owner's additional dispositions | [CA-AIR-001 §5](reviews/CA-AIR-001-deepseek.md#technical) | Proposed |
 | Proposed threat model | [threat-model.md](threat-model.md) | Proposed; not specialist-reviewed |

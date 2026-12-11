@@ -2,6 +2,8 @@
 
 **Status: EVALUATION EVIDENCE ONLY; NO TOOL ADMITTED; NO TOOL APPROVED.** This records what was done under the owner's GO of 2026-12-11 ("CA-MS-04 tool evaluation, security review and final hardening", sections A to C) for the six tool versions it dispositioned for E-1. Nothing here admits a runtime dependency or a shipped component, and nothing here is a licensing, security or specialist acceptance. AI-assisted (Claude); not independent.
 
+**Update (owner GO "CA-MS-04 restricted licence exception and DeepSeek follow-up", 2026-12-11).** Sections 1 to 5 record the previous GO, when the gate refused every tool. The owner then disposed of B-12 with a restricted amendment to X-EVAL condition 2 ([F-2 §5.3](governance-amendment-f2.md#b12-amendment)). [Section 6](#b12) records the component-level reconciliation, the Gitleaks identity, and the executions that followed. Where sections 1 to 5 say a tool was refused or not executed, they describe that earlier run.
+
 ## <a id="environment"></a>1. Environment and controls
 
 | Control | How it is met |
@@ -100,3 +102,125 @@ The provenance record (artifact digest and source SBOM digest) is signed as cano
 | Missing signature where one is required | Refused; accepted only when not required |
 
 **This is not Cosign evidence and not signed provenance for any release.** The Cosign part of AT-25 stays blocked on B-12.
+
+## <a id="b12"></a>6. Evaluation under the B-12 exception (second GO, 2026-12-11)
+
+Evidence: scratch workflow run **48762255456** on `bcdc8a5` (all eight jobs succeeded), after a first run 48761138297 on `e66f867` whose three failures are described below. Every job gates its own tool first; execution goes only through [`run_tools.py`](../../../tools/tool_eval/run_tools.py), which refuses unless the gate permitted it.
+
+### <a id="b12-components"></a>6.1 Component-level licence and identity reconciliation
+
+Each component that was unknown in the previous run was resolved from **exact-version** evidence: the upstream licence file at the exact tag or pseudo-version (its SHA-256 recorded) or the exact-version PyPI metadata. Missing automated metadata, an identified licence, ambiguous metadata and an actual unresolved restriction are kept apart ([`licence_resolutions.json`](../../../tools/tool_eval/licence_resolutions.json), statuses `identified`, `identified_from_metadata_text`, `identified_by_declaration`, `ambiguous_metadata_resolved`, `unresolved_policy_class`). A component is never permitted because its parent project is permissively licensed.
+
+| Cause in the previous run | Components | Resolution |
+|---|---|---|
+| Name normalisation (`boolean.py` against `boolean-py`) and version normalisation (deps.dev writes `5.0` as `5.0.0`, `26.4` as `26.4.0`) | boolean.py 5.0, packaging 26.4 | Identified from exact-version PyPI metadata; normalisation is applied only where the versions are equal (a drifted version is never matched) |
+| Version drift since the snapshot | idna 3.22, filelock 4.5.0, pip 26.3.1 | Identified at the exact locked version; the environment is now hash-locked, and drift is refused ([§6.2](#b12-pip)) |
+| No licence file in the module (README declaration) | `mattn/go-localereader@v0.0.1` (MIT), `alibabacloud-go/cr-20160607@v1.0.1` (Apache-2.0) | `identified_by_declaration`, source URL and digest recorded |
+| No snapshot entry | `STARRY-S/zip@v0.2.1` | BSD-3-Clause, licence file at the exact version |
+| Multi-licence modules | `spdx/tools-golang` (`(Apache-2.0 OR GPL-2.0-or-later) AND CC-BY-4.0`), `opencontainers/go-digest` (`Apache-2.0 AND CC-BY-SA-4.0`), `modelcontextprotocol/go-sdk` (`(Apache-2.0 AND MIT) AND CC-BY-4.0`), `cyphar/filepath-securejoin` (`BSD-3-Clause AND MPL-2.0`) | Expressions evaluated with AND/OR precedence; the CC and MPL parts fall under the exception |
+| Gitleaks main module (`command-line-arguments`) | `zricethezav/gitleaks/v8@(devel)` | MIT, counted only once identity is established |
+| **Unresolved policy class** | `github.com/xi2/xz@v0.0.0-20171230120015-48954b6210f8` (in Syft) | A **public-domain dedication**: identified, but neither on the permitted list nor in the four families of the exception. **Owner ruling needed; Syft stays blocked** |
+
+| Tool | Components | Permitted | Under the exception | Blocking | Decision |
+|---|---|---|---|---|---|
+| pip-audit 2.10.1 | 28 (hash-locked) | 27 | certifi 2026.11.20 (MPL-2.0) | — | evaluation permitted under the exception |
+| OSV-Scanner 2.7.1 | 189 | 185 | 4 (MPL-2.0 part, CC-BY-4.0, CC-BY-SA-4.0) | — | evaluation permitted under the exception |
+| Gitleaks 8.30.1 | 66 | 61 | 5 MPL-2.0 (HashiCorp modules) | — (with identity evidence; refused for identity without it) | evaluation permitted under the exception |
+| Syft 1.57.2 | 296 | 283 | 12 | `xi2/xz` (public-domain dedication) | **refused: licence** |
+| Cosign 3.1.6 | 255 | 244 | 11 (10 MPL-2.0, 1 CC-BY-SA-4.0) | — | evaluation permitted under the exception |
+| nsjail 3.6 (source build `2a740ac1…`) | 6 (+ platform runtime) | 4 | libnl-3, libnl-route-3 (LGPL-2.1-only, dynamically linked) | — | evaluation permitted under the exception |
+
+Integrity records of the previous run apply only to the exact matching artifacts, and each job re-verified them on download.
+
+### <a id="b12-pip"></a>6.2 pip-audit: hash-locked environment
+
+[`pip-audit.lock`](../../../tools/tool_eval/pip-audit.lock) pins all 28 distributions (one wheel each, `--hash=sha256`), including the approved `pip_audit-2.10.1-py3-none-any.whl` (`99ef3f60…`). The gate installs it into a disposable venv with `--require-hashes --no-deps --only-binary=:all:`, runs `pip check`, and compares the installed set with the lock; any extra or different version is `refused:drift`. Only the venv's own pip and setuptools (from the interpreter) are tolerated, and they are recorded.
+
+### <a id="b12-gitleaks"></a>6.3 Gitleaks identity
+
+The release binary names no main module (`path command-line-arguments`; built by goreleaser from `main.go`), and the release publishes only an unsigned checksum file and no attestations. A self-reported version string was not accepted. Identity was established by a **reproducible pinned source build**:
+
+- toolchain `go1.24.11.linux-amd64.tar.gz`, SHA-256 `bceca00a…af65` from go.dev's published list (verified on download);
+- source `gitleaks/gitleaks` tag `v8.30.1`, commit `83d9cd684c87d95d656c1458ef04895a7f1cbd8e` (verified after clone);
+- the build recorded in the release binary: `-tags=gore2regex`, `-ldflags=-s -w -X=…version.Version=8.30.1`, `CGO_ENABLED=0`, `GOOS=linux`, `GOARCH=amd64`, `GOAMD64=v1`, no `-trimpath`;
+- because there was no `-trimpath`, the binary embeds the maintainer's macOS build paths (`/Users/zrice/…`). Go cross-builds do not depend on the host, so the disposable runner placed the linux toolchain, module cache and source at those same paths. Modules were checked against `go.sum` and sum.golang.org.
+
+Result: the rebuilt binary is **byte-identical** to the release member (`88f91962aa2f93ac6ab281d553b9e125f5197bbbce38f9f2437f7299c32e5509`). The gate accepts identity only from such evidence (`identity_from_evidence`); tests cover a wrong commit, a wrong toolchain and a different digest.
+
+### <a id="b12-at23"></a>6.4 AT-23: advisory scanning of synthetic fixtures
+
+| Case | pip-audit 2.10.1 | OSV-Scanner 2.7.1 |
+|---|---|---|
+| Vulnerable fixture (`requests==2.19.1`, `urllib3==1.24.1`, `jinja2==2.10`) | exit 1, completed, classified `findings` (PYSEC identifiers) | exit 1, completed, classified `findings` (GHSA identifiers) |
+| Clean fixture (`sortedcontainers==2.4.0`) | exit 0, classified `no_known_findings_in_scanned_scope` | exit 0, same |
+| Advisory source unreachable (proxy to a closed local port) | `scan_unavailable` | exit 127, `scan_unavailable` |
+| Malformed fixture | `scan_failed` | exit 128 (no packages), `scan_failed` |
+
+The result documents are `ca-advisory-evidence/0.1` and are classified by [`evidence.py`](../../../tools/supply_chain/evidence.py), the same classifier as the `advisory-evidence` job. **Observed defect in the first run:** pip-audit answered the "unreachable" case from its own response cache, filled by the previous case, and reported findings. Each case now has a fresh cache. Unavailability is inferred from the tool's error text (a heuristic); anything not recognised is `scan_failed`, never clean. Nothing scanned the project's own dependencies; these are fixtures.
+
+### <a id="b12-at24"></a>6.5 AT-24: secret history scanning of a synthetic repository
+
+| Case | Result |
+|---|---|
+| A runtime-generated fake GitHub token committed, then removed in a later commit | exit 2; one finding, rule `github-pat`, the introducing commit, file `config.env` |
+| Clean history | exit 0, every commit scanned, clean |
+| A directory that is not a repository | **Gitleaks exits 0 and reports no leaks.** The wrapper classifies it `failed`, because a clean result now also requires the reported scanned-commit count to equal Git's own count |
+| The token value in any output or report | Absent (checked in memory; not printed) |
+
+Observation: for the history with three commits Gitleaks reported two commits scanned (the deletion-only commit adds no lines). The count rule therefore fails safe: a history with such a commit and no finding would be `failed`, not clean. **No real repository history was scanned.**
+
+### <a id="b12-at25"></a>6.6 AT-25 (Cosign part): offline signing
+
+Cosign 3.1.6 ran inside a network namespace with no interfaces (`sudo unshare --net`, then back to the runner's uid), with ephemeral key pairs made in a temporary directory removed afterwards, `--tlog-upload=false`, no signing configuration, no OIDC and no service. The signed statement is the synthetic artifact's provenance record (binding artifact and SBOM digests), marked as a signed synthetic evaluation artifact, not release provenance. The verifier's trusted key is selected by the fingerprint recorded when the key was made, never taken from the bundle.
+
+| Case | Result |
+|---|---|
+| Valid signature by the trusted key | accepted |
+| Altered artifact | rejected (artifact digest and size) |
+| Altered SBOM | rejected (SBOM digest) |
+| Altered provenance record | rejected (signature does not verify) |
+| Same record signed by an untrusted key | rejected |
+| One bit of the signature flipped | rejected |
+| No signature where one is required | rejected |
+
+The first run failed before signing, because `sudo` dropped the key password from the environment; only that variable list was changed. The OpenSSL evaluation of [§5](#signing) remains separate evidence. Unsigned development artifacts, signed synthetic evaluation artifacts and production-release provenance stay distinct; no release was signed and no key was published.
+
+### <a id="b12-tr05"></a>6.7 TR-05: image SBOM
+
+**Not performed.** Syft stays refused by the gate (`xi2/xz`, public-domain dedication). The job is in place: on a permitted decision it produces SBOMs of the digest-pinned PostgreSQL image already used by CI and of the source tree, and compares them with [`supply-chain/sbom.cdx.json`](../../../supply-chain/sbom.cdx.json).
+
+### <a id="b12-tr02"></a>6.8 TR-02: nsjail compared with the first-party prototype (observed)
+
+nsjail 3.6 ran as root (sudo) on the disposable runner, dropping to uid/gid 65534 without a user namespace, with new mount, PID, network, IPC and UTS namespaces, read-only binds, an 8 MiB tmpfs working directory, rlimits, cgroup v2 limits (`pids.max` 32, `memory.max` 512 MiB; the runner allowed them) and the kafel policy `deny_sockets_tracing_and_processes`.
+
+| Probe | Control | First-party prototype | nsjail 3.6 |
+|---|---|---|---|
+| Identity (uid) | 1001 | 1001 | **65534** |
+| Read a credential file of the worker's uid | allowed | denied (EACCES, Landlock) | denied (EACCES: identity) |
+| Read `/etc/passwd` | allowed | denied (EACCES) | denied (ENOENT: not mounted) |
+| Write outside the working directory | allowed | denied (EACCES) | denied (EROFS) |
+| Loopback TCP, UDP and Unix sockets | allowed | denied (EPERM) | denied (EPERM) |
+| Signal a same-uid process | allowed | denied (EPERM) | denied (ESRCH: PID namespace) |
+| ptrace a same-uid process | allowed | denied (EPERM) | denied (EPERM) |
+| Read that process's `/proc/<pid>/environ` | allowed | denied (EACCES) | denied (ENOENT) |
+| fork | allowed | denied (EPERM) | denied (EPERM) |
+| Execute a file written in the working directory | executed | denied (EACCES) | **executed** (tmpfs allows execution in this configuration) |
+| Execute an anonymous memory file (CA-AIR-003 ISO-01) | executed, socket allowed | denied at `memfd_create` (EPERM) | **executed**, its socket refused (kafel) |
+| Signal the launching parent (ISO-02) | allowed | denied (EPERM) | not addressable: the parent is outside the PID namespace |
+| Fill 24 MiB against an 8 MiB bound | allowed | stopped (`workdir_limit`, polling budget) | denied (**ENOSPC**: filesystem capacity) |
+| Allocate 512 MiB against 256 MiB | allowed | denied (MemoryError) | denied (MemoryError) |
+| Hold 200 threads | 200 | 6 (address space) | 13 (address space and `pids.max`) |
+
+What each control is, kept apart as the GO requires:
+
+| Control | First-party prototype | nsjail as configured |
+|---|---|---|
+| Separate worker and relay identities | Provided by deployment, not the prototype: distinct OS users per process role were tested on the disposable runner (`privileged-identity`, CA4-GPT-006) | Not applicable (nsjail jails the adapter) |
+| Separate adapter and worker identities | **No**: the adapter keeps the worker's uid | **Yes**: uid/gid 65534 |
+| Per-process limits | rlimits (address space, CPU, descriptors, file size) | rlimits |
+| Aggregate cgroup limits | **None** | Per jail (`pids.max`, `memory.max`). Across concurrent jails there is still no aggregate unless a parent cgroup is configured; that was not done |
+| Working-directory bound | Runtime **polling budget**, exceeded for up to one interval; **not a filesystem quota** | tmpfs size: a real filesystem capacity bound (ENOSPC) |
+| Filesystem confinement | Landlock allow-list | Mount namespace, read-only binds, tmpfs |
+| Execution of new code | Only the interpreter and the loader; memory files denied by seccomp | Any file in the tmpfs and memory files, under the same kafel policy and identity |
+
+**Conclusions, with limits.** nsjail adds what the prototype lacks (a distinct identity, namespaces, cgroups and a real filesystem capacity bound), and the prototype denies execution of new code more tightly than this nsjail configuration. Neither is a verified sandbox. nsjail would need root or user namespaces and an external C++ build with libnl, which is admitted here for E-1 evaluation only. **nsjail is not adopted as a product runtime dependency.** A design that meets the GO's identity, cgroup and quota criteria would need an unadmitted component (nsjail, or another privileged supervisor). The admission request is in [implementation record §17](implementation-record.md#b12-followup), and that runtime criterion stays outstanding (D-01).
