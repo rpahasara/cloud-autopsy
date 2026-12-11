@@ -87,6 +87,8 @@ def _parse_buildinfo(data, i):
         parts = line.split("\t")
         if parts[0] == "mod" and len(parts) >= 3:
             main = (parts[1], parts[2])
+        elif parts[0] == "path" and len(parts) >= 2 and main is None:
+            main = (parts[1], None)  # replaced by the "mod" line when there is one
         elif parts[0] == "dep" and len(parts) >= 3:
             deps.append((parts[1], parts[2]))
         elif parts[0] == "=>" and len(parts) >= 3 and deps:
@@ -151,13 +153,15 @@ def gate_go(name, tool, known, permitted, work):
         return dict(record, decision="refused:unverifiable", error="no readable Go build information",
                     magic_occurrences=offsets)
     record.update(go_version=go_version, main_module=main, main_module_expected=tool["main_module"])
-    if main is None or main[0] != tool["main_module"]:
-        return dict(record, decision="refused:identity", embedded_modules=len(deps),
-                    embedded_sample=[f"{p}@{v}" for p, v in deps[:5]])
+    verdicts = classify([f"{p}@{v}" for p, v in deps], known.get(name, {}), permitted)
+    if main is None or main[0] != tool["main_module"] or main[1] is None:
+        # The binary does not name the expected main module (for example a build from a file argument,
+        # "command-line-arguments"): its identity cannot be confirmed from the binary, so it is refused. The
+        # licence classification of what it does embed is recorded for the reviewer.
+        return dict(record, decision="refused:identity", licence_if_identity_confirmed=_summary(verdicts))
     out = Path(work) / name
     out.write_bytes(data)
     out.chmod(0o700)
-    verdicts = classify([f"{p}@{v}" for p, v in deps], known.get(name, {}), permitted)
     record.update(_summary(verdicts), binary=str(out))
     return record
 

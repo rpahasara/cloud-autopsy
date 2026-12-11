@@ -53,6 +53,12 @@ class BuildInfoTests(unittest.TestCase):
         self.assertEqual(main, ("example.com/tool", "v1.0.0"))
         self.assertEqual(deps, [("example.com/a", "v0.1.0")])
 
+    def test_a_build_from_a_file_argument_names_no_module_version(self):
+        info = "path\tcommand-line-arguments\ndep\texample.com/a\tv0.1.0\t\n"
+        _, main, deps = EVAL.go_buildinfo(synthetic_binary(info))
+        self.assertEqual(main, ("command-line-arguments", None))
+        self.assertEqual(deps, [("example.com/a", "v0.1.0")])
+
     def test_a_file_without_build_information_is_refused(self):
         with self.assertRaises(ValueError):
             EVAL.go_buildinfo(b"\x7fELF not a go binary")
