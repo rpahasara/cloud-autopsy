@@ -152,7 +152,8 @@ def gate_go(name, tool, known, permitted, work):
                     magic_occurrences=offsets)
     record.update(go_version=go_version, main_module=main, main_module_expected=tool["main_module"])
     if main is None or main[0] != tool["main_module"]:
-        return dict(record, decision="refused:identity")
+        return dict(record, decision="refused:identity", embedded_modules=len(deps),
+                    embedded_sample=[f"{p}@{v}" for p, v in deps[:5]])
     out = Path(work) / name
     out.write_bytes(data)
     out.chmod(0o700)
