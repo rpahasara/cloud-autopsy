@@ -13,7 +13,7 @@
 
 | Field | Value |
 |---|---|
-| Authorization | Owner's "GO — CA-MS-04 Security and Supply-chain Foundation", 2026-12-10 |
+| Authorization | Owner's "GO — CA-MS-04 Security and Supply-chain Foundation", 2026-12-10; then "GO — CA-MS-04 tool evaluation, security review and final hardening", 2026-12-11 (reviewed head `31b55ad`; see [§16](#hardening)) |
 | Baseline | `main` at `b1c6d6454a2f25ac80ae023fc402d77a25a47980` |
 | Branch | `feat/ca-ms-04-security-foundation`, draft [rpahasara/cloud-autopsy#59](https://github.com/rpahasara/cloud-autopsy/pull/59) |
 | Head | see [§15](#ci) (the record cannot carry the SHA of the commit that contains it) |
@@ -28,11 +28,11 @@
 | TR | Disposition (GO §3) | State in this change |
 |---|---|---|
 | TR-01 OpenSSL | Runner or approved-image OpenSSL, test certificates only, disposable CAs | **Used.** Runner OpenSSL 3.0.13 (30 Jan 2024) at `/usr/bin/openssl`, recorded by the TLS test at run time. CAs and keys are created in a temporary directory per run and deleted with it. No key enters Git, logs or artifacts. The one embedded PEM is a public CA certificate whose key was discarded |
-| TR-02 Sandbox | Restricted evaluation; prefer nsjail; compare; no shipped dependency | **First-party prototype implemented** ([§7](#isolation)). It uses kernel interfaces through the standard library and admits no dependency. nsjail is **not executed**: its selection record awaits a version-specific disposition ([§10](#tools)). Bubblewrap is compared on paper only |
-| TR-03 Advisory scanning | Restricted evaluation of pip-audit and OSV-Scanner | **Not executed.** Selection records await version dispositions. Local synthetic fixtures only ([§10](#tools)) |
-| TR-04 History secret scanning | Gitleaks offline; propose a version | **Not executed.** Version proposal recorded; awaits disposition. GitHub secret scanning and push protection **not enabled** |
-| TR-05 Image SBOM | Prefer Syft on digest-pinned images | **Not executed.** The source/inventory CycloneDX SBOM is kept and is distinguished from an image SBOM |
-| TR-06 Signing | Disposable Cosign evaluation | **Not executed.** Every artifact is recorded as **unsigned**. No OIDC permission, key, transparency-log entry or release |
+| TR-02 Sandbox | E-1 evaluation of nsjail 3.6 (GO 2026-12-11) | **First-party prototype implemented and hardened** ([§7](#isolation)). nsjail 3.6 **built at its verified commit, refused execution by the licence gate** (links LGPL-2.1 libnl). Comparison and limitations: [tool evaluation record §3](tool-evaluation-record.md#tr02) |
+| TR-03 Advisory scanning | E-1 evaluation of pip-audit 2.10.1 and OSV-Scanner 2.7.1 | **Integrity verified; execution refused by the licence gate** (MPL-2.0 and unknown licences). Non-required synthetic-fixture job added; it is not a scan ([record §4](tool-evaluation-record.md#tr03)) |
+| TR-04 History secret scanning | E-1 evaluation of Gitleaks 8.30.1, plus E-2 offline T7 use subject to approvals | **Integrity verified; execution refused** (the binary does not name its main module, so its identity is unconfirmed; its `go.mod` lists MPL-2.0 modules). GitHub secret scanning and push protection **not enabled** |
+| TR-05 Image SBOM | E-1 evaluation of Syft 1.57.2 | **Integrity verified; execution refused by the licence gate.** No image SBOM produced |
+| TR-06 Signing | E-1 offline evaluation of Cosign 3.1.6 | **Integrity verified; execution refused by the licence gate.** Signature policy shown instead with ephemeral OpenSSL Ed25519 keys (TR-01 test-only), **not Cosign evidence** ([record §5](tool-evaluation-record.md#signing)). No OIDC, no transparency log, no release |
 | TR-07 PgBouncer | Deferred; direct connections | **Deferred.** Pooling requirements are in [§14](#blockers) |
 
 No new runtime dependency is admitted and no shipped component is approved.
@@ -57,12 +57,14 @@ No new runtime dependency is admitted and no shipped component is approved.
 
 ## <a id="migrations"></a>4. Additive migrations
 
-Migrations `0001` to `0011` are byte-identical to the baseline (verified with `git diff b1c6d64`). The new migrations are applied in order, and each is additive:
+Migrations `0001` to `0011` are byte-identical to the baseline (verified with `git diff b1c6d64`). The new migrations are applied in order, and each is additive.
+
+**Provisional corrections (GO 2026-12-11, section G).** `0012` to `0014` are unintegrated. `0013` and `0014` were corrected in place for CA4-GPT-003 and CA4-GPT-004: the record version is now `ca-audit-record/0.2-provisional`, and the event policy, `origin` column, `write_record` and schema checks were added. Any database created from an earlier head of this branch must be **recreated** (drop it and apply `0001`–`0014` from scratch), because the migration ledger records the old file digests. There is no in-place upgrade between provisional versions. Every CI `db-integration` run creates a fresh disposable database. It also replays the upgrade path from a baseline database at `0011` to `0014` (`test_platform_tenancy_db`, `test_watch_migration_db`); both pass on the final head ([§15](#ci)).
 
 | Migration | Change |
 |---|---|
 | `0012_job_insert_initial_state.sql` | Table-level `INSERT` on `ca_platform.job` revoked from `ca_platform_app`. Column-level `INSERT` granted only for the caller-supplied columns. A `BEFORE INSERT` trigger refuses any non-initial state, attempts, lease, error or completion (42501) |
-| `0013_platform_audit.sql` | Schema `ca_audit`: `record` (`ca-audit-record/0.1-provisional`, closed event types, SHA-256 chain) and `checkpoint`. `append` is a SECURITY DEFINER function under a chain lock. No UPDATE or TRUNCATE by anyone. DELETE happens only in `purge_before`, which records its boundary first. Job transitions are audited by an `AFTER UPDATE` trigger |
+| `0013_platform_audit.sql` | Schema `ca_audit`: `record` (`ca-audit-record/0.2-provisional`; per-event policy with roles and detail schemas; `origin` of each record; SHA-256 chain) and `checkpoint`. `append` is a SECURITY DEFINER function under a chain lock. No UPDATE or TRUNCATE by anyone. DELETE happens only in `purge_before`, which records its boundary first. Job transitions are audited by an `AFTER UPDATE` trigger |
 | `0014_lifecycle_purge_tombstones.sql` | Schema `ca_lifecycle`: data classes, provisional policies, a minimized tombstone, `mark`, `purge` and an engine-readable tombstone state view. The append-only guards of `evidence_version`, `evidence_binding_record` and `acquisition_batch` are replaced by a guard that still forbids everything except the purge transitions made inside `purge`. Re-delivery of purged content is refused |
 
 ## <a id="findings"></a>5. Finding reproduction and remediation matrix (P0)
@@ -91,11 +93,11 @@ Classes follow the GO: **RD** reproduced defect, **AL** architectural limitation
 | QUEUE-02 | Relay self-asserts publication | MIT | `reconcile_delivery` separates acknowledgement from consumer delivery (AT-19) | Medium: needs consumer ledgers |
 | LOG-01 | Pattern redaction incomplete | MIT | Event-specific allowlists plus redaction (AT-16, AT-17) | Low |
 | LOG-02 | `tenant_ref` stable | AL | Documented as pseudonymous, not anonymous | Low internally; revisit before export |
-| SC-01 | No signature verification | DR | Unsigned provenance recorded as unsigned; signing blocked (TR-06) | Medium |
+| SC-01 | No signature verification | DR | Unsigned provenance recorded as unsigned; a required signature is refused when absent; signature policy shown with ephemeral keys; Cosign blocked (B-12) | Medium |
 | SC-02 | Uninventoried imports | MIT | Existing check, plus the ctypes boundary | Low |
-| CI-01 | Workflow controls unverified | DR | No workflow change in this GO; proposals only ([§14](#blockers)) | Low |
+| CI-01 | Workflow controls unverified | DR | Required jobs unchanged; a non-required advisory job and a read-only scratch evaluation workflow added under the GO of 2026-12-11, both checked by `supply_chain.py check` (read-only token, full-SHA pins, no secrets) | Low |
 | TLS-01 | No verified TLS | **Fixed** | `ssl_context` with CA, chain and hostname verification and a protocol minimum; no fallback (AT-08, AT-08b) | Low in secure mode; development mode is labelled plaintext |
-| AUDIT-01 | No audit log | MIT | `0013` and verifier (AT-18, AT-21) | Medium: no external trusted checkpoint |
+| AUDIT-01 | No audit log | MIT | `0013` and verifier (AT-18, AT-21); per-event role and schema policy and single-snapshot verification (CA4-GPT-003, CA4-GPT-004) | Medium: no external trusted checkpoint |
 | CLOUD-01 | No provider boundary | FO | Out of synthetic scope (CA-PAD-009) | — |
 
 No finding is classified UH. Every specialist requirement from CA-AIR-001 is kept.
@@ -126,11 +128,17 @@ The launcher is `worker/isolation.py`. It is an evaluation prototype and **not**
 2. Sets rlimits (512 MiB address space, CPU seconds, 32 descriptors, 16 MiB per file, no core).
 3. Sets `umask 077`, a parent-death signal and non-dumpable.
 4. Sets `no_new_privs`.
-5. Applies Landlock: read-only interpreter, libraries and adapters directory; read-write only the private working directory; execute only for the interpreter directory and the ELF loader; TCP denied on ABI 4 and later.
+5. Applies Landlock: read-only interpreter, libraries and adapters directory; read-write only the private working directory; execute only on the interpreter file and the ELF loader (CA4-GPT-002); TCP denied on ABI 4 and later; abstract Unix sockets and signals scoped to the adapter on ABI 6 and later.
 6. Applies seccomp: kills foreign-architecture and x32 calls; denies `socket` and `socketpair`, process creation (`clone` without `CLONE_THREAD`, `fork`, `vfork`; `clone3` returns ENOSYS), `ptrace`, `process_vm_*`, `bpf`, `perf_event_open`, `userfaultfd`, `io_uring_setup`, `unshare`, `setns`, `mount` and the key-ring calls.
 7. Verifies the result, then `execve`s the adapter.
 
 Any failure exits 121, which becomes the typed `isolation_unavailable` outcome.
+
+**Hardening for CA-AIR-002:**
+
+- seccomp allows `kill`, `tgkill`, `rt_sigqueueinfo` and `rt_tgsigqueueinfo` only towards the adapter's own pid, and denies `tkill`, `pidfd_open`, `pidfd_send_signal` and `pidfd_getfd`.
+- The runtime enforces a working-directory budget (default 64 MiB and 1,024 entries), polled every 0.1 s. Exceeding it ends the run with the FINAL code `workdir_limit`.
+- Mechanism subsets, used to attribute AT-10 refusals, are refused outside an explicit evaluation policy.
 
 - **Host:** the CI runner (Ubuntu 24.04, x86_64) reported Landlock ABI 8, seccomp, non-root and no capabilities. Where prerequisites are missing, the containment tests are **skipped with the missing list** and never reported as passing. On such hosts the runtime refuses secure-mode execution (AT-11).
 - **Positive controls:** each isolated probe is paired with an unisolated control on the same target. The control shows that the listener, the credential file and the worker's `/proc` entry are reachable without isolation.
@@ -142,7 +150,7 @@ Any failure exits 121, which becomes the typed `isolation_unavailable` outcome.
   - a CPU loop ended by `RLIMIT_CPU` (1 s) within 5 s.
 
   No uncontrolled exhaustion workload runs.
-- **Not provided:** a dedicated OS identity per adapter (this needs a privileged launcher or a pre-created account); aggregate disk quota; specialist escape testing. A setuid bit on the adapter's own file is not prevented. `no_new_privs` makes it ineffective (AT-10 partial).
+- **Not provided:** a dedicated OS identity per adapter (this needs a privileged launcher or a pre-created account); a filesystem disk quota (the budget is polled); specialist escape testing. A setuid bit on the adapter's own file is not prevented. `no_new_privs` makes it ineffective (AT-10 partial).
 
 ## <a id="credentials"></a>8. Credential protection and leakage
 
@@ -155,7 +163,7 @@ Any failure exits 121, which becomes the typed `isolation_unavailable` outcome.
   - printable content.
 
   Every refusal names its check (AT-29, on Linux).
-- **Credential separation.** The runtime and migration credential directories are separate. A runtime process refuses to start when given a migration credential (AT-06).
+- **Credential separation.** The runtime and migration credential directories are separate. A runtime process refuses to start when given a migration credential (AT-06). Directory separation alone is **not** isolation when every role runs as one OS identity (CA4-GPT-006). Secure mode therefore refuses to start when another login role's credential is readable by the process, and it refuses to run as root. With distinct disposable OS users, a role reads only its own credential; this was tested on a disposable runner ([CA-AIR-002](reviews/CA-AIR-002-chatgpt.md)). `bootstrap.per_role_dirs` requires a separate migration directory.
 - **Leakage.** Canaries were tested across environment, adapter results, stderr, API headers, native payloads, database errors, queue and audit events (AT-17). Instrumentation does not change results.
 
 ## <a id="audit"></a>9. Audit and lifecycle verification (P7, P8)
@@ -167,14 +175,15 @@ Any failure exits 121, which becomes the typed `isolation_unavailable` outcome.
 - The verifier recomputes every digest independently in Python:
   - Modification, deletion and reordering are reported at the exact position (AT-18).
   - Tail truncation, rollback and a whole-chain rewrite are **not** detected without a separately trusted checkpoint. They are detected with one. Both behaviours are tested and documented: a chain without an external anchor is **not** described as protection against a privileged rewrite.
-- Retention purge verifies from its recorded boundary (AT-21).
+- Retention purge verifies from its recorded boundary (AT-21). The verifier reads records and boundary in one `REPEATABLE READ` snapshot. A trusted checkpoint older than the retention boundary is reported `checkpoint_unverifiable`, never `intact` (CA4-GPT-004).
+- Each event type has a policy: either it is generated by the database or it is an application assertion. Assertions name the roles that may make them and a schema for their details. Each record carries its `origin` (CA4-GPT-003). The chain shows that records were not altered after writing; **it does not prove that an asserted event is true**.
 - The relay's acknowledgement is distinguished from consumer delivery (AT-19).
 
 **Lifecycle (P8).** Policies are provisional; CA-DEC-005 is Proposed.
 
 - A run must be marked before purge. A run within its retention period cannot be marked.
 - Purge removes every stored payload copy and verifies the result in the same transaction.
-- Replay of a purged run raises `EvidencePurgedByPolicy`. A damaged payload without a tombstone raises `EvidenceCorrupt` (AT-20).
+- Replay of a purged run raises `EvidencePurgedByPolicy`. This is decided by the tombstone, whatever the payload's state: it covers a payload kept for another run, and a run with no evidence (CA4-GPT-005). A damaged payload without a tombstone raises `EvidenceCorrupt` (AT-20).
 - Payloads shared with an unmarked run are kept.
 - The lifecycle role cannot delete or update directly (AT-22).
 - A replay snapshot taken before a concurrent purge stays consistent.
@@ -183,26 +192,20 @@ Any failure exits 121, which becomes the typed `isolation_unavailable` outcome.
 
 ## <a id="tools"></a>10. Tool evaluation and approval records
 
-| Tool | Proposed exact version and source | Licence | Privileges and endpoints | State |
+The E-1 evaluation is recorded in the [tool evaluation record](tool-evaluation-record.md). Summary:
+
+| Tool | Version and pin | Integrity | Gate decision | Executed |
 |---|---|---|---|---|
-| nsjail | `3.6` (github.com/google/nsjail, latest release 2026-03-18); build from the tagged source with its checksum | Apache-2.0 | Needs user namespaces or root; no network | Selection record only; **awaiting version disposition**; not executed |
-| Bubblewrap | Compared on paper | LGPL-2.0-or-later (licence approval outstanding) | setuid or user namespaces | **Not executed** (GO §3 TR-02) |
-| First-party launcher | In repository, standard library | Project licence | Unprivileged; no endpoint | Implemented and tested; evaluation only |
-| pip-audit | `v2.10.1` (github.com/pypa/pip-audit, 2026-06-10); PyPI wheel with hash | Apache-2.0 | Contacts the PyPI/OSV advisory API with package names and versions only | Awaiting disposition; not executed |
-| OSV-Scanner | `v2.7.1` (github.com/google/osv-scanner, 2026-11-09); release binary with checksum | Apache-2.0 | Contacts api.osv.dev | Awaiting disposition; not executed |
-| Gitleaks | `v8.30.1` (github.com/gitleaks/gitleaks, 2026-03-21); release binary with checksum (**proposed for T7**) | MIT | Offline | Awaiting disposition; not executed |
-| Syft | `v1.57.2` (github.com/anchore/syft, 2026-11-16); release binary with checksum | Apache-2.0 | Reads pinned images locally | Awaiting disposition; not executed |
-| Cosign | `v3.1.6` (github.com/sigstore/cosign, 2026-11-25); release binary with checksum | Apache-2.0 | Ephemeral keys only; no Rekor upload | Awaiting disposition; not executed |
+| nsjail | 3.6, commit `f7847553`, kafel `76d0f41b` | Commits verified | Refused: licence (links LGPL-2.1 libnl; 3.6 does not build without it) | No |
+| pip-audit | 2.10.1, wheel `99ef3f60…` | Verified | Refused: licence (certifi MPL-2.0; 4 unknown) | No |
+| OSV-Scanner | 2.7.1, `fb7dab19…` | Verified | Refused: licence | No |
+| Gitleaks | 8.30.1, `551f6fc8…` | Verified | Refused: identity (no main module in the binary's build information) | No |
+| Syft | 1.57.2, `ad92bd3e…` | Verified | Refused: licence | No |
+| Cosign | 3.1.6, `318a99ad…` | Verified | Refused: licence | No |
+| OpenSSL | 3.0.13 (runner) | — | Existing test-only use | Yes (TLS tests; signature-policy tests) |
+| PgBouncer | — | — | Deferred | No |
 
-The versions are each project's latest GitHub release as read through the GitHub API on 2026-12-10. They are proposals for the owner's version-specific disposition, not approvals. Licences, checksums, dependencies and endpoints are to be confirmed from the release itself before any execution. Nothing was downloaded.
-
-**AT-11b comparison.**
-
-| Mechanism | Strengths | Weaknesses | Notes |
-|---|---|---|---|
-| nsjail | Mature; namespaces, cgroups and seccomp-bpf in one tool | Native binary to build and maintain; namespaces may be restricted on Ubuntu 24.04 (AppArmor user-namespace restriction) | — |
-| Bubblewrap | Small; widely used | Similar namespace dependency | Licence approval outstanding |
-| First-party launcher | No dependency; runs unprivileged on the CI runner | No identity change; no cgroups or namespaces; maintained by the project | Preferred as the evaluation baseline until a specialist reviews the options |
+No advisory affects a selected version. The licence refusals are blocker **B-12** ([§14](#blockers)).
 
 ## <a id="artifacts"></a>11. Artifact integrity and SBOM evidence (P10)
 
@@ -240,9 +243,9 @@ The versions are each project's latest GitHub release as read through the GitHub
 | AT-08 | Pass (7 cases) | `test_ca_ms04_tls_db` |
 | AT-08b | Pass (observation recorded) | `test_ca_ms04_db`, `test_ca_ms04_tls_db` |
 | AT-09 | Pass on the CI runner (specialist acceptance outstanding) | `test_ca_ms04_p3_p4` |
-| AT-10 | **Partial**: writes outside the working directory are refused, and so is ptrace of the worker. On this runner, though, the unisolated control was also refused by Yama, so the seccomp rule is not shown separately. A setuid bit can be set but does not elevate | `test_ca_ms04_p3_p4` |
+| AT-10 | Pass on the CI runner, **with attribution**. A target process admits any tracer, so the unisolated control succeeds. `no_new_privs` alone refuses nothing; `no_new_privs` plus seccomp refuses ptrace and signals; `no_new_privs` plus Landlock refuses ptrace and `/proc` reads (and signals at Landlock ABI ≥ 6). The setuid case measures privilege: unisolated `sudo -n id -u` prints `0`, rlimits alone still print `0`, `no_new_privs` prevents the elevation, and full isolation refuses the execution. Each probe is bounded | `test_ca_ms04_p3_p4` |
 | AT-11 | Pass | `test_ca_ms04_p3_p4` |
-| AT-11b | Comparison recorded ([§10](#tools)); prototypes other than the first-party launcher not executed | This record |
+| AT-11b | First-party prototype measured against an unisolated control on 14 bounded probes; nsjail built but **not executed** (licence gate) | [Tool evaluation §3](tool-evaluation-record.md#tr02) |
 | AT-12 | Pass on the CI runner | `test_ca_ms04_p3_p4` |
 | AT-13 | Pass on the CI runner (memory, descriptors, processes, CPU) | `test_ca_ms04_p3_p4` |
 | AT-14 | Pass, with a live PostgreSQL connection, with and without isolation | `test_ca_ms04_descriptor_db`, `test_ca_ms04_p3_p4` |
@@ -254,12 +257,12 @@ The versions are each project's latest GitHub release as read through the GitHub
 | AT-20 | Pass | `test_ca_ms04_audit_lifecycle_db` |
 | AT-21 | Pass | `test_ca_ms04_audit_lifecycle_db` |
 | AT-22 | Pass | `test_ca_ms04_audit_lifecycle_db` |
-| AT-23 | **Blocked** (scanner disposition). Local advisory-evidence states tested instead; that is not AT-23 | `test_evidence` |
-| AT-24 | **Blocked** (Gitleaks disposition) | — |
-| AT-25 | **Partial**: artifact and SBOM alteration rejected by unsigned provenance; signature verification blocked | `test_evidence` |
+| AT-23 | **Blocked** (B-12: pip-audit and OSV-Scanner refused by the licence gate). Separately, and **not AT-23**: the non-required `advisory-evidence` job checks the classifier on 12 synthetic fixtures | `advisory_fixtures.py`, `test_evidence` |
+| AT-24 | **Blocked** (B-12: Gitleaks refused, identity unconfirmed). No history scanned | — |
+| AT-25 | **Partial**: artifact, SBOM and provenance alteration, untrusted signer, invalid signature and a missing required signature are all refused, using ephemeral OpenSSL Ed25519 keys (signature policy). **Cosign signing blocked** (B-12) | `test_evidence`, `test_signing_eval` |
 | AT-26 | Pass (seeded, bounded) | `test_ca_ms04_p12` |
 | AT-27 | Pass | `test_ca_ms04_p12` |
-| AT-28 | **Prepared, not performed** ([review packages](reviews/review-packages.md)) | — |
+| AT-28 | **Outstanding.** ChatGPT review of `31b55ad` received through the owner and reconciled ([CA-AIR-002](reviews/CA-AIR-002-chatgpt.md)); DeepSeek final package prepared, not sent, no response ([review packages §6](reviews/review-packages.md#final)) | — |
 | AT-29 | Pass on Linux (POSIX-only; skipped on Windows development machines) | `test_ca_ms04_p1_p2_p5` |
 | AT-30 | Pass | `test_ca_ms04_db`, `test_ca_ms04_p1_p2_p5` |
 | AT-31 | Pass | `test_ca_ms04_p1_p2_p5` |
@@ -293,10 +296,11 @@ Every expected denial in these tests is paired with a positive control or a prer
 | ID | Item | Needed |
 |---|---|---|
 | B-03, B-04, B-05, B-06 | Security, database/privacy, licensing reviewers and High/Critical risk authority unappointed | Appointments. S-03-01 to S-03-12 stay open |
-| B-07 | Workflow changes: scanner jobs, scratch signing permissions, ruleset coverage | Separate owner approval naming each change. Proposals: (1) a non-required `advisory` job running `evidence.py advisory` on fixture evidence; (2) a scratch workflow with `id-token: write` for keyless Cosign evaluation only |
+| B-07 | **Resolved by the GO of 2026-12-11** for the approved scope: a non-required `advisory-evidence` job and the read-only scratch workflow `ca-ms-04-tool-evaluation`. `id-token: write` was **not** approved and is not used. Ruleset coverage is unchanged | — |
 | B-10 | X-1 to X-6 not executed (private reporting, secret scanning, push protection) | Separate authorization |
-| B-11 | Version-specific dispositions for nsjail, pip-audit, OSV-Scanner, Gitleaks, Syft and Cosign | Owner disposition per version |
-| D-01 | Dedicated OS identity per adapter; cgroup limits; aggregate disk quota | Privileged launcher design and specialist review |
+| B-11 | Version-specific dispositions | **Given** 2026-12-11 (E-1 for six versions) |
+| B-12 | Licence gate refuses all six E-1 tools: MPL-2.0, LGPL-2.1, CC-BY and unknown licences among bundled components; the Gitleaks binary's identity is unconfirmed | Licensing-reviewer or owner decision, component by component ([tool evaluation §2](tool-evaluation-record.md#records)). Until then AT-23, AT-24, TR-05 and the Cosign part of AT-25 stay blocked |
+| D-01 | Dedicated OS identity per adapter; namespaces; cgroup limits; aggregate disk quota (the prototype's working-directory budget is polled, not a quota) | Privileged launcher design and specialist review |
 | D-02 | External trusted audit checkpoint (outside the database) | Design and key/storage decision |
 | D-03 | Verified restore path for purged evidence | CA-DEC-005 disposition |
 | D-04 | Connection pooling (TR-07). It must preserve transaction-local tenant context, refuse session state, and keep TLS verification to the server | Future pooling GO |
@@ -350,3 +354,15 @@ Earlier runs on this branch are part of the record of defects found and fixed, n
 | 48576558939 (`0505b8c`) | — | 8 of 8 succeeded |
 
 The documentation-only commit that adds this section, and the full manual `workflow_dispatch` run on the final head, are listed in the pull request body.
+
+## <a id="hardening"></a>16. Tool evaluation, security review and final hardening (GO 2026-12-11)
+
+| Item | Record |
+|---|---|
+| Reviewed head | `31b55ad8f39c52dc96af77675db66928a20e842d` |
+| ChatGPT AI-assisted review | [CA-AIR-002](reviews/CA-AIR-002-chatgpt.md): six findings plus the AT-10 observations. Each was reproduced or disproved, with failing tests before the fix and passing tests after |
+| Tool evaluation | [Tool evaluation record](tool-evaluation-record.md): integrity verified for all six versions; all six refused execution by the licence gate (B-12) |
+| Workflows | `spike-ci.yml` gains the non-required `advisory-evidence` job only; the required jobs are unchanged. New `ca-ms-04-tool-evaluation.yml`: `contents: read`, no secrets, no `id-token`, no publishing, scratch branch or manual dispatch only |
+| Migrations | Provisional `0013` and `0014` corrected; disposable-database recreation in [§4](#migrations) |
+| DeepSeek | Final pinned package prepared ([review packages §6](reviews/review-packages.md#final)); **not sent; no response**. AT-28 outstanding |
+| Not done | X-1 to X-6 not executed. No real cloud or AI integration, no customer data, no runtime dependency admitted, CA-MS-05 not started, no merge. **No independent security acceptance is claimed** |
