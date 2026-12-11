@@ -134,9 +134,12 @@ class AuditTests(unittest.TestCase):
             self.assertEqual(audit.verify(self.auditor)["status"], "intact")  # NOT detected without an anchor
             self.assertEqual(audit.verify(self.auditor, trusted)["status"], "truncated")
             su.run("INSERT INTO ca_audit.record SELECT * FROM tail")
-            # whole-chain rewrite from the head: recompute the head's digest over altered content
+            # whole-chain rewrite from the head: recompute the head's digest over altered content. The digest
+            # includes the record's origin since the CA4-GPT-003 correction of provisional 0013 (recorded for
+            # review: only the call signature changed; the assertions are unchanged).
             su.run("UPDATE ca_audit.record SET subject = 'rewritten', record_hash = ca_audit.record_digest(seq, "
-                   "record_version, recorded_at, event_type, actor_role, tenant_id, 'rewritten', details, prev_hash) "
+                   "record_version, recorded_at, event_type, origin, actor_role, tenant_id, 'rewritten', details, "
+                   "prev_hash) "
                    "WHERE seq = :s", s=trusted[0])
             self.assertEqual(audit.verify(self.auditor)["status"], "intact")  # NOT detected without an anchor
             self.assertEqual(audit.verify(self.auditor, trusted)["status"], "rewritten")
