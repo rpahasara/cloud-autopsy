@@ -129,6 +129,21 @@ class MigrationClosureTests(unittest.TestCase):
             "JOIN pg_roles r ON r.oid = m.member WHERE o.rolname = 'ca_owner' AND NOT r.rolsuper")
         self.assertEqual(members, [])
 
+    def test_closure_is_not_verified_while_another_role_can_act_as_owner(self):
+        """Added with the correction: an extension of owner authority (simulated here by the superuser, since
+        owner authority itself cannot grant it) keeps the closure unverified, so it is critical, not closed."""
+        migration_window.open_window(self.controller)
+        self.controller.run("GRANT ca_owner TO ca_worker WITH INHERIT FALSE, SET TRUE")
+        try:
+            with self.assertRaises(migration_window.MigrationWindowCritical):
+                migration_window.close_window(self.controller, wait_seconds=0.5)
+            self.assertEqual(migration_window.owner_exposure(self.controller)["owner_members"], 1)
+        finally:
+            self.controller.run("REVOKE ca_owner FROM ca_worker")
+        migration_window.recover(self.controller)
+        self.assertEqual(migration_window.owner_exposure(self.controller),
+                         {"owner_capable": 0, "owner_members": 0, "owner_login": False})
+
     def test_no_new_session_can_log_in_after_closure(self):
         migration_window.open_window(self.controller)
         migration_window.close_window(self.controller)

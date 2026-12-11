@@ -82,25 +82,46 @@ class CanaryTests(unittest.TestCase):  # AT-17
         self.obs = O.Observer(self.lines.append, level="debug")
 
     def test_canaries_in_every_field_of_every_registered_event(self):
-        """Every structured field rejects every canary. Bounded ``text`` fields (operator-facing reasons written
-        by the product's own code) are the documented exception: they pass printable text up to 160 characters,
-        so they rely on redaction and on code review (no value is interpolated into those messages); the
-        secret-formatted canary is redacted there, which the next test checks."""
+        """Every field of every registered event rejects every canary. Until CA-AIR-003 OBS-02 the free-text
+        reasons were excluded here; they are closed vocabularies now, so no field is exempt."""
         for event, schema in O.EVENT_SCHEMAS.items():
             for canary in CANARIES:
-                fields = {name: canary for name, kind in schema.items() if kind != "text"}
+                fields = {name: canary for name in schema}
                 fields.update(extra=canary, details={"value": canary}, stderr=canary, native={"spec": canary})
                 self.obs.log("info", event, **fields)
         self.assertGreater(len(self.lines), len(O.EVENT_SCHEMAS))
         self.assertEqual(leaked(self.lines), [])
 
-    def test_text_fields_are_bounded_and_redacted(self):
+    def test_reason_fields_accept_only_their_vocabulary(self):
+        # Formerly bounded free text (redacted, 160 characters); since CA-AIR-003 OBS-02 a closed vocabulary.
         self.obs.log("error", "configuration_error", role="worker", reason="key " + CANARIES[6])
         self.obs.log("error", "consumer_error", reason="y" * 400)
+        self.obs.log("error", "configuration_error", role="worker", reason="tls_configuration_invalid")
+        self.obs.log("error", "consumer_error", reason="tls_configuration_invalid")  # another event's code
+        self.obs.log("info", "shutdown_requested", reason="sigterm")
         records = [json.loads(line) for line in self.lines]
-        self.assertEqual(records[0]["reason"], O.REDACTED)
-        self.assertEqual(records[1]["reason"], O.INVALID)  # truncated to 256 by redaction, over the 160 bound
+        self.assertEqual([r["reason"] for r in records],
+                         [O.INVALID, O.INVALID, "tls_configuration_invalid", O.INVALID, "sigterm"])
         self.assertEqual(leaked(self.lines), [])
+
+    def test_air003_obs02_every_code_the_roles_raise_is_in_the_vocabulary(self):
+        import re
+        from cloud_autopsy.app import roles
+        source = Path(roles.__file__).read_text(encoding="utf-8")
+        from cloud_autopsy.worker import runtime
+        source += Path(runtime.__file__).read_text(encoding="utf-8")
+        raised = set(re.findall(r'code="([a-z_]+)"', source)) | {"configuration_invalid", "consumer_failed"}
+        raised |= {f"{name}_out_of_range" for name in roles.BOUNDS} | {code for _, code in roles._IDENTITY_CODES}
+        self.assertEqual(raised - O.CONFIGURATION_REASONS - O.CONSUMER_REASONS, set())
+
+    def test_air003_obs02_a_configuration_error_logs_its_code_not_its_message(self):
+        from cloud_autopsy.app import roles
+        lines = []
+        code = roles.main(["worker", "--tenant", "not-a-uuid-hunter2"], environ={}, sink=lines.append)
+        self.assertEqual(code, roles.EXIT_CONFIG)
+        record = [json.loads(line) for line in lines if '"configuration_error"' in line][0]
+        self.assertEqual(record["reason"], "tenant_invalid")
+        self.assertFalse([line for line in lines if "hunter2" in line])
 
     def test_air003_obs02_reasons_do_not_carry_low_or_high_entropy_secrets(self):
         """CA-AIR-003 OBS-02: a reason is the product's own message, but a message that ever interpolates a value

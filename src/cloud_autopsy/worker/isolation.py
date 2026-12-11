@@ -22,7 +22,10 @@ adapter, in the child, the launcher:
    ``socketpair`` (every family, so no TCP, UDP, DNS or Unix-socket database endpoint), process creation
    (``fork``, ``vfork``, ``clone`` without ``CLONE_THREAD``; ``clone3`` reports ENOSYS so threads still
    work), ``ptrace``, ``process_vm_*``, ``bpf``, ``perf_event_open``, ``userfaultfd``, ``io_uring_setup``,
-   ``unshare``, ``setns``, ``mount``, the key-ring calls, ``tkill`` and the pidfd calls fail with EPERM, and
+   ``unshare``, ``setns``, ``mount``, the key-ring calls, ``tkill``, the pidfd calls, and ``memfd_create``,
+   ``memfd_secret`` and ``execveat`` (CA-AIR-003 ISO-01/ISO-03: Landlock mediates paths, so it does not stop
+   executing an anonymous memory file by descriptor; the launcher's own ``execve`` stays allowed) fail with
+   EPERM, and
    ``kill``, ``tgkill`` and the signal-queue calls are allowed only towards the adapter's own process
    (CA4-GPT-002: no signal to the worker or any other process of the same uid, on every Landlock ABI);
 7. verifies what it applied (``PR_GET_NO_NEW_PRIVS``, ``PR_GET_SECCOMP``, a refused socket), then
@@ -65,19 +68,22 @@ ARCHES = {
                    ptrace=101, process_vm_readv=310, process_vm_writev=311, bpf=321, perf_event_open=298,
                    userfaultfd=323, io_uring_setup=425, unshare=272, setns=308, mount=165, keyctl=250,
                    add_key=248, request_key=249, kill=62, tkill=200, tgkill=234, rt_sigqueueinfo=129,
-                   rt_tgsigqueueinfo=297, pidfd_send_signal=424, pidfd_open=434, pidfd_getfd=438),
+                   rt_tgsigqueueinfo=297, pidfd_send_signal=424, pidfd_open=434, pidfd_getfd=438,
+                   memfd_create=319, memfd_secret=447, execveat=322),
     "aarch64": dict(audit=0xC00000B7, socket=198, socketpair=199, clone=220, fork=None, vfork=None, clone3=435,
                     ptrace=117, process_vm_readv=270, process_vm_writev=271, bpf=280, perf_event_open=241,
                     userfaultfd=282, io_uring_setup=425, unshare=97, setns=268, mount=40, keyctl=219,
                     add_key=217, request_key=218, kill=129, tkill=130, tgkill=131, rt_sigqueueinfo=138,
-                    rt_tgsigqueueinfo=240, pidfd_send_signal=424, pidfd_open=434, pidfd_getfd=438),
+                    rt_tgsigqueueinfo=240, pidfd_send_signal=424, pidfd_open=434, pidfd_getfd=438,
+                    memfd_create=279, memfd_secret=447, execveat=281),
 }
 # The ELF program interpreter: execve opens it for execution, so Landlock must allow executing that one file.
 ELF_INTERPRETERS = {"x86_64": "/lib64/ld-linux-x86-64.so.2", "aarch64": "/lib/ld-linux-aarch64.so.1"}
 
 DENIED = ("socket", "socketpair", "fork", "vfork", "ptrace", "process_vm_readv", "process_vm_writev", "bpf",
           "perf_event_open", "userfaultfd", "io_uring_setup", "unshare", "setns", "mount", "keyctl", "add_key",
-          "request_key", "tkill", "pidfd_send_signal", "pidfd_open", "pidfd_getfd")
+          "request_key", "tkill", "pidfd_send_signal", "pidfd_open", "pidfd_getfd", "memfd_create", "memfd_secret",
+          "execveat")
 # Allowed only when the first argument (the target process) is the adapter's own process.
 SELF_ONLY = ("kill", "tgkill", "rt_sigqueueinfo", "rt_tgsigqueueinfo")
 MECHANISMS = ("nnp", "landlock", "seccomp", "rlimits")

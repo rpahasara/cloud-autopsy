@@ -9,7 +9,23 @@ Outside a window ``ca_migrator`` holds no usable privilege: it is ``NOLOGIN`` an
 2. terminates every remaining ``ca_migrator`` backend (``pg_terminate_backend``), because neither
    ``NOLOGIN`` nor ``VALID UNTIL`` ends a session that is already open;
 3. verifies, within a bounded wait, that the role cannot log in, holds no ``ca_owner`` membership and has
-   no backend left, retrying each revocation step inside that wait.
+   no backend left, and that nothing else can act as ``ca_owner`` (``owner_exposure``: no other owner-capable
+   backend, no other member of ``ca_owner``, ``ca_owner`` cannot log in), retrying each step inside that wait.
+
+**Linearization point (CA-AIR-003 MIGRATION-01).** A closure is complete at the controller's verifying
+read that first observes all of: ``ca_migrator`` NOLOGIN (committed), no ``ca_owner`` membership of
+``ca_migrator`` (committed), no ``ca_migrator`` backend, and ``owner_exposure`` all zero. ``close_window``
+returns, and records ``migration_window.closed``, only after that read. From that point no owner-capable
+session exists, a new migrator login is refused by authentication, and a new ``SET ROLE ca_owner`` cannot be
+attempted because no session that could attempt it remains. Before that point, owner authority may still be
+used: a session holding it acts until it is terminated, and a ``SET ROLE ca_owner`` issued between NOLOGIN and
+the revocation succeeds (that session is then terminated like any other). **Effects persist**: objects,
+grants or data that a session created with owner authority while the window was open are not undone by
+closure; closure ends the authority, not what was done with it. ``ca_owner`` holds no ``CREATEROLE`` and the
+migrator has no ``ADMIN`` option, so that authority cannot create roles or memberships that outlive the window
+(tested). Residual race: a migrator connection that passed authentication immediately before NOLOGIN is
+visible in ``pg_stat_activity`` from backend start, so the verifying read counts it; PostgreSQL offers no
+transactional guarantee spanning authentication and that view, so this rests on that ordering, not on a lock.
 
 Failure handling (CA4-GPT-001). Privileges are revoked whenever the controller can do so:
 
@@ -66,6 +82,27 @@ def state(controller):
     return {"login": bool(row[0]), "owner_set": bool(row[1]), "backends": int(row[2])}
 
 
+_OWNER_CAPABLE = ("NOT r.rolsuper AND (r.rolname IN (:m, :o) OR pg_has_role(r.oid, :o, 'SET'))")
+
+
+def owner_exposure(controller):
+    """What could still act as ``ca_owner``, read in one statement (one snapshot) by the controller:
+
+    ``owner_capable``: backends other than the controller whose login role is the migrator, ``ca_owner`` itself,
+    or any non-superuser role that can ``SET ROLE ca_owner``. A session that already ran ``SET ROLE ca_owner``
+    is counted through its login role, which ``pg_stat_activity`` reports whatever the session's current role.
+    ``owner_members``: non-superuser roles other than the migrator that hold any membership of ``ca_owner``
+    (none is created by bootstrap; one appearing means authority was extended). ``owner_login``: whether
+    ``ca_owner`` can log in. Superusers, including the controller, are the trust anchor and are not counted."""
+    row = controller.one(
+        "SELECT (SELECT count(*) FROM pg_stat_activity a JOIN pg_roles r ON r.rolname = a.usename "
+        f"        WHERE a.pid <> pg_backend_pid() AND {_OWNER_CAPABLE}), "
+        "(SELECT count(*) FROM pg_auth_members m JOIN pg_roles o ON o.oid = m.roleid "
+        "        JOIN pg_roles r ON r.oid = m.member WHERE o.rolname = :o AND r.rolname <> :m AND NOT r.rolsuper), "
+        "(SELECT rolcanlogin FROM pg_roles WHERE rolname = :o)", m=MIGRATOR, o=OWNER)
+    return {"owner_capable": int(row[0]), "owner_members": int(row[1]), "owner_login": bool(row[2])}
+
+
 def critical(controller):
     """True while an unverified closure is recorded on the migrator role."""
     row = controller.one("SELECT shobj_description(r.oid, 'pg_authid') FROM pg_roles r WHERE r.rolname = :m",
@@ -117,13 +154,15 @@ def close_window(controller, audit=None, wait_seconds=CLOSE_WAIT_SECONDS, recove
             controller.run(f"ALTER ROLE {MIGRATOR} WITH NOLOGIN")
             if state(controller)["owner_set"]:
                 controller.run(f"REVOKE {OWNER} FROM {MIGRATOR}")
-            rows = controller.run("SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                                  "WHERE usename = :m AND pid <> pg_backend_pid()", m=MIGRATOR)
+            rows = controller.run("SELECT pg_terminate_backend(a.pid) FROM pg_stat_activity a "
+                                  "JOIN pg_roles r ON r.rolname = a.usename "
+                                  f"WHERE a.pid <> pg_backend_pid() AND {_OWNER_CAPABLE}", m=MIGRATOR, o=OWNER)
             terminated += sum(1 for (ok,) in rows if ok)
-            after = state(controller)
-            if not after["login"] and not after["owner_set"] and after["backends"] == 0:
-                break
-            failure = MigrationWindowError(f"the migration window did not close: {after}")
+            after, exposure = state(controller), owner_exposure(controller)
+            if (not after["login"] and not after["owner_set"] and after["backends"] == 0
+                    and exposure == {"owner_capable": 0, "owner_members": 0, "owner_login": False}):
+                break  # the linearization point (see the module documentation)
+            failure = MigrationWindowError(f"the migration window did not close: {after}, {exposure}")
         except Exception as exc:  # noqa: BLE001 - retried within the bounded wait, then critical
             failure = exc
         if time.monotonic() >= deadline:

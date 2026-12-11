@@ -321,11 +321,12 @@ class AdversarialReviewContainmentTests(unittest.TestCase):
     def test_air003_iso01_attribution(self):
         """Which mechanism refuses: Landlock (paths) does not mediate an anonymous memory file, seccomp does."""
         results = {}
-        for name, chosen in (("nnp+landlock+rlimits", ("nnp", "landlock", "rlimits")), ("seccomp", ("seccomp",))):
+        subsets = (("nnp+landlock+rlimits", ("nnp", "landlock", "rlimits")), ("nnp+seccomp", ("nnp", "seccomp")))
+        for name, chosen in subsets:  # seccomp is applied only with no_new_privs (unprivileged filter)
             outcome, report = probe({"exec_memfd": "fd"}, isolation=evaluation(*chosen))
             results[name] = report.get("exec") if report else outcome.status
         print(f"\nCA-AIR-003 ISO-01 attribution: {results}", file=sys.stderr)
-        self.assertTrue(str(results["seccomp"]).startswith("denied:memfd_create"), results)
+        self.assertTrue(str(results["nnp+seccomp"]).startswith("denied:memfd_create"), results)
 
     def test_gpt002_a_file_written_in_the_working_directory_cannot_be_executed(self):
         control, _ = probe({"exec_written": True}, isolation=None)

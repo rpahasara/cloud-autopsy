@@ -94,18 +94,23 @@ APPROVED_ENTRY_POINTS = {e.name: e for e in (
 
 
 class RuntimeConfigError(RuntimeError):
-    """The entry-point table or a request is outside what the runtime will execute."""
+    """The entry-point table or a request is outside what the runtime will execute. ``code`` is a fixed
+    identifier safe to log (CA-AIR-003 OBS-02); the message is not logged."""
+
+    def __init__(self, message, code="runtime_configuration_invalid"):
+        super().__init__(message)
+        self.code = code
 
 
 def _check_entry(entry):
     script = os.path.realpath(entry.script)
     if os.path.dirname(script) != os.path.realpath(ADAPTERS_DIR) or not script.endswith(".py"):
-        raise RuntimeConfigError("entry point script must be a .py file directly inside worker/adapters")
+        raise RuntimeConfigError("entry point script must be a .py file directly inside worker/adapters", code="entry_point_invalid")
     if not os.path.isfile(script):
-        raise RuntimeConfigError("entry point script does not exist")
+        raise RuntimeConfigError("entry point script does not exist", code="entry_point_invalid")
     for arg in entry.args:
         if not isinstance(arg, str) or not arg.replace("_", "").isalnum() or not arg.isascii():
-            raise RuntimeConfigError("entry point arguments must be fixed ASCII words")
+            raise RuntimeConfigError("entry point arguments must be fixed ASCII words", code="entry_point_invalid")
     return script
 
 
@@ -331,19 +336,19 @@ class AdapterRuntime:
         ``isolation.DEFAULT_POLICY``. With a policy, every mechanism must be present (fail closed)."""
         if isolation is not None:
             if allow_unsupported_platform:
-                raise RuntimeConfigError("isolation refuses the unsupported-platform escape hatch")
+                raise RuntimeConfigError("isolation refuses the unsupported-platform escape hatch", code="unsupported_platform_refused")
             report = ISO.check()
             if not report["available"]:
-                raise RuntimeConfigError("isolation_unavailable: missing " + ",".join(report["missing"]))
+                raise RuntimeConfigError("isolation_unavailable: missing " + ",".join(report["missing"]), code="isolation_unavailable")
             self.isolation_report = report
         self._isolation = None if isolation is None else dict(ISO.DEFAULT_POLICY, **isolation)
         if os.name not in SUPPORTED_PLATFORMS and not allow_unsupported_platform:
             raise RuntimeConfigError("the adapter runtime supports POSIX only: process-tree termination is not "
-                                     "implemented on this platform (local development may opt in explicitly)")
+                                     "implemented on this platform (local development may opt in explicitly)", code="platform_unsupported")
         table = dict(APPROVED_ENTRY_POINTS if entry_points is None else entry_points)
         for name, entry in table.items():
             if name != entry.name:
-                raise RuntimeConfigError("entry point table key must equal the entry name")
+                raise RuntimeConfigError("entry point table key must equal the entry name", code="entry_point_invalid")
             _check_entry(entry)
         self._entries = table
 
@@ -351,9 +356,9 @@ class AdapterRuntime:
         """Run ``job`` with an approved entry point and return a typed, validated ``RunReport``."""
         entry = self._entries.get(entry_name)
         if entry is None:
-            raise RuntimeConfigError("entry point is not approved")
+            raise RuntimeConfigError("entry point is not approved", code="entry_point_unapproved")
         if entry.adapter_id != job.document["adapter_id"]:
-            raise RuntimeConfigError("entry point does not implement the job's adapter")
+            raise RuntimeConfigError("entry point does not implement the job's adapter", code="entry_point_mismatch")
         outcome = run_process(entry, canonical.canonical_bytes(job.document),
                               timeout_ms=job.limits["max_runtime_ms"], max_output_bytes=job.limits["max_output_bytes"],
                               isolation=self._isolation)
