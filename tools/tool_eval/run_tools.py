@@ -458,14 +458,25 @@ def sbom(args):
     with tempfile.TemporaryDirectory() as tmp:
         for label, source, extra in (("image", args.image, ["--platform", args.platform]),
                                      ("source", f"dir:{ROOT}", ["--exclude", "./.git"])):
-            done = run([record["binary"], "scan", source, *extra, "-o", "cyclonedx-json@1.6", "-q"], timeout=1200,
+            cdx, native = Path(tmp) / f"{label}.cdx.json", Path(tmp) / f"{label}.syft.json"
+            done = run([record["binary"], "scan", source, *extra, "-o", f"cyclonedx-json@1.6={cdx}",
+                        "-o", f"syft-json={native}", "-q"], timeout=1200,
                        env={"SYFT_CHECK_FOR_APP_UPDATE": "false", "TMPDIR": tmp})
             scan = {"source": source, "options": extra, "exit": done.returncode,
                     "stderr_tail": done.stderr.decode("utf-8", "replace")[-600:]}
             if done.returncode == 0:
-                doc = json.loads(done.stdout)
-                scan.update(sbom_sha256=hashlib.sha256(done.stdout).hexdigest(), sbom_bytes=len(done.stdout),
+                raw = cdx.read_bytes()
+                doc = json.loads(raw)
+                src = json.loads(native.read_bytes()).get("source", {})
+                meta = src.get("metadata", {})
+                scan["scanned_source"] = {"type": src.get("type"), **{k: meta.get(k) for k in (
+                    "userInput", "imageID", "manifestDigest", "mediaType", "architecture", "os", "repoDigests",
+                    "imageSize") if k in meta}}
+                scan.update(sbom_sha256=hashlib.sha256(raw).hexdigest(), sbom_bytes=len(raw),
+                            syft_json_sha256=hashlib.sha256(native.read_bytes()).hexdigest(),
                             **summarise_sbom(doc), comparison=compare_with_reference(doc, reference, label))
+                scan["non_os_packages"] = sorted(f"{c.get('purl')}" for c in doc.get("components", [])
+                                                 if c.get("purl") and not c["purl"].startswith("pkg:deb/"))[:40]
                 if label == "image":
                     deb = [c for c in doc.get("components", []) if (c.get("purl") or "").startswith("pkg:deb/")]
                     scan["os_packages"] = {"deb": len(deb), "deb_with_licence": sum(bool(_licences(c)) for c in deb),
