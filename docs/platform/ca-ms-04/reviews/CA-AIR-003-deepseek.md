@@ -2,6 +2,8 @@
 
 **Status: RECORDED; EACH FINDING REPRODUCED OR DISPROVED BY A TEST; CORRECTIONS ON THE DRAFT BRANCH; NOT A SPECIALIST REVIEW.** This records an **AI-assisted review** produced with DeepSeek, an AI system. DeepSeek is not a human specialist, not an independent reviewer and not an approval authority (F-2 Amendment A). Its findings are claims to test. The reconciliation was prepared by Claude, another AI system; agreement between two AI systems is not verification. No finding is reported as resolved by this record; each disposition below is proposed for owner review.
 
+
+**Owner disposition (2026-12-11).** The owner accepted this reconciliation's direction for final internal engineering review (GO "CA-MS-04 final Syft evaluation and acceptance preparation", section C). AT-28 is recorded as performed. That is not independent security acceptance, and it does not mean every architectural limitation is resolved.
 ## <a id="record"></a>1. Review record
 
 | Field | Value |

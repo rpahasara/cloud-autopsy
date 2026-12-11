@@ -17,7 +17,7 @@
 
 ## <a id="records"></a>2. Tool records and gate decisions
 
-Final gate run: see [implementation record §15](implementation-record.md#ci). Integrity was verified for every artifact.
+**Historical table (first gate run, before B-12 was disposed).** Its "Gate decision" and "Executed" columns are **not the current status**; the current decisions are in [§6.1](#b12-components) and TR-05 in [§6.7](#b12-tr05). Integrity was verified for every artifact.
 
 | Tool | Tag → commit | Artifact and SHA-256 (verified on download) | Licence (project) | Bundled components | Gate decision | Executed |
 |---|---|---|---|---|---|---|
@@ -82,7 +82,7 @@ None of pip-audit, OSV-Scanner, Gitleaks or Syft was executed, because the gate 
 
 - **AT-23 (advisory scanning) is blocked.** What runs instead is clearly separate: the non-required `advisory-evidence` job classifies 12 deterministic synthetic fixtures (vulnerable, clean, unavailable source, failed scan, stale, mismatched inventory and malformed). Every case is classified as specified, and only the clean synthetic fixture can report `no_known_findings_in_scanned_scope`. **That job is not a security scan.** The repository's own advisory status remains `no_evidence`, which the job asserts is not reported as success.
 - **AT-24 (secret history scanning) is blocked.** No synthetic history was scanned, and no repository history was scanned.
-- **TR-05 (image SBOM) is not performed.** No image was pulled and no image SBOM was compared with the source SBOM.
+- **TR-05 (image SBOM) was not performed in that run.** No image was pulled and no image SBOM was compared with the source SBOM. *Current status: performed after the owner's exact-component disposition ([§6.7](#b12-tr05)).*
 
 ## <a id="signing"></a>5. TR-06: signature policy (Cosign refused; OpenSSL alternative)
 
@@ -101,11 +101,11 @@ The provenance record (artifact digest and source SBOM digest) is signed as cano
 | Corrupted signature | Refused |
 | Missing signature where one is required | Refused; accepted only when not required |
 
-**This is not Cosign evidence and not signed provenance for any release.** The Cosign part of AT-25 stays blocked on B-12.
+**This is not Cosign evidence and not signed provenance for any release.** In that run the Cosign part of AT-25 was blocked on B-12. *Current status: performed offline under the exception ([§6.6](#b12-at25)).*
 
 ## <a id="b12"></a>6. Evaluation under the B-12 exception (second GO, 2026-12-11)
 
-Evidence: scratch workflow run **48762255456** on `bcdc8a5` (all eight jobs succeeded), after a first run 48761138297 on `e66f867` whose three failures are described below. Every job gates its own tool first; execution goes only through [`run_tools.py`](../../../tools/tool_eval/run_tools.py), which refuses unless the gate permitted it.
+Evidence: scratch workflow run **48762255456** on `bcdc8a5` (all eight jobs succeeded) and, for TR-05 after the owner's exact-component disposition, run **48768271011** on `2574883` (all eight jobs succeeded, no skipped steps), after a first run 48761138297 on `e66f867` whose three failures are described below. Every job gates its own tool first; execution goes only through [`run_tools.py`](../../../tools/tool_eval/run_tools.py), which refuses unless the gate permitted it.
 
 ### <a id="b12-components"></a>6.1 Component-level licence and identity reconciliation
 
@@ -119,14 +119,14 @@ Each component that was unknown in the previous run was resolved from **exact-ve
 | No snapshot entry | `STARRY-S/zip@v0.2.1` | BSD-3-Clause, licence file at the exact version |
 | Multi-licence modules | `spdx/tools-golang` (`(Apache-2.0 OR GPL-2.0-or-later) AND CC-BY-4.0`), `opencontainers/go-digest` (`Apache-2.0 AND CC-BY-SA-4.0`), `modelcontextprotocol/go-sdk` (`(Apache-2.0 AND MIT) AND CC-BY-4.0`), `cyphar/filepath-securejoin` (`BSD-3-Clause AND MPL-2.0`) | Expressions evaluated with AND/OR precedence; the CC and MPL parts fall under the exception |
 | Gitleaks main module (`command-line-arguments`) | `zricethezav/gitleaks/v8@(devel)` | MIT, counted only once identity is established |
-| **Unresolved policy class** | `github.com/xi2/xz@v0.0.0-20171230120015-48954b6210f8` (in Syft) | A **public-domain dedication**: identified, but neither on the permitted list nor in the four families of the exception. **Owner ruling needed; Syft stays blocked** |
+| **Identified public-domain dedication** | `github.com/xi2/xz@v0.0.0-20171230120015-48954b6210f8` (in Syft) | A public-domain dedication: identified, but neither on the permitted list nor in the four families of the exception. Blocked Syft until the **owner's exact-component disposition** ([§6.7](#b12-tr05)); not classified as CC0-1.0, the Unlicense or any other standardized licence |
 
 | Tool | Components | Permitted | Under the exception | Blocking | Decision |
 |---|---|---|---|---|---|
 | pip-audit 2.10.1 | 28 (hash-locked) | 27 | certifi 2026.11.20 (MPL-2.0) | — | evaluation permitted under the exception |
 | OSV-Scanner 2.7.1 | 189 | 185 | 4 (MPL-2.0 part, CC-BY-4.0, CC-BY-SA-4.0) | — | evaluation permitted under the exception |
 | Gitleaks 8.30.1 | 66 | 61 | 5 MPL-2.0 (HashiCorp modules) | — (with identity evidence; refused for identity without it) | evaluation permitted under the exception |
-| Syft 1.57.2 | 296 | 283 | 12 | `xi2/xz` (public-domain dedication) | **refused: licence** |
+| Syft 1.57.2 | 296 | 283 | 12, then 13 with `xi2/xz` | `xi2/xz` in run 48762255456; none after the owner's disposition | refused: licence; then **evaluation permitted under the exception** (run 48768271011) |
 | Cosign 3.1.6 | 255 | 244 | 11 (10 MPL-2.0, 1 CC-BY-SA-4.0) | — | evaluation permitted under the exception |
 | nsjail 3.6 (source build `2a740ac1…`) | 6 (+ platform runtime) | 4 | libnl-3, libnl-route-3 (LGPL-2.1-only, dynamically linked) | — | evaluation permitted under the exception |
 
@@ -185,9 +185,40 @@ Cosign 3.1.6 ran inside a network namespace with no interfaces (`sudo unshare --
 
 The first run failed before signing, because `sudo` dropped the key password from the environment; only that variable list was changed. The OpenSSL evaluation of [§5](#signing) remains separate evidence. Unsigned development artifacts, signed synthetic evaluation artifacts and production-release provenance stay distinct; no release was signed and no key was published.
 
-### <a id="b12-tr05"></a>6.7 TR-05: image SBOM
+### <a id="b12-tr05"></a>6.7 TR-05: image SBOM (performed, evaluation only)
 
-**Not performed.** Syft stays refused by the gate (`xi2/xz`, public-domain dedication). The job is in place: on a permitted decision it produces SBOMs of the digest-pinned PostgreSQL image already used by CI and of the source tree, and compares them with [`supply-chain/sbom.cdx.json`](../../../supply-chain/sbom.cdx.json).
+**Owner disposition (GO "CA-MS-04 final Syft evaluation and acceptance preparation", 2026-12-11, section A).** `github.com/xi2/xz` at `v0.0.0-20171230120015-48954b6210f8` is classified as an **identified public-domain dedication** (`LicenseRef-public-domain-dedication`), not as CC0-1.0, the Unlicense or any other standardized licence. Authoritative licence: <https://github.com/xi2/xz/blob/48954b6210f8/LICENSE>, git blob `b56f2e6a2ca4e686c1a1a32d401fea5ff0ea6ab3` (re-read through the GitHub API on 2026-12-11; blob and text match). It is approved **only as that exact component, at that version, for evaluating Syft 1.57.2**, in the `e1-evaluation` scope, under the ten B-12 conditions ([F-2 §5.3](governance-amendment-f2.md#b12-amendment)). This grants no permission for other public-domain dedications or unidentified licences, and no admission, redistribution, shipped-dependency approval or legal acceptance. The gate enforces it from `tools.json` `evaluation_exception.exact_components`. Tests show it is refused for another tool, scope, version, component or classification ([`test_tool_eval.py`](../../../tools/supply_chain/test_tool_eval.py)).
+
+**Gate (run 48768271011, job `image-sbom`).** Integrity: archive `syft_1.57.2_linux_amd64.tar.gz` SHA-256 `ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b` (31,486,443 bytes); binary `17cc40c1e40dbfdeb8c84b6d9928909bceb793f22e8a8023ef408625f1d96ec5`. Identity: build information names `github.com/anchore/syft` `v1.57.2`, `vcs.revision` `1a72047fd46c72e0a12ee77e24b23d2316753d08` (the pinned tag commit), `vcs.modified=false`, go1.27.3; `syft version` reports the same. Licences: 296 components, 283 permitted, 13 under the exception (10 MPL-2.0 or with an MPL part, 2 Creative Commons expressions, `xi2/xz` by exact approval), **none blocking**. Decision: `evaluation_permitted_under_exception`.
+
+**Scans.** Format CycloneDX JSON **1.6** (`cyclonedx-json@1.6`) plus Syft's native JSON for the source metadata. Nothing was published; the SBOMs stayed in the runner, and only their digests and summaries are recorded.
+
+| | Image | Source tree | Inventory-derived reference |
+|---|---|---|---|
+| Input | `docker.io/library/postgres:18.6-trixie@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42` (the index digest used by `db-integration`), pulled from the registry | `dir:` checkout of `2574883`, `.git` excluded | [`supply-chain/sbom.cdx.json`](../../../supply-chain/sbom.cdx.json) |
+| Platform | `linux/amd64`, manifest `sha256:e923a22ac074261dd73970c57edf659475bf0497cb9456f17d98ed7cdd3ca913` (OCI manifest), image ID `sha256:8bca9649e52d948114ccc8164b55b7ab26b64e729893e420114bb5c87bf7c7cc`, 456,680,169 bytes | — | — |
+| Components | 7,482: 145 Debian packages, 4 Go modules, 1 operating system, 7,332 files | 15: 5 PyPI, 6 GitHub Actions references, 4 files | 16 |
+| With licence metadata | 146 (all 145 Debian packages and the OS entry) | **0** | 16 |
+| Dependency relationships | 132 | 0 | 0 |
+| SBOM SHA-256 (this run) | `614e5f4ef51b98e000101c081e19e6669f8e83eb27bf6f1ecd65ecf10a67d366` (2,408,313 bytes) | `24d2a18323901977f19818ebf501d3cee3c10f5db8f3c1baded8a3a5ab8515b5` (13,432 bytes) | `0d8a3546d975ac783f94ac432ce718c59056550ec33643610b8c360740c6157d` (LF) |
+| Errors | none (exit 0, empty stderr) | none | — |
+
+**Comparison with the inventory-derived SBOM.** Matching is by package URL type and name, then version.
+
+| Inventory component | In the image SBOM | In the source SBOM | Why |
+|---|---|---|---|
+| `pg8000` 1.31.6 (direct) | absent | same version | The image does not contain the driver; the source scan reads `requirements-db.txt` |
+| `scramp` 1.5.0, `asn1crypto` 1.5.1, `python-dateutil` 2.9.0.post0, `six` 1.17.0 (transitive, by the inventory's purposes) | absent | same version | As above. **Direct and transitive are not distinguished by Syft**: a requirements file has no graph, so all five appear as peers with no relationships. Only the inventory records which is direct |
+| `actions/checkout` v4.2.2, `actions/setup-python` v5.6.0 | absent | found, three times each (once per workflow), by tag | Syft records the tag; the inventory pins the commit. Same release, but the scan does not verify the pin |
+| `postgres` 18.6-trixie | the scan subject, decomposed into its packages | absent | The inventory lists the image as one component; the image SBOM lists its contents |
+| `kindest/node`, `registry.k8s.io/pause` (2), `docker.io/library/python` | not scanned | absent | Other images, referenced in workflows and kind configurations; not scanned in this evaluation |
+| CPython, kind, kubectl, GitHub-hosted runner | — | — | Platform entries without a package URL; not comparable |
+
+**Additional components.** The image SBOM has 149 package components the inventory does not list. 145 are Debian packages of the image's operating system (Debian 13; PostgreSQL itself as `postgresql-18` `18.6-1.pgdg13+2`, with the client, JIT and common packages). 4 are Go modules from `gosu` 1.19.0 (with Go standard library 1.24.6, `golang.org/x/sys` v0.1.0 and `moby/sys/user` v0.1.0). The inventory does not list them because it records what the project pins, a CI-only image by digest, not the image's contents. **This difference is expected and is not a defect.** The source SBOM has no component that the inventory lacks. `tools/tool_eval/pip-audit.lock` (the evaluation tool's own lock) was not catalogued, because its file name does not match Syft's requirements patterns.
+
+**Licence metadata.** In the image, every Debian package carries licence data from its copyright file. The most frequent are GPL-2.0-only (90), GPL-2.0-or-later (78), BSD-3-Clause (56), GPL-3.0-only (51), LGPL-2.1-only (49) and GPL-3.0-or-later (49); packages often list several. These are the licences of a CI-only database image used unmodified for testing; they are not a licence review and do not change the image's inventory disposition. The source SBOM has **no** licence data (nothing is installed), so the inventory's reviewed licence entries are the only source for those components.
+
+**Limitations.** Each SBOM is a list of components and versions. It **does not show that any component is free of vulnerabilities**, and no advisory database was consulted here. The SBOMs are not reproducible byte for byte: the run on `51be23a` (48768089208) produced different digests (`19c7bf9d…`, `d31ac23a…`) for the same content, because CycloneDX output carries a serial number and a timestamp. One platform (`linux/amd64`) was scanned. Debian licence data comes from Syft's reading of copyright files, not from a licence review. Other CI images were not scanned. This is E-1 evidence: Syft is not admitted, and the SBOMs are not release SBOMs.
 
 ### <a id="b12-tr02"></a>6.8 TR-02: nsjail compared with the first-party prototype (observed)
 
