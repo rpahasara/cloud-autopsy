@@ -119,4 +119,22 @@ Directory separation under one uid is **not** credential isolation; only distinc
 
 ## <a id="after"></a>4. After-fix evidence
 
-Filled from the CI run of the fix head; see the [implementation record §15](../implementation-record.md#ci).
+**After:** pull-request run **48711440072** on `86d6a44`, all 9 jobs succeeded.
+
+- `db-integration` (job 149735462563): 224 PostgreSQL tests passed, none skipped. That includes the 23 CA-AIR-002 database tests.
+- `offline-checks` (job 149735462622): every containment and AT-10 test ran and passed. The skips are Windows-only cases, the off-POSIX credential refusal, one database-mode CLI case, and the two distinct-identity tests, which need root.
+- The two distinct-identity tests ran and passed in the scratch workflow's `privileged-identity` job (run 48711745569, job 149736487640), using disposable OS users.
+
+Two defects found during the fix phase were in my own code and tests, not in the findings:
+
+- The thread probe died without a report. The probe now reports the refusal.
+- A privileged-rewrite simulation called the old digest signature. That test now follows the corrected signature, and its assertions are unchanged.
+
+**Observations printed by the tests (run 48711440072):**
+
+| Test | Observation |
+|---|---|
+| AT-10 attribution | Target admits any tracer. `nnp` only: ptrace, signal and `/proc/<pid>/environ` all **allowed**. `nnp+seccomp`: ptrace and signal **EPERM**, environ allowed. `nnp+landlock` (ABI 8): ptrace and signal **EPERM**, environ **EACCES** |
+| AT-10 setuid | Unisolated `sudo -n id -u` printed `0` (so the probe can measure elevation). With rlimits only it was still `0`; with `nnp` it did not elevate; full isolation refused the execution (EACCES) |
+| CA4-GPT-002 threads | 6 of 200 threads under a 256 MiB address space (`denied:MemoryError`) |
+| TR-02 probes | See the [tool evaluation record §3](../tool-evaluation-record.md#tr02) |
