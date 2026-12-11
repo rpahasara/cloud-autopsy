@@ -16,8 +16,11 @@ signing key leaves the temporary directory it was made in, and nothing is publis
   provenance record (which binds artifact and SBOM digests) signed and verified with no transparency log, no
   signing service and no OIDC, optionally inside a network namespace with no interfaces. Negative cases:
   altered artifact, altered SBOM, altered record, wrong signer, invalid signature, missing signature.
-* ``sbom`` (TR-05, Syft): SBOMs of the digest-pinned PostgreSQL image already used by CI and of the source tree,
-  compared with ``supply-chain/sbom.cdx.json``.
+* ``sbom`` (TR-05, Syft): CycloneDX 1.6 SBOMs of the digest-pinned PostgreSQL image already used by CI (one
+  platform) and of the source tree, compared with the inventory-derived ``supply-chain/sbom.cdx.json``: coverage
+  by package type, reference components found or missing, additional components, direct versus transitive,
+  operating-system packages and licence metadata, with the SHA-256 of every SBOM. The SBOMs stay in the runner;
+  the summary is printed. An SBOM lists components; it does not show that they are free of vulnerabilities.
 """
 
 import argparse
@@ -359,24 +362,128 @@ def _corrupt_signature(doc):
 
 # ------------------------------------------------------------------------------------------------ TR-05
 
+# Inventory components that pg8000 pulls in (dependency-inventory.json records each one's purpose); pg8000 is
+# the only direct database dependency. A requirements file carries no graph, so a scanner cannot know this.
+TRANSITIVE_BY_INVENTORY = {"scramp", "asn1crypto", "python-dateutil", "six"}
+
+
+def _purl_key(purl):
+    """(type, namespace/name, version) from a purl, qualifiers and subpaths dropped; names lower-cased."""
+    if not purl or not purl.startswith("pkg:"):
+        return None
+    body = purl[4:].split("?", 1)[0].split("#", 1)[0]
+    kind, _, rest = body.partition("/")
+    name, _, version = rest.rpartition("@") if "@" in rest else (rest, "", "")
+    return kind, name.lower().replace("_", "-"), version.replace("%3A", ":")
+
+
+def _licences(component):
+    out = []
+    for entry in component.get("licenses", []):
+        lic = entry.get("license", {})
+        out.append(entry.get("expression") or lic.get("id") or lic.get("name") or "?")
+    return out
+
+
+def summarise_sbom(doc):
+    comps = doc.get("components", [])
+    by_purl_type, by_type, with_licence = {}, {}, 0
+    for c in comps:
+        key = _purl_key(c.get("purl"))
+        kind = key[0] if key else "(no purl)"
+        by_purl_type[kind] = by_purl_type.get(kind, 0) + 1
+        by_type[c.get("type", "?")] = by_type.get(c.get("type", "?"), 0) + 1
+        with_licence += bool(_licences(c))
+    meta = doc.get("metadata", {}).get("component", {})
+    return {"bomFormat": doc.get("bomFormat"), "specVersion": doc.get("specVersion"),
+            "components": len(comps), "by_purl_type": dict(sorted(by_purl_type.items())),
+            "by_component_type": dict(sorted(by_type.items())), "with_licence_metadata": with_licence,
+            "dependency_entries": len(doc.get("dependencies", [])),
+            "subject": {k: meta.get(k) for k in ("type", "name", "version")},
+            "subject_properties": {p["name"]: p["value"] for p in meta.get("properties", [])
+                                   if p["name"].startswith("syft:image") and ":labels:" not in p["name"]}}
+
+
+def compare_with_reference(doc, reference, label):
+    """Matches by purl (type, name, version); for the image scan the reference's single container component is
+    compared with the scanned subject, since an image SBOM decomposes that one component into packages."""
+    found = {}
+    for c in doc.get("components", []):
+        key = _purl_key(c.get("purl"))
+        if key:
+            found.setdefault((key[0], key[1]), []).append((key[2], _licences(c)))
+    rows = []
+    for c in reference.get("components", []):
+        key = _purl_key(c.get("purl"))
+        row = {"name": c["name"], "version": c.get("version"), "reference_licence": _licences(c),
+               "usage_scope": next((p["value"] for p in c.get("properties", []) if p["name"] == "ca:usage-scope"),
+                                   None)}
+        if key is None:
+            row["result"] = "not comparable (inventory entry has no purl: platform or runner)"
+        elif key[0] == "pypi":
+            hits = found.get(("pypi", key[1]), [])
+            versions = sorted({v for v, _ in hits})
+            row["relationship_in_inventory"] = "transitive" if key[1] in TRANSITIVE_BY_INVENTORY else "direct"
+            row["result"] = ("found at the same version" if key[2] in versions else
+                             f"found at other versions {versions}" if versions else "not found")
+            row["scanner_licence"] = sorted({x for _, lic in hits for x in lic})
+        elif key[0] == "docker" and label == "image" and key[1].endswith("postgres"):
+            row["result"] = "scanned as the image subject (decomposed into its packages)"
+        else:
+            hits = found.get((key[0], key[1]), [])
+            row["result"] = (f"found (versions {sorted({v for v, _ in hits})})" if hits else
+                             "not found (not represented in this scan)")
+        rows.append(row)
+    ref_keys = {(_purl_key(c.get("purl")) or ("", "", ""))[:2] for c in reference.get("components", [])}
+    additional = sorted(f"{k[0]}:{k[1]}" for k in found if k not in ref_keys)
+    return {"reference_rows": rows, "additional_count": len(additional),
+            "additional_by_type": {t: sum(a.startswith(t + ":") for a in additional)
+                                   for t in sorted({a.split(":", 1)[0] for a in additional})},
+            "additional_sample": additional[:60]}
+
+
 def sbom(args):
     record = gated(args.gate, "syft")
-    reference = json.loads((ROOT / "supply-chain" / "sbom.cdx.json").read_text(encoding="utf-8"))
-    ref_names = {c.get("name") for c in reference.get("components", [])}
-    out = {}
-    for label, source in (("image", args.image), ("source", f"dir:{ROOT}")):
-        done = run([record["binary"], "scan", source, "-o", "cyclonedx-json", "-q"], timeout=900)
-        if done.returncode:
-            out[label] = {"exit": done.returncode, "stderr_tail": done.stderr.decode("utf-8", "replace")[-300:]}
-            continue
-        doc = json.loads(done.stdout)
-        names = {c.get("name") for c in doc.get("components", [])}
-        out[label] = {"components": len(doc.get("components", [])), "sha256": hashlib.sha256(done.stdout).hexdigest(),
-                      "in_reference": len(names & ref_names), "not_in_reference": len(names - ref_names)}
-        print(f"TR-05 syft {label} {source}: {out[label]}")
-    out["reference_components"] = len(ref_names)
-    _write(args.out, {"tool": "syft", "version": record["version"], "results": out})
-    return 0 if all("components" in v for k, v in out.items() if isinstance(v, dict)) else 1
+    ref_path = ROOT / "supply-chain" / "sbom.cdx.json"
+    reference = json.loads(ref_path.read_text(encoding="utf-8"))
+    version = run([record["binary"], "version", "-o", "json"], timeout=60)
+    out = {"tool": "syft", "version": record["version"], "artifact_sha256": record.get("sha256_actual"),
+           "binary_sha256": record.get("member_sha256"),
+           "syft_version_report": json.loads(version.stdout) if version.returncode == 0 else None,
+           "gate_decision": record["decision"], "gate_under_exception": record.get("under_exception"),
+           "reference": {"path": str(ref_path.relative_to(ROOT)),
+                         "sha256_lf": hashlib.sha256(ref_path.read_bytes().replace(b"\r\n", b"\n")).hexdigest(),
+                         **summarise_sbom(reference)},
+           "scans": {}}
+    with tempfile.TemporaryDirectory() as tmp:
+        for label, source, extra in (("image", args.image, ["--platform", args.platform]),
+                                     ("source", f"dir:{ROOT}", ["--exclude", "./.git"])):
+            done = run([record["binary"], "scan", source, *extra, "-o", "cyclonedx-json@1.6", "-q"], timeout=1200,
+                       env={"SYFT_CHECK_FOR_APP_UPDATE": "false", "TMPDIR": tmp})
+            scan = {"source": source, "options": extra, "exit": done.returncode,
+                    "stderr_tail": done.stderr.decode("utf-8", "replace")[-600:]}
+            if done.returncode == 0:
+                doc = json.loads(done.stdout)
+                scan.update(sbom_sha256=hashlib.sha256(done.stdout).hexdigest(), sbom_bytes=len(done.stdout),
+                            **summarise_sbom(doc), comparison=compare_with_reference(doc, reference, label))
+                if label == "image":
+                    deb = [c for c in doc.get("components", []) if (c.get("purl") or "").startswith("pkg:deb/")]
+                    scan["os_packages"] = {"deb": len(deb), "deb_with_licence": sum(bool(_licences(c)) for c in deb),
+                                           "deb_licence_expressions_top": _top(x for c in deb for x in _licences(c))}
+                    scan["postgres_packages"] = sorted(f"{c['name']}@{c.get('version')}"
+                                                       for c in doc.get("components", [])
+                                                       if c["name"].startswith("postgresql"))[:20]
+            out["scans"][label] = scan
+    print("TR-05 " + json.dumps(out, sort_keys=True))
+    _write(args.out, out)
+    return 0 if all(s["exit"] == 0 for s in out["scans"].values()) else 1
+
+
+def _top(items, n=12):
+    counts = {}
+    for x in items:
+        counts[x] = counts.get(x, 0) + 1
+    return dict(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:n])
 
 
 def _write(path, doc):
@@ -394,6 +501,7 @@ def main(argv=None):
     g.add_argument("--offline-netns", action="store_true")
     b = sub.add_parser("sbom")
     b.add_argument("--image", required=True)
+    b.add_argument("--platform", default="linux/amd64")
     for p in (a, s, g, b):
         p.add_argument("--gate", required=True)
         p.add_argument("--out")

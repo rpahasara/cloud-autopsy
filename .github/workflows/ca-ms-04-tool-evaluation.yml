@@ -120,13 +120,14 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Gate Syft
+      - name: Gate Syft (xz approved only as the exact component, for Syft, in E-1 evaluation)
         run: python -I tools/tool_eval/evaluate.py gate --work "$RUNNER_TEMP/tools" --only syft --out "$RUNNER_TEMP/gate.json"
 
-      - name: TR-05 image and source SBOMs compared with the committed source SBOM, only if permitted
+      - name: TR-05 image and source SBOMs compared with the inventory-derived SBOM, only if permitted
         run: |
           set +e
           python -I tools/tool_eval/run_tools.py sbom --gate "$RUNNER_TEMP/gate.json" --out "$RUNNER_TEMP/tr05.json" \
+            --platform linux/amd64 \
             --image "registry:docker.io/library/postgres:18.6-trixie@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42"
           rc=$?
           set -e

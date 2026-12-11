@@ -181,6 +181,15 @@ def policy():
     return set(recs["permitted_licences"]), set(exception["licences"])
 
 
+def exact_approvals(tool_name, ecosystem):
+    """{name@version: expression} approved by the owner for this tool only (tools.json
+    ``evaluation_exception.exact_components``). An approval names one component at one version; it never
+    extends to another version, another expression, another tool or another scope."""
+    return {a["component"]: a["classification"]
+            for a in records()["evaluation_exception"].get("exact_components", [])
+            if tool_name in a["tools"] and a["ecosystem"] == ecosystem}
+
+
 def lookup(component, ecosystem, known, resolved):
     """(licence expressions, source) for ``name@version``: an exact-version resolution first, then the
     snapshot (with deps.dev's version normalisation), else ([], None)."""
@@ -199,10 +208,13 @@ def lookup(component, ecosystem, known, resolved):
     return [], None
 
 
-def classify(components, known, permitted, overrides=None, *, exception=(), ecosystem="go", resolved=None):
+def classify(components, known, permitted, overrides=None, *, exception=(), ecosystem="go", resolved=None,
+             exact=None):
     """{component: verdict}: 'permitted', 'exception:<expr>', 'not_permitted:<expr>' or 'unknown'.
-    Several snapshot entries for one component are combined with AND (conservatively)."""
-    overrides, resolved = overrides or {}, resolved or {}
+    Several snapshot entries for one component are combined with AND (conservatively). ``exact`` holds
+    owner approvals of single components ({name@version: expression}); one applies only when the
+    identified expression is exactly the approved one."""
+    overrides, resolved, exact = overrides or {}, resolved or {}, exact or {}
     allowed_with_exception = set(permitted) | set(exception)
     verdicts = {}
     for component in components:
@@ -216,6 +228,8 @@ def classify(components, known, permitted, overrides=None, *, exception=(), ecos
         if _expr_ok(expr, permitted):
             verdicts[component] = "permitted"
         elif exception and _expr_ok(expr, allowed_with_exception):
+            verdicts[component] = "exception:" + expr
+        elif exception and exact.get(component) == expr:
             verdicts[component] = "exception:" + expr
         else:
             verdicts[component] = "not_permitted:" + expr
@@ -339,7 +353,8 @@ def gate_go(name, tool, known, resolved, permitted, exception, work, scope, evid
     # code is then the pinned main module at "(devel)", once identity is established by reproducible build.
     own = [f"{tool['main_module']}@(devel)"] if main and main[1] is None and tool.get("identity") else []
     verdicts = classify([f"{p}@{v}" for p, v in deps] + own,
-                        known.get(name, {}), permitted, exception=exception, ecosystem="go", resolved=resolved)
+                        known.get(name, {}), permitted, exception=exception, ecosystem="go", resolved=resolved,
+                        exact=exact_approvals(name, "go"))
     summary = _summary(verdicts, scope)
     if main == (tool["main_module"], tool["tag"]):
         record["identity"] = "build information names the pinned main module and tag (with the pinned SHA-256)"

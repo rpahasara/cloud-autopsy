@@ -230,6 +230,20 @@
    "no customer data or credentials",
    "no independent legal or specialist acceptance claimed"
   ],
-  "not": "This is not dependency admission and not a waiver of any licence obligation."
+  "not": "This is not dependency admission and not a waiver of any licence obligation.",
+  "exact_components": [
+   {
+    "component": "github.com/xi2/xz@v0.0.0-20171230120015-48954b6210f8",
+    "ecosystem": "go",
+    "classification": "LicenseRef-public-domain-dedication",
+    "licence_source": "https://github.com/xi2/xz/blob/48954b6210f8/LICENSE",
+    "licence_git_blob": "b56f2e6a2ca4e686c1a1a32d401fea5ff0ea6ab3",
+    "tools": [
+     "syft"
+    ],
+    "authority": "Owner disposition, GO 'CA-MS-04 final Syft evaluation and acceptance preparation' (2026-12-11), section A",
+    "limits": "This exact component, at this exact version, inside Syft 1.57.2 only, in the e1-evaluation scope, under the ten conditions above. Not a permission for public-domain dedications in general, nor for any unidentified licence; not admission, redistribution, shipped-dependency approval or legal acceptance."
+   }
+  ]
  }
 }

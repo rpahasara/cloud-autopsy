@@ -150,13 +150,38 @@ class ResolutionTests(unittest.TestCase):
                 self.assertTrue(entry["evidence"])
                 self.assertNotEqual(entry["status"], "unresolved_policy_class")
 
-    def test_a_policy_class_needing_a_ruling_stays_unknown(self):
+    def test_the_public_domain_dedication_is_approved_only_as_the_exact_component_for_syft(self):
         resolved = EVAL.resolutions()
         key = "github.com/xi2/xz@v0.0.0-20171230120015-48954b6210f8"
-        self.assertEqual(EVAL.lookup(key, "go", {}, resolved)[0], [])
+        expr = "LicenseRef-public-domain-dedication"
+        self.assertEqual(resolved["go:" + key]["status"], "identified_public_domain_dedication")
+        self.assertEqual(EVAL.lookup(key, "go", {}, resolved)[0], [expr])
         permitted, exception = EVAL.policy()
-        verdict = EVAL.classify([key], {}, permitted, exception=exception, resolved=resolved)
-        self.assertEqual(verdict[key], "unknown")
+        self.assertNotIn(expr, permitted | exception)  # not a licence family of the B-12 exception
+        approval = EVAL.records()["evaluation_exception"]["exact_components"][0]
+        self.assertEqual(approval["licence_git_blob"], "b56f2e6a2ca4e686c1a1a32d401fea5ff0ea6ab3")
+        self.assertEqual(approval["tools"], ["syft"])
+
+        def decide(component, tool="syft", scope=EVAL.EVALUATION_SCOPE, known=None):
+            v = EVAL.classify([component], known or {}, permitted, exception=exception, resolved=resolved,
+                              exact=EVAL.exact_approvals(tool, "go"))
+            return v[component], EVAL._summary(v, scope)["decision"]
+
+        self.assertEqual(decide(key), ("exception:" + expr, "evaluation_permitted_under_exception"))
+        # refused for another tool, another scope, another version or another (even similar) classification
+        self.assertEqual(decide(key, tool="gitleaks")[1], "refused:licence")
+        self.assertEqual(decide(key, scope="product-runtime")[1], "refused:scope")
+        other = "github.com/xi2/xz@v0.0.0-20171230120015-000000000000"
+        self.assertEqual(decide(other, known={other: [expr]})[1], "refused:licence")
+        self.assertEqual(decide("example.com/pd@v1.0.0", known={"example.com/pd@v1.0.0": [expr]})[1],
+                         "refused:licence")
+        self.assertEqual(EVAL.classify([key], {}, permitted, exception=exception,
+                                       overrides={key: ["LicenseRef-public-domain"]},
+                                       exact=EVAL.exact_approvals("syft", "go"))[key],
+                         "not_permitted:LicenseRef-public-domain")
+        # without the exception (no e1 licences passed) an exact approval grants nothing
+        self.assertEqual(EVAL.classify([key], {}, permitted, resolved=resolved,
+                                       exact=EVAL.exact_approvals("syft", "go"))[key], "not_permitted:" + expr)
 
     def test_every_resolution_cites_exact_version_evidence(self):
         for key, entry in EVAL.resolutions().items():

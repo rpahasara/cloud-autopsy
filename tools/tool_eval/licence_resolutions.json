@@ -131,6 +131,7 @@
    "ecosystem": "go",
    "evidence": [
     {
+     "git_blob": "b56f2e6a2ca4e686c1a1a32d401fea5ff0ea6ab3",
      "sha256": "5c640056d513f276d56635af7a0bed81cb7eac02a31b6e56d40c416557a8d8ce",
      "source": "https://github.com/xi2/xz/blob/48954b6210f8/LICENSE",
      "value": "'All these files have been put into the public domain. You can do whatever you want with these files.'"
@@ -138,8 +139,8 @@
    ],
    "expression": "LicenseRef-public-domain-dedication",
    "name": "github.com/xi2/xz",
-   "note": "Identified, but a public-domain dedication is not a licence on the permitted list and is not one of the licence families (MPL, LGPL, GPL, Creative Commons) named in the B-12 exception. Not classified as permitted: owner or licensing-reviewer ruling needed. Syft stays blocked on it.",
-   "status": "unresolved_policy_class",
+   "note": "Identified public-domain dedication (owner disposition, GO 'CA-MS-04 final Syft evaluation and acceptance preparation', 2026-12-11, section A). Not classified as CC0-1.0, the Unlicense or any other standardized licence: the text is a plain dedication. Not on the permitted list and not in the B-12 licence families, so it is refused everywhere except as the exact component approved in tools.json evaluation_exception.exact_components (Syft 1.57.2, E-1 evaluation only).",
+   "status": "identified_public_domain_dedication",
    "version": "v0.0.0-20171230120015-48954b6210f8"
   },
   "go:github.com/zricethezav/gitleaks/v8@(devel)": {
@@ -612,6 +613,7 @@
   "identified": "licence text or SPDX expression at the exact version",
   "identified_by_declaration": "the component's own statement at the exact version names the licence; no licence text file at that version",
   "identified_from_metadata_text": "exact-version package metadata (licence field or classifier) without an SPDX expression",
-  "unresolved_policy_class": "licence identified, but its class under the policy needs an owner or licensing-reviewer ruling; refused"
+  "identified_public_domain_dedication": "a public-domain dedication identified at the exact version; not a standardized licence; refused unless an exact-component owner approval covers the component, tool and scope",
+  "unresolved_policy_class": "licence identified, but its class under the policy needs an owner or licensing-reviewer ruling; refused (no component currently has this status)"
  }
 }
