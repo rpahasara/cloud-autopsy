@@ -30,6 +30,10 @@ case), unknown relationship targets, and attribute paths that overlap a sensitiv
 ``digest`` sensitive handling writes ``ca-sensitive-sha256/0.1:<hex>`` of the canonical value. It is an
 unsalted digest: a low-entropy value can be recovered by guessing, so ``drop`` is the default choice and
 ``digest`` is listed for CA-MS-04 review (S-03-08).
+
+``ca-resource-registry/0.2`` (CA-MS-04 P5, ID-02, AT-15) has the same shape and rules except that ``digest``
+handling is refused: sensitive fields are dropped. A keyed digest would need an approved requirement and a key
+lifecycle, neither of which exists. Version 0.1 documents are still accepted unchanged (historical contracts).
 """
 
 import hashlib
@@ -43,6 +47,8 @@ from . import identity as I
 from .errors import IdentityError, RegistryError
 
 REGISTRY_VERSION = "ca-resource-registry/0.1"
+REGISTRY_VERSION_V2 = "ca-resource-registry/0.2"
+SUPPORTED_VERSIONS = (REGISTRY_VERSION, REGISTRY_VERSION_V2)
 SENSITIVE_DIGEST = "ca-sensitive-sha256/0.1"
 CATEGORIES = ("cluster", "compute", "configuration", "container", "database", "identity", "messaging",
               "network", "observability", "other", "storage", "workload")
@@ -111,7 +117,7 @@ class TypeEntry:
     operations: tuple
 
 
-def _entry(doc):
+def _entry(doc, version=REGISTRY_VERSION):
     _exact(doc, _ENTRY, "type entry")
     type_key = _match(doc["type"], I.TYPE_KEY, "type")
     provider = _match(doc["provider"], I.PROVIDER, "provider")
@@ -145,6 +151,8 @@ def _entry(doc):
         path = _match(item["path"], PATH, "sensitive field path")
         if item["handling"] not in ("drop", "digest"):
             raise _bad("sensitive field handling must be drop or digest")
+        if item["handling"] == "digest" and version != REGISTRY_VERSION:
+            raise _bad("registry 0.2 refuses digest handling: no approved requirement or key lifecycle (S-03-08)")
         sensitive.append((path, item["handling"]))
     if len({p for p, _ in sensitive}) != len(sensitive):
         raise _bad("duplicate sensitive field path")
@@ -305,15 +313,15 @@ def _deep_copy(value):
 def from_document(doc):
     if not isinstance(doc, dict) or "contract_version" not in doc:
         raise _bad("registry must be an object with contract_version")
-    if doc["contract_version"] != REGISTRY_VERSION:
-        raise RegistryError(E.REGISTRY_VERSION_UNSUPPORTED, f"expected {REGISTRY_VERSION}")
+    if doc["contract_version"] not in SUPPORTED_VERSIONS:
+        raise RegistryError(E.REGISTRY_VERSION_UNSUPPORTED, f"expected one of {', '.join(SUPPORTED_VERSIONS)}")
     _exact(doc, _TOP, "registry")
     registry_id = _match(doc["registry_id"], IDENT, "registry_id")
     entries = {}
     folded = {}
     natives = {}
     for item in _list(doc["types"], "types", MAX_TYPES, minimum=1):
-        entry = _entry(item)
+        entry = _entry(item, doc["contract_version"])
         if entry.type_key in entries:
             raise RegistryError(E.REGISTRY_AMBIGUOUS, "duplicate type key")
         if entry.type_key.lower() in folded:

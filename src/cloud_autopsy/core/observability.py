@@ -12,6 +12,17 @@
   replaced; payload-like keys (``native``, ``payload``, ``stdout``, ``stderr``, ``data``, ``env``) are omitted;
   a ``tenant_id`` is logged only as an opaque ``tenant_ref``; strings are truncated. Redaction is pattern
   based and cannot recognise every secret: callers must still not pass raw payloads.
+* **Event allowlists** (CA-MS-04 P6, LOG-01, AT-16): every event has a registered field schema
+  (``EVENT_SCHEMAS``). A field not in its event's schema is dropped and counted in
+  ``log_fields_dropped_total``; a value that does not match its field's kind (identifier code, integer,
+  number, boolean, UUID, tenant reference, or a closed vocabulary for reasons: CA-AIR-003 OBS-02) is replaced by
+  ``[invalid]`` and counted in
+  ``log_values_rejected_total``; an unregistered event keeps its sanitized name and loses every field
+  (``log_events_unregistered_total``). Allowlisting runs after redaction; redaction stays as defence in depth.
+* **Tenant references are pseudonymous, not anonymous**: ``tenant_ref`` is a truncated unkeyed SHA-256 of the
+  tenant UUID. It is stable across processes and deployments, so anyone who knows or can enumerate a tenant
+  UUID can recompute it and correlate that tenant's telemetry (LOG-02, kept Low; a keyed reference needs an
+  approved key lifecycle, CA-MS-14).
 * **Cardinality** (CA-MS-03 P11): label values are sanitized and truncated, and each metric holds at most
   ``MAX_SERIES_PER_METRIC`` label sets; a further label set is dropped and counted in
   ``metrics_series_dropped_total`` instead. Callers pass only fixed categories as labels (never resource IDs,
@@ -55,6 +66,114 @@ _SECRET_VALUE = re.compile(
 _LABEL = re.compile(r"[^a-z0-9_.:/{}<>-]")  # route templates such as /v1/runs/{run_id}/result stay readable
 
 _trace = contextvars.ContextVar("ca_trace", default=(None, None, None))  # (trace_id, span_id, correlation_id)
+
+
+_CODE = re.compile(r"[a-z0-9/<][a-z0-9_.:/{}<>-]{0,63}")
+_SQLSTATE = re.compile(r"[0-9A-Z]{5}")
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+_REF = re.compile(r"t-[0-9a-f]{12}")
+INVALID = "[invalid]"
+
+
+def _valid(kind, value):
+    """True if ``value`` (already redacted) is acceptable for a field of ``kind``. ``None`` always is."""
+    if value is None:
+        return True
+    if isinstance(kind, frozenset):  # a closed vocabulary
+        return isinstance(value, str) and value in kind
+    if kind == "code":
+        return isinstance(value, str) and bool(_CODE.fullmatch(value))
+    if kind == "method":
+        return value in HTTP_METHODS
+    if kind == "sqlstate":
+        return isinstance(value, str) and bool(_SQLSTATE.fullmatch(value))
+    if kind == "int":
+        return isinstance(value, int) and not isinstance(value, bool) and -2**53 < value < 2**53
+    if kind == "number":
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    if kind == "bool":
+        return isinstance(value, bool)
+    if kind == "uuid":
+        return isinstance(value, str) and bool(_UUID.fullmatch(value))
+    if kind == "ref":
+        return isinstance(value, str) and bool(_REF.fullmatch(value))
+    if kind == "refs":
+        return isinstance(value, list) and len(value) <= MAX_ITEMS and all(_valid("ref", v) for v in value)
+    if kind == "counts":
+        return isinstance(value, dict) and all(_valid("code", k) and _valid("int", v) for k, v in value.items())
+    return False
+
+
+# CA-AIR-003 OBS-02: reasons are closed vocabularies, mapped by the product's own code (``ConfigError.code``,
+# ``ConsumerError.code``, the signal name); no free text is logged. Anything else is replaced by ``[invalid]``.
+CONFIGURATION_REASONS = frozenset({
+    "adapter_entry_unapproved", "configuration_invalid", "entry_point_invalid", "entry_point_mismatch",
+    "entry_point_unapproved", "isolation_unavailable", "platform_unsupported", "secret_dir_missing",
+    "database_name_missing", "poll_interval_out_of_range", "backoff_cap_out_of_range",
+    "max_db_failures_out_of_range", "lease_seconds_out_of_range", "batch_out_of_range", "max_jobs_out_of_range",
+    "consumer_failed", "consumer_in_use", "consumer_not_durable", "consumer_record_invalid", "consumer_write_uncertain",
+    "consumer_file_missing", "consumer_file_unreadable", "credential_dir_not_exclusive", "credential_file_refused",
+    "credentials_not_separated", "database_identity_refused", "database_identity_wrong_user",
+    "database_identity_superuser",
+    "database_identity_bypasses_rls", "database_identity_not_read_only", "database_tls_refused",
+    "development_mode_remote_refused", "grants_missing", "migration_credential_present",
+    "migration_credential_readable", "password_empty", "password_unreadable", "port_invalid", "root_refused",
+    "runtime_configuration_invalid", "secret_dir_unreadable", "security_mode_invalid", "tenant_invalid",
+    "tenant_missing", "tls_configuration_invalid", "unsupported_platform_refused", "worker_id_invalid"})
+CONSUMER_REASONS = frozenset({"consumer_failed", "consumer_in_use", "consumer_not_durable", "consumer_record_invalid",
+                              "consumer_write_uncertain"})
+SHUTDOWN_REASONS = frozenset({"requested", "sigterm", "sigint"})
+
+_ROLE_STARTED = {"role": "code", "pid": "int", "poll_interval": "number", "worker_id": "code", "tenants": "refs",
+                 "lease_seconds": "int", "adapter_entry": "code", "unsupported_platform": "bool", "batch": "int",
+                 "host": "code", "port": "int", "security_mode": "code"}
+# CA-MS-04 P6: the registered events and the kind of each field they may carry. Nothing else is logged.
+EVENT_SCHEMAS = {
+    "span_end": {"span": "code", "status": "code", "duration_ms": "int", "job_type": "code", "attempt": "int"},
+    "job_processed": {"job_id": "uuid", "outcome": "code", "error": "code", "tenant_ref": "ref"},
+    "adapter_run": {"adapter": "code", "outcome": "code", "failure": "code", "rejection_code": "code",
+                    "exit_code": "int", "duration_ms": "int", "stdout_bytes": "int", "stderr_bytes": "int",
+                    "resources": "int", "gaps": "int"},
+    "api_request": {"method": "method", "route": "code", "status": "int", "duration_ms": "number", "error": "code"},
+    "collector_session": {"mode": "code", "duration_ms": "int", "collections": "int", "batches": "int",
+                          "partial_batches": "int", "failed_batches": "int", "gap_categories": "counts"},
+    "shutdown_requested": {"reason": SHUTDOWN_REASONS},
+    "database_error": {"sqlstate": "sqlstate", "role": "code"},
+    "database_unavailable": {"sqlstate": "sqlstate", "failures": "int", "role": "code"},
+    "consumer_incomplete_record_quarantined": {"count": "int"},
+    "consumer_error": {"reason": CONSUMER_REASONS},
+    "consumer_summary": {"applied": "int", "duplicates": "int"},
+    "role_started": _ROLE_STARTED,
+    "role_stopped": {"role": "code", "exit_code": "int", "work_done": "int", "shutdown_requested": "bool",
+                     "duration_ms": "int"},
+    "configuration_error": {"role": "code", "reason": CONFIGURATION_REASONS},
+    "interrupted": {"role": "code"},
+    "audit_appended": {"audit_event": "code", "seq": "int", "tenant_ref": "ref"},
+    "isolation_check": {"mechanism": "code", "available": "bool", "detail": "code"},
+}
+
+
+def allowlisted(event, fields, count=None):
+    """``fields`` (already redacted) reduced to the event's schema. ``count(name)`` receives every drop."""
+    schema = EVENT_SCHEMAS.get(event)
+    out = {}
+    if schema is None:
+        if fields and count:
+            count("log_events_unregistered_total")
+        return out
+    for key, value in fields.items():
+        kind = schema.get(key)
+        if kind is None:
+            if count:
+                count("log_fields_dropped_total")
+            continue
+        if _valid(kind, value):
+            out[key] = value
+        else:
+            out[key] = INVALID
+            if count:
+                count("log_values_rejected_total")
+    return out
 
 
 def tenant_ref(tenant_id):
@@ -189,7 +308,9 @@ class Observer:
             trace_id, span_id, correlation_id = _trace.get()
             record = {"ts": int(self._clock() * 1000), "level": level, "event": _label_value(event),
                       "trace_id": trace_id, "span_id": span_id, "correlation_id": correlation_id}
-            for key, value in redact(fields).items():
+            name = record["event"]
+            count = lambda metric: self.metrics.inc(metric, {"event": name})  # noqa: E731
+            for key, value in allowlisted(name, redact(fields), count).items():
                 record.setdefault(key, value)
             self.sink(json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=True))
         except Exception:  # noqa: BLE001 - instrumentation must never affect authoritative work

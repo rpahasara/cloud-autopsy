@@ -1,0 +1,619 @@
+{
+ "components": {
+  "go:github.com/STARRY-S/zip@v0.2.1": {
+   "ecosystem": "go",
+   "evidence": [
+    {
+     "sha256": "77e8c16777464f63ea745177f60a21d8eec3529f28a34d73dd718852e30cc640",
+     "source": "https://github.com/STARRY-S/zip/blob/v0.2.1/LICENSE",
+     "value": "BSD 3-Clause License text"
+    }
+   ],
+   "expression": "BSD-3-Clause",
+   "name": "github.com/STARRY-S/zip",
+   "status": "identified",
+   "version": "v0.2.1"
+  },
+  "go:github.com/alibabacloud-go/cr-20160607@v1.0.1": {
+   "ecosystem": "go",
+   "evidence": [
+    {
+     "sha256": "c0dd414ee7134fb8b42b2813c78e58b09d416b87d110d35a1664d61570fe5c40",
+     "source": "https://github.com/alibabacloud-go/cr-20160607/blob/v1.0.1/README.md",
+     "value": "README section 'License': Apache-2.0; no licence text file at this version"
+    }
+   ],
+   "expression": "Apache-2.0",
+   "name": "github.com/alibabacloud-go/cr-20160607",
+   "status": "identified_by_declaration",
+   "version": "v1.0.1"
+  },
+  "go:github.com/cyphar/filepath-securejoin@v0.7.0": {
+   "ecosystem": "go",
+   "evidence": [
+    {
+     "sha256": "83e36e42b3dacc3d447eca3049848b3e2ff66b6e1768a6a3cf3f27a57079bda4",
+     "source": "https://github.com/cyphar/filepath-securejoin/blob/v0.7.0/COPYING.md",
+     "value": "SPDX-License-Identifier: BSD-3-Clause AND MPL-2.0 (per file)"
+    }
+   ],
+   "expression": "BSD-3-Clause AND MPL-2.0",
+   "name": "github.com/cyphar/filepath-securejoin",
+   "status": "ambiguous_metadata_resolved",
+   "version": "v0.7.0"
+  },
+  "go:github.com/mattn/go-localereader@v0.0.1": {
+   "ecosystem": "go",
+   "evidence": [
+    {
+     "sha256": "0c5c52517f13becd7a1e1234f1e8a5ba370f5a5078cee9ac058c2d534e267fcb",
+     "source": "https://github.com/mattn/go-localereader/blob/v0.0.1/README.md",
+     "value": "README section 'License': MIT; no licence text file at this version"
+    }
+   ],
+   "expression": "MIT",
+   "name": "github.com/mattn/go-localereader",
+   "status": "identified_by_declaration",
+   "version": "v0.0.1"
+  },
+  "go:github.com/modelcontextprotocol/go-sdk@v1.8.0": {
+   "ecosystem": "go",
+   "evidence": [
+    {
+     "sha256": "af679003d933f045393a6a029f43da113f9ae364eac651d9ae268392985580f5",
+     "source": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.8.0/LICENSE",
+     "value": "relicensing MIT to Apache-2.0: code under Apache-2.0 or (unconsented contributions) MIT; documentation CC-BY-4.0"
+    }
+   ],
+   "expression": "(Apache-2.0 AND MIT) AND CC-BY-4.0",
+   "name": "github.com/modelcontextprotocol/go-sdk",
+   "status": "ambiguous_metadata_resolved",
+   "version": "v1.8.0"
+  },
+  "go:github.com/opencontainers/go-digest@v1.0.0": {
+   "ecosystem": "go",
+   "evidence": [
+    {
+     "sha256": "aceb55133c41c50c2e170c5918e301fe74f592d0f28724bf2f7a7bfdcff1fc5f",
+     "source": "https://github.com/opencontainers/go-digest/blob/v1.0.0/LICENSE",
+     "value": "code: Apache-2.0"
+    },
+    {
+     "sha256": "a1d1adec3ba691ef6e377a78bbe9e9e2501f2f4a1723d08857da1ac6564e4fed",
+     "source": "https://github.com/opencontainers/go-digest/blob/v1.0.0/LICENSE.docs",
+     "value": "documentation: CC-BY-SA-4.0"
+    }
+   ],
+   "expression": "Apache-2.0 AND CC-BY-SA-4.0",
+   "name": "github.com/opencontainers/go-digest",
+   "status": "ambiguous_metadata_resolved",
+   "version": "v1.0.0"
+  },
+  "go:github.com/spdx/tools-golang@v0.5.7": {
+   "ecosystem": "go",
+   "evidence": [
+    {
+     "sha256": "e914fb1f3927226e04b0438e0b541b3c6e3c65de4d64aa8f5cdaa803f05448fd",
+     "source": "https://github.com/spdx/tools-golang/blob/v0.5.7/LICENSE.code",
+     "value": "code: Apache-2.0 OR GPL-2.0-or-later"
+    },
+    {
+     "sha256": "c207c95c7c34ea909fd949c737c3d942045a09f145ddee15d165a360a1000c72",
+     "source": "https://github.com/spdx/tools-golang/blob/v0.5.7/LICENSE.docs",
+     "value": "documentation: CC-BY-4.0"
+    }
+   ],
+   "expression": "(Apache-2.0 OR GPL-2.0-or-later) AND CC-BY-4.0",
+   "name": "github.com/spdx/tools-golang",
+   "status": "ambiguous_metadata_resolved",
+   "version": "v0.5.7"
+  },
+  "go:github.com/spdx/tools-golang@v0.6.0-rc4": {
+   "ecosystem": "go",
+   "evidence": [
+    {
+     "sha256": "e914fb1f3927226e04b0438e0b541b3c6e3c65de4d64aa8f5cdaa803f05448fd",
+     "source": "https://github.com/spdx/tools-golang/blob/v0.6.0-rc4/LICENSE.code",
+     "value": "code: Apache-2.0 OR GPL-2.0-or-later"
+    },
+    {
+     "sha256": "c207c95c7c34ea909fd949c737c3d942045a09f145ddee15d165a360a1000c72",
+     "source": "https://github.com/spdx/tools-golang/blob/v0.6.0-rc4/LICENSE.docs",
+     "value": "documentation: CC-BY-4.0"
+    }
+   ],
+   "expression": "(Apache-2.0 OR GPL-2.0-or-later) AND CC-BY-4.0",
+   "name": "github.com/spdx/tools-golang",
+   "status": "ambiguous_metadata_resolved",
+   "version": "v0.6.0-rc4"
+  },
+  "go:github.com/xi2/xz@v0.0.0-20171230120015-48954b6210f8": {
+   "ecosystem": "go",
+   "evidence": [
+    {
+     "git_blob": "b56f2e6a2ca4e686c1a1a32d401fea5ff0ea6ab3",
+     "sha256": "5c640056d513f276d56635af7a0bed81cb7eac02a31b6e56d40c416557a8d8ce",
+     "source": "https://github.com/xi2/xz/blob/48954b6210f8/LICENSE",
+     "value": "'All these files have been put into the public domain. You can do whatever you want with these files.'"
+    }
+   ],
+   "expression": "LicenseRef-public-domain-dedication",
+   "name": "github.com/xi2/xz",
+   "note": "Identified public-domain dedication (owner disposition, GO 'CA-MS-04 final Syft evaluation and acceptance preparation', 2026-12-11, section A). Not classified as CC0-1.0, the Unlicense or any other standardized licence: the text is a plain dedication. Not on the permitted list and not in the B-12 licence families, so it is refused everywhere except as the exact component approved in tools.json evaluation_exception.exact_components (Syft 1.57.2, E-1 evaluation only).",
+   "status": "identified_public_domain_dedication",
+   "version": "v0.0.0-20171230120015-48954b6210f8"
+  },
+  "go:github.com/zricethezav/gitleaks/v8@(devel)": {
+   "ecosystem": "go",
+   "evidence": [
+    {
+     "sha256": "e3884b252b3bfc045e55be43a34d1e80da070bc6f804ac95bf4660e97d62ebc6",
+     "source": "https://github.com/gitleaks/gitleaks/blob/v8.30.1/LICENSE",
+     "value": "MIT License text; the main module of the gitleaks binary, reported as (devel) because it was built from main.go"
+    }
+   ],
+   "expression": "MIT",
+   "name": "github.com/zricethezav/gitleaks/v8",
+   "status": "identified",
+   "version": "(devel)"
+  },
+  "pypi:boolean-py@5.0": {
+   "automated_metadata": "snapshot key boolean-py@5.0.0: version normalised by deps.dev (5.0 -> 5.0.0)",
+   "ecosystem": "pypi",
+   "evidence": [
+    {
+     "field": "info.license",
+     "source": "https://pypi.org/pypi/boolean.py/5.0/json",
+     "value": "BSD-2-Clause"
+    }
+   ],
+   "expression": "BSD-2-Clause",
+   "name": "boolean-py",
+   "status": "identified_from_metadata_text",
+   "version": "5.0"
+  },
+  "pypi:cachecontrol@0.15.0": {
+   "ecosystem": "pypi",
+   "evidence": [
+    {
+     "field": "info.license_expression",
+     "source": "https://pypi.org/pypi/CacheControl/0.15.0/json",
+     "value": "Apache-2.0"
+    }
+   ],
+   "expression": "Apache-2.0",
+   "name": "cachecontrol",
+   "status": "identified",
+   "version": "0.15.0"
+  },
+  "pypi:certifi@2026.11.20": {
+   "ecosystem": "pypi",
+   "evidence": [
+    {
+     "field": "info.license",
+     "source": "https://pypi.org/pypi/certifi/2026.11.20/json",
+     "value": "MPL-2.0"
+    },
+    {
+     "field": "classifier",
+     "source": "https://pypi.org/pypi/certifi/2026.11.20/json",
+     "value": "License :: OSI Approved :: Mozilla Public License 2.0 (MPL 2.0)"
+    }
+   ],
+   "expression": "MPL-2.0",
+   "name": "certifi",
+   "status": "identified_from_metadata_text",
+   "version": "2026.11.20"
+  },
+  "pypi:charset-normalizer@3.5.3": {
+   "ecosystem": "pypi",
+   "evidence": [
+    {
+     "field": "info.license",
+     "source": "https://pypi.org/pypi/charset-normalizer/3.5.3/json",
+     "value": "MIT"
+    }
+   ],
+   "expression": "MIT",
+   "name": "charset-normalizer",
+   "status": "identified_from_metadata_text",
+   "version": "3.5.3"
+  },
+  "pypi:cyclonedx-python-lib@11.14.0": {
+   "ecosystem": "pypi",
+   "evidence": [
+    {
+     "field": "info.license",
+     "source": "https://pypi.org/pypi/cyclonedx-python-lib/11.14.0/json",
+     "value": "Apache-2.0"
+    },
+    {
+     "field": "classifier",
+     "source": "https://pypi.org/pypi/cyclonedx-python-lib/11.14.0/json",
+     "value": "License :: OSI Approved :: Apache Software License"
+    }
+   ],
+   "expression": "Apache-2.0",
+   "name": "cyclonedx-python-lib",
+   "status": "identified_from_metadata_text",
+   "version": "11.14.0"
+  },
+  "pypi:defusedxml@0.7.1": {
+   "ecosystem": "pypi",
+   "evidence": [
+    {
+     "field": "info.license",
+     "source": "https://pypi.org/pypi/defusedxml/0.7.1/json",
+     "value": "PSFL"
+    },
+    {
+     "field": "classifier",
+     "source": "https://pypi.org/pypi/defusedxml/0.7.1/json",
+     "value": "License :: OSI Approved :: Python Software Foundation License"
+    }
+   ],
+   "expression": "PSF-2.0",
+   "name": "defusedxml",
+   "note": "PSFL in the licence field with the Python Software Foundation License classifier: PSF-2.0, on the permitted list",
+   "status": "identified_from_metadata_text",
+   "version": "0.7.1"
+  },
+  "pypi:filelock@4.5.0": {
+   "automated_metadata": "snapshot key filelock@4.4.2: different version (drift since the snapshot)",
+   "ecosystem": "pypi",
+   "evidence": [
+    {
+     "field": "info.license_expression",
+     "source": "https://pypi.org/pypi/filelock/4.5.0/json",
+     "value": "MIT"
+    }
+   ],
+   "expression": "MIT",
+   "name": "filelock",
+   "status": "identified",
+   "version": "4.5.0"
+  },
+  "pypi:idna@3.22": {
+   "automated_metadata": "snapshot key idna@3.21.0: different version (drift since the snapshot)",
+   "ecosystem": "pypi",
+   "evidence": [
+    {
+     "field": "info.license_expression",
+     "source": "https://pypi.org/pypi/idna/3.22/json",
+     "value": "BSD-3-Clause"
+    }
+   ],
+   "expression": "BSD-3-Clause",
+   "name": "idna",
+   "status": "identified",
+   "version": "3.22"
+  },
+  "pypi:license-expression@30.4.4": {
+   "ecosystem": "pypi",
+   "evidence": [
+    {
+     "field": "info.license",
+     "source": "https://pypi.org/pypi/license-expression/30.4.4/json",
+     "value": "Apache-2.0"
+    }
+   ],
+   "expression": "Apache-2.0",
+   "name": "license-expression",
+   "status": "identified_from_metadata_text",
+   "version": "30.4.4"
+  },
+  "pypi:markdown-it-py@4.3.0": {
+   "ecosystem": "pypi",
+   "evidence": [
+    {
+     "field": "classifier",
+     "source": "https://pypi.org/pypi/markdown-it-py/4.3.0/json",
+     "value": "License :: OSI Approved :: MIT License"
+    }
+   ],
+   "expression": "MIT",
+   "name": "markdown-it-py",
+   "status": "identified_from_metadata_text",
+   "version": "4.3.0"
+  },
+  "pypi:mdurl@0.1.2": {
+   "ecosystem": "pypi",
+   "evidence": [
+    {
+     "field": "classifier",
+     "source": "https://pypi.org/pypi/mdurl/0.1.2/json",
+     "value": "License :: OSI Approved :: MIT License"
+    }
+   ],
+   "expression": "MIT",
+   "name": "mdurl",
+   "status": "identified_from_metadata_text",
+   "version": "0.1.2"
+  },
+  "pypi:msgpack@1.2.4": {
+   "ecosystem": "pypi",
+   "evidence": [
+    {
+     "field": "info.license_expression",
+     "source": "https://pypi.org/pypi/msgpack/1.2.4/json",
+     "value": "Apache-2.0"
+    }
+   ],
+   "expression": "Apache-2.0",
+   "name": "msgpack",
+   "status": "identified",
+   "version": "1.2.4"
+  },
+  "pypi:packageurl-python@0.17.6": {
+   "ecosystem": "pypi",
+   "evidence": [
+    {
+     "field": "info.license",
+     "source": "https://pypi.org/pypi/packageurl-python/0.17.6/json",
+     "value": "MIT"
+    },
+    {
+     "field": "classifier",
+     "source": "https://pypi.org/pypi/packageurl-python/0.17.6/json",
+     "value": "License :: OSI Approved :: MIT License"
+    }
+   ],
+   "expression": "MIT",
+   "name": "packageurl-python",
+   "status": "identified_from_metadata_text",
+   "version": "0.17.6"
+  },
+  "pypi:packaging@26.4": {
+   "automated_metadata": "snapshot key packaging@26.4.0: version normalised by deps.dev (26.4 -> 26.4.0)",
+   "ecosystem": "pypi",
+   "evidence": [
+    {
+     "field": "info.license_expression",
+     "source": "https://pypi.org/pypi/packaging/26.4/json",
+     "value": "Apache-2.0 OR BSD-2-Clause"
+    }
+   ],
+   "expression": "Apache-2.0 OR BSD-2-Clause",
+   "name": "packaging",
+   "status": "identified",
+   "version": "26.4"
+  },
+  "pypi:pip-api@0.0.35": {
+   "ecosystem": "pypi",
+   "evidence": [
+    {
+     "field": "info.license",
+     "source": "https://pypi.org/pypi/pip-api/0.0.35/json",
+     "value": "Apache License\n                                Version 2.0, "
+    },
+    {
+     "field": "classifier",
+     "source": "https://pypi.org/pypi/pip-api/0.0.35/json",
+     "value": "License :: OSI Approved :: Apache Software License"
+    }
+   ],
+   "expression": "Apache-2.0",
+   "name": "pip-api",
+   "status": "identified_from_metadata_text",
+   "version": "0.0.35"
+  },
+  "pypi:pip-audit@2.10.1": {
+   "ecosystem": "pypi",
+   "evidence": [
+    {
+     "field": "classifier",
+     "source": "https://pypi.org/pypi/pip-audit/2.10.1/json",
+     "value": "License :: OSI Approved :: Apache Software License"
+    },
+    {
+     "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+     "source": "https://github.com/pypa/pip-audit/blob/v2.10.1/LICENSE",
+     "value": "Apache License 2.0 text"
+    }
+   ],
+   "expression": "Apache-2.0",
+   "name": "pip-audit",
+   "status": "identified_from_metadata_text",
+   "version": "2.10.1"
+  },
+  "pypi:pip-requirements-parser@32.0.1": {
+   "ecosystem": "pypi",
+   "evidence": [
+    {
+     "field": "info.license",
+     "source": "https://pypi.org/pypi/pip-requirements-parser/32.0.1/json",
+     "value": "MIT"
+    }
+   ],
+   "expression": "MIT",
+   "name": "pip-requirements-parser",
+   "status": "identified_from_metadata_text",
+   "version": "32.0.1"
+  },
+  "pypi:pip@26.3.1": {
+   "automated_metadata": "snapshot key pip@26.3.0: different version (drift since the snapshot)",
+   "ecosystem": "pypi",
+   "evidence": [
+    {
+     "field": "info.license_expression",
+     "source": "https://pypi.org/pypi/pip/26.3.1/json",
+     "value": "MIT"
+    }
+   ],
+   "expression": "MIT",
+   "name": "pip",
+   "status": "identified",
+   "version": "26.3.1"
+  },
+  "pypi:platformdirs@4.14.10": {
+   "ecosystem": "pypi",
+   "evidence": [
+    {
+     "field": "info.license_expression",
+     "source": "https://pypi.org/pypi/platformdirs/4.14.10/json",
+     "value": "MIT"
+    }
+   ],
+   "expression": "MIT",
+   "name": "platformdirs",
+   "status": "identified",
+   "version": "4.14.10"
+  },
+  "pypi:py-serializable@2.2.0": {
+   "ecosystem": "pypi",
+   "evidence": [
+    {
+     "field": "info.license",
+     "source": "https://pypi.org/pypi/py-serializable/2.2.0/json",
+     "value": "Apache-2.0"
+    },
+    {
+     "field": "classifier",
+     "source": "https://pypi.org/pypi/py-serializable/2.2.0/json",
+     "value": "License :: OSI Approved :: Apache Software License"
+    }
+   ],
+   "expression": "Apache-2.0",
+   "name": "py-serializable",
+   "status": "identified_from_metadata_text",
+   "version": "2.2.0"
+  },
+  "pypi:pygments@2.21.0": {
+   "ecosystem": "pypi",
+   "evidence": [
+    {
+     "field": "info.license_expression",
+     "source": "https://pypi.org/pypi/Pygments/2.21.0/json",
+     "value": "BSD-2-Clause"
+    }
+   ],
+   "expression": "BSD-2-Clause",
+   "name": "pygments",
+   "status": "identified",
+   "version": "2.21.0"
+  },
+  "pypi:pyparsing@3.3.3": {
+   "ecosystem": "pypi",
+   "evidence": [
+    {
+     "field": "info.license_expression",
+     "source": "https://pypi.org/pypi/pyparsing/3.3.3/json",
+     "value": "MIT"
+    }
+   ],
+   "expression": "MIT",
+   "name": "pyparsing",
+   "status": "identified",
+   "version": "3.3.3"
+  },
+  "pypi:requests@2.34.2": {
+   "ecosystem": "pypi",
+   "evidence": [
+    {
+     "field": "info.license",
+     "source": "https://pypi.org/pypi/requests/2.34.2/json",
+     "value": "Apache-2.0"
+    },
+    {
+     "field": "classifier",
+     "source": "https://pypi.org/pypi/requests/2.34.2/json",
+     "value": "License :: OSI Approved :: Apache Software License"
+    }
+   ],
+   "expression": "Apache-2.0",
+   "name": "requests",
+   "status": "identified_from_metadata_text",
+   "version": "2.34.2"
+  },
+  "pypi:rich@15.0.0": {
+   "ecosystem": "pypi",
+   "evidence": [
+    {
+     "field": "info.license",
+     "source": "https://pypi.org/pypi/rich/15.0.0/json",
+     "value": "MIT"
+    },
+    {
+     "field": "classifier",
+     "source": "https://pypi.org/pypi/rich/15.0.0/json",
+     "value": "License :: OSI Approved :: MIT License"
+    }
+   ],
+   "expression": "MIT",
+   "name": "rich",
+   "status": "identified_from_metadata_text",
+   "version": "15.0.0"
+  },
+  "pypi:sortedcontainers@2.4.0": {
+   "ecosystem": "pypi",
+   "evidence": [
+    {
+     "field": "info.license",
+     "source": "https://pypi.org/pypi/sortedcontainers/2.4.0/json",
+     "value": "Apache 2.0"
+    },
+    {
+     "field": "classifier",
+     "source": "https://pypi.org/pypi/sortedcontainers/2.4.0/json",
+     "value": "License :: OSI Approved :: Apache Software License"
+    }
+   ],
+   "expression": "Apache-2.0",
+   "name": "sortedcontainers",
+   "status": "identified_from_metadata_text",
+   "version": "2.4.0"
+  },
+  "pypi:tomli-w@1.2.0": {
+   "ecosystem": "pypi",
+   "evidence": [
+    {
+     "field": "classifier",
+     "source": "https://pypi.org/pypi/tomli-w/1.2.0/json",
+     "value": "License :: OSI Approved :: MIT License"
+    }
+   ],
+   "expression": "MIT",
+   "name": "tomli-w",
+   "status": "identified_from_metadata_text",
+   "version": "1.2.0"
+  },
+  "pypi:tomli@2.5.0": {
+   "ecosystem": "pypi",
+   "evidence": [
+    {
+     "field": "info.license_expression",
+     "source": "https://pypi.org/pypi/tomli/2.5.0/json",
+     "value": "MIT"
+    }
+   ],
+   "expression": "MIT",
+   "name": "tomli",
+   "status": "identified",
+   "version": "2.5.0"
+  },
+  "pypi:urllib3@2.8.0": {
+   "ecosystem": "pypi",
+   "evidence": [
+    {
+     "field": "info.license_expression",
+     "source": "https://pypi.org/pypi/urllib3/2.8.0/json",
+     "value": "MIT"
+    }
+   ],
+   "expression": "MIT",
+   "name": "urllib3",
+   "status": "identified",
+   "version": "2.8.0"
+  }
+ },
+ "retrieved": "2026-12-11",
+ "schema": "ca-licence-resolutions/0.1",
+ "statuses": {
+  "ambiguous_metadata_resolved": "automated metadata listed several licences without operators; resolved from the upstream licence files at the exact version",
+  "identified": "licence text or SPDX expression at the exact version",
+  "identified_by_declaration": "the component's own statement at the exact version names the licence; no licence text file at that version",
+  "identified_from_metadata_text": "exact-version package metadata (licence field or classifier) without an SPDX expression",
+  "identified_public_domain_dedication": "a public-domain dedication identified at the exact version; not a standardized licence; refused unless an exact-component owner approval covers the component, tool and scope",
+  "unresolved_policy_class": "licence identified, but its class under the policy needs an owner or licensing-reviewer ruling; refused (no component currently has this status)"
+ }
+}

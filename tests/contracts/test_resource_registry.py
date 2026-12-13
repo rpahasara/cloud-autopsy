@@ -41,7 +41,8 @@ class LoadTests(unittest.TestCase):
         self.assertEqual(R.load(pretty).digest, SYNTHETIC_DIGEST)
 
     def test_other_versions_are_rejected(self):
-        for version in ("ca-resource-registry/0.2", "ca-resource-registry/0.1-provisional",
+        # CA-MS-04 P5 defines 0.2 (digest refused); "0.2" replaced by "0.3" here, recorded for review.
+        for version in ("ca-resource-registry/0.3", "ca-resource-registry/0.1-provisional",
                         "ca-resource-registry/0.1.0", "ca-source-registry/0.1-provisional", 1):
             with self.subTest(version=version):
                 d = doc()

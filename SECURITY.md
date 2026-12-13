@@ -33,6 +33,8 @@ Do not commit credentials, customer telemetry, personal data, or production expo
 
 No formal disclosure process or private reporting channel exists yet. GitHub private vulnerability reporting is **not enabled** for this repository (verified 2026-12-09). A vulnerability disclosure policy and security contact are required before any external user ([CA-PRQ-PSEC-003](docs/product/PRODUCT-REQUIREMENTS.md)). Until then, contact the repository owner privately, not through a public issue, pull request or discussion. Do not place sensitive exploit details anywhere public.
 
+A draft disclosure process (scope, confidential handling, triage, severity, remediation, coordination and evidence handling) is prepared for owner review in [docs/platform/ca-ms-04/vulnerability-disclosure-process.md](docs/platform/ca-ms-04/vulnerability-disclosure-process.md) (CA-MS-04 P11). It is **not adopted** and creates **no reporting channel**. No safe-harbour protection is offered. This file will say that private reporting is enabled only after repository action X-1 is separately authorized, executed and verified. By owner disposition (2026-12-13), the published channel is deferred to X-1, and an operational channel is required before any external testing or deployment ([disposition 4](docs/platform/ca-ms-04/owner-dispositions.md#d4)).
+
 ## No signoff by merge
 
 Merging this file or closing related issues does not constitute security approval or risk acceptance.

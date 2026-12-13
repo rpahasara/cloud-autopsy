@@ -302,7 +302,7 @@ class CrashRecoveryTests(ProcessTestCase):
         rival = RoleProcess(self, self.fx, "relay", [*relay_args, "--exit-when-idle"])  # same consumer file
         self.assertEqual(rival.finish(), roles.EXIT_CONFIG, rival.logs())  # single writer: refused
         self.assertTrue([r for r in rival.logs() if r.get("event") == "configuration_error"
-                         and "in use" in r.get("reason", "")])
+                         and r.get("reason") == "consumer_in_use"])  # CA-AIR-003 OBS-02: a code, not the message
         first.kill()
         self.wait_backend_gone(at["backend_pid"])
         self.assertEqual(self.events(b), [(job_id, "acquisition.completed", False, 0)])  # acknowledgement rolled back
@@ -441,8 +441,8 @@ class ShutdownTests(ProcessTestCase):
         G.write_private(grants, json.dumps(record).encode("utf-8"))
         name = self.fx.name
         changes = {  # (break, restore): run as the superuser inspector on this disposable cluster only
-            "bypasses row-level security": ("ALTER ROLE ca_engine BYPASSRLS", "ALTER ROLE ca_engine NOBYPASSRLS"),
-            "read-only": (f"ALTER ROLE ca_engine IN DATABASE {name} SET default_transaction_read_only = 'off'",
+            "database_identity_bypasses_rls": ("ALTER ROLE ca_engine BYPASSRLS", "ALTER ROLE ca_engine NOBYPASSRLS"),
+            "database_identity_not_read_only": (f"ALTER ROLE ca_engine IN DATABASE {name} SET default_transaction_read_only = 'off'",
                           f"ALTER ROLE ca_engine IN DATABASE {name} SET default_transaction_read_only = 'on'"),
         }
         for reason, (change, restore) in changes.items():
@@ -456,7 +456,7 @@ class ShutdownTests(ProcessTestCase):
                 logs = proc.logs()
                 self.assertFalse([r for r in logs if r.get("event") in ("role_started", "api_request")])
                 self.assertTrue([r for r in logs if r.get("event") == "configuration_error"
-                                 and reason in r.get("reason", "")], logs)
+                                 and r.get("reason") == reason], logs)  # CA-AIR-003 OBS-02: exact code
                 deadline = time.monotonic() + 30  # the rejected connection is closed
                 while self.inspector.one("SELECT 1 FROM pg_stat_activity WHERE application_name = 'cloud-autopsy-api'"):
                     self.assertLess(time.monotonic(), deadline)
