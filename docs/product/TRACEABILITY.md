@@ -463,15 +463,15 @@ No CA-MS-04 acceptance criterion is met. The proposed mapping of work packages P
 
 ## <a id="ca-ms-04-evidence"></a>8. CA-MS-04 implementation evidence (draft PR #59, not integrated)
 
-The work-package-to-test mapping, the 25-finding and CA4-OBS-01 reconciliation and each acceptance-test result are in the [CA-MS-04 implementation record](../platform/ca-ms-04/implementation-record.md). Internal verification only: no CA-MS-04 acceptance criterion is specialist-accepted or owner-accepted.
+The work-package-to-test mapping, the 25-finding and CA4-OBS-01 reconciliation and each acceptance-test result are in the [CA-MS-04 implementation record](../platform/ca-ms-04/implementation-record.md). Internal verification only: no CA-MS-04 acceptance criterion is specialist-accepted or owner-accepted. The owner's dispositions of 2026-12-13 and the receiving gate of each unmet criterion are in the [owner dispositions](../platform/ca-ms-04/owner-dispositions.md#dispositions) and the [final acceptance matrix](../platform/ca-ms-04/exit-matrix.md#final). The Tier 1 scope is accepted in principle, subject to final controlled integration; no criterion is marked met by a disposition.
 
 | Feature | Evidence |
 |---|---|
-| CA-FEAT-FND-005 | `tools/supply_chain/test_evidence.py` (advisory evidence states); AT-23 blocked |
-| CA-FEAT-FND-006 | `tools/supply_chain/test_evidence.py` (reproducibility, tamper rejection, unsigned); AT-25 partial |
-| CA-FEAT-FND-010 | AT-08, AT-08b (`tests/integration/test_ca_ms04_tls_db.py`) |
+| CA-FEAT-FND-005 | `tools/supply_chain/test_evidence.py` (advisory evidence states); AT-23 blocked → D1: scanner-admission and CI-enforcement GO, before CA-REL-0 acceptance |
+| CA-FEAT-FND-006 | `tools/supply_chain/test_evidence.py` (reproducibility, tamper rejection, unsigned); AT-25 partial → D2: first release-artifact gate (CA-FEAT-COM-004) |
+| CA-FEAT-FND-010 | AT-08, AT-08b (`tests/integration/test_ca_ms04_tls_db.py`) → D6 (classification): first milestone requesting non-synthetic data |
 | CA-FEAT-FND-012 | AT-20, AT-22 (`tests/integration/test_ca_ms04_audit_lifecycle_db.py`) |
 | CA-FEAT-FND-013 | AT-18, AT-19, AT-21 (same file) |
-| CA-FEAT-PSEC-001 | [Threat model](../platform/ca-ms-04/threat-model.md), active for internal use; not reviewed |
-| CA-FEAT-PSEC-005 | [Draft process](../platform/ca-ms-04/vulnerability-disclosure-process.md) |
-| CA-FEAT-ING-003 (deferred scope) | AT-09 to AT-14, AT-31 (`tests/app/test_ca_ms04_p3_p4.py`, `tests/integration/test_ca_ms04_descriptor_db.py`) |
+| CA-FEAT-PSEC-001 | [Threat model](../platform/ca-ms-04/threat-model.md), active for internal use; not reviewed → D3: formal security acceptance |
+| CA-FEAT-PSEC-005 | [Draft process](../platform/ca-ms-04/vulnerability-disclosure-process.md) → D4: X-1 |
+| CA-FEAT-ING-003 (deferred scope) | AT-09 to AT-14, AT-31 (`tests/app/test_ca_ms04_p3_p4.py`, `tests/integration/test_ca_ms04_descriptor_db.py`) → D5: D-01 blocks every Tier 2 and Tier 3 authorization |

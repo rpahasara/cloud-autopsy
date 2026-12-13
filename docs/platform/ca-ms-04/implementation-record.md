@@ -1,6 +1,8 @@
 # CA-MS-04 Security and supply-chain foundation: implementation record
 
-**Status: IMPLEMENTATION IN PROGRESS ON A DRAFT BRANCH; NOT INTEGRATED; NOT ACCEPTED.** Prepared for final controlled integration review: see the [exit matrix](exit-matrix.md). This is synthetic-only internal engineering at F-2 Tier 1. The four statuses are kept apart and none implies another:
+**Update (2026-12-13): owner dispositions recorded ([owner dispositions](owner-dispositions.md), [§19](#owner-dispositions)). The CA-MS-04 Tier 1 engineering scope is accepted in principle, subject to final controlled integration and post-integration verification. Not integrated; not completed; no security acceptance.**
+
+**Status (kept as written): IMPLEMENTATION IN PROGRESS ON A DRAFT BRANCH; NOT INTEGRATED; NOT ACCEPTED.** Prepared for final controlled integration review: see the [exit matrix](exit-matrix.md). This is synthetic-only internal engineering at F-2 Tier 1. The four statuses are kept apart and none implies another:
 
 | Status | State |
 |---|---|
@@ -299,10 +301,10 @@ Every expected denial in these tests is paired with a positive control or a prer
 |---|---|---|
 | B-03, B-04, B-05, B-06 | Security, database/privacy, licensing reviewers and High/Critical risk authority unappointed | Appointments. S-03-01 to S-03-12 stay open |
 | B-07 | **Resolved by the GO of 2026-12-11** for the approved scope: a non-required `advisory-evidence` job and the read-only scratch workflow `ca-ms-04-tool-evaluation`. `id-token: write` was **not** approved and is not used. Ruleset coverage is unchanged | — |
-| B-10 | X-1 to X-6 not executed (private reporting, secret scanning, push protection) | Separate authorization |
+| B-10 | X-1 to X-6 not executed (private reporting, secret scanning, push protection). **Owner 2026-12-13: the published disclosure channel is deferred to X-1; an operational channel is required before external testing or deployment ([D4](owner-dispositions.md#d4))** | Separate authorization |
 | B-11 | Version-specific dispositions | **Given** 2026-12-11 (E-1 for six versions) |
 | B-12 | Licence gate refused all six E-1 tools (MPL-2.0, LGPL-2.1, CC-BY and unknown licences; Gitleaks identity unconfirmed) | **Disposed by the owner 2026-12-11**: restricted amendment to X-EVAL condition 2 ([F-2 §5.3](governance-amendment-f2.md#b12-amendment)). Unknowns resolved from exact-version evidence; Gitleaks identity established. `xi2/xz` approved by the owner as an exact component for Syft evaluation only; TR-05 performed ([tool evaluation §6.7](tool-evaluation-record.md#b12-tr05)). **Nothing remains under B-12**; admission of any tool is a separate request |
-| D-01 | Dedicated OS identity per adapter; namespaces; cgroup limits; aggregate disk quota (the prototype's working-directory budget is polled, not a quota) | Privileged launcher design and specialist review. nsjail was observed to provide identity, namespaces, per-jail cgroups and a real filesystem bound, but it is an **unadmitted** component; the admission request is in [§17](#b12-followup). Outstanding |
+| D-01 | **Owner 2026-12-13: a mandatory blocker for every Tier 2 and Tier 3 authorization; prototype approved for restricted synthetic internal engineering only ([D5](owner-dispositions.md#d5)).** Dedicated OS identity per adapter; namespaces; cgroup limits; aggregate disk quota (the prototype's working-directory budget is polled, not a quota) | Privileged launcher design and specialist review. nsjail was observed to provide identity, namespaces, per-jail cgroups and a real filesystem bound, but it is an **unadmitted** component; the admission request is in [§17](#b12-followup). Outstanding |
 | D-02 | External trusted audit checkpoint (outside the database) | Design and key/storage decision |
 | D-03 | Verified restore path for purged evidence | CA-DEC-005 disposition |
 | D-04 | Connection pooling (TR-07). It must preserve transaction-local tenant context, refuse session state, and keep TLS verification to the server | Future pooling GO |
@@ -425,3 +427,15 @@ The documentation-only commit that adds this section, and the full manual `workf
 | Migrations, contracts, engine | Unchanged by this GO (`0001`–`0014`, contracts, rule profiles, engine, replay digests) |
 
 **CI evidence.** Scratch run **48768271011** on `2574883`: 8 of 8 jobs succeeded, no skipped steps (TR-05 above; the other evaluations repeated with the same outcomes). Earlier the same GO: scratch run 48768089208 on `51be23a`, 8 of 8 (TR-05 without the manifest digest). The final head that contains this record has its own PR run and manual dispatch, reported on the pull request (a record cannot name the commit that contains it).
+
+## <a id="owner-dispositions"></a>19. Final owner scope dispositions (GO 2026-12-13)
+
+| Item | Record |
+|---|---|
+| Reviewed head | `ff7e3f83c5621bdbe06838818e7307c870e0c214` (main `b1c6d6454a2f25ac80ae023fc402d77a25a47980`). 79 files changed, 12,890 additions and 104 deletions, 44 development commits (as verified by the owner) |
+| CI verified by the owner | Manual dispatch 48768863767: 9/9 passed. PR run 48768875806: 9/9 passed. Scratch evaluation run 48768271011: 8/8 passed on code head `2574883`. No workflow step was skipped |
+| Dispositions | All six recommendations of [exit matrix §7](exit-matrix.md#dispositions) were approved with explicit conditions. Each is recorded with its receiving gate and the verification required there ([owner dispositions §2](owner-dispositions.md#dispositions)): D1 AC-1/AT-23 to a scanner-admission and CI-enforcement GO, before CA-REL-0 acceptance; D2 AC-2/AT-25 to the first release-artifact gate (CA-FEAT-COM-004, D9); D3 AC-6 to formal security acceptance; D4 P11 to X-1; D5 D-01 a mandatory Tier 2 and Tier 3 blocker, with the prototype restricted to synthetic internal engineering; D6 data classification before the first non-synthetic acquisition |
+| Retained deferrals | D-02, D-03, D-04, D-05 and CA-DEC-005, with their downstream gates ([owner dispositions §3](owner-dispositions.md#retained)) |
+| Statuses | 1. Internal engineering completion: accepted in principle, not completed.<br>2. Formal security acceptance: outstanding.<br>3. Real infrastructure authorization: not authorized.<br>4. External deployment authorization: not authorized ([owner dispositions §1](owner-dispositions.md#statuses)) |
+| Final matrix | [Exit matrix §9](exit-matrix.md#final) |
+| Not done | No High or Critical residual risk accepted; S-03-01 to S-03-12 open; no specialist appointed; X-1 to X-6 not executed; no runtime dependency admitted; no real infrastructure; CA-MS-05 not started; no implementation expansion. This GO changes documentation only. Code, tests, migrations `0001`–`0014`, contracts, rule profiles, engine and workflows are unchanged |

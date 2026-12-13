@@ -1,8 +1,10 @@
 # CA-MS-04 consolidated exit matrix (prepared for final controlled integration review)
 
-**Status: PREPARED FOR OWNER REVIEW, 2026-12-11. NOT ACCEPTED. CA-MS-04 IS NOT INTERNALLY COMPLETED.** This matrix does not accept, waive or move any criterion. Where a criterion cannot be met within the authorized scope, it says so and proposes an owner disposition ([§7](#dispositions)). It was prepared with AI assistance (Claude). It is not an independent review.
+**Update (2026-12-13): THE OWNER APPROVED THE SIX DISPOSITIONS OF [§7](#dispositions), WITH CONDITIONS ([owner dispositions](owner-dispositions.md)). THE CA-MS-04 TIER 1 ENGINEERING SCOPE IS ACCEPTED IN PRINCIPLE, SUBJECT TO FINAL CONTROLLED INTEGRATION AND POST-INTEGRATION VERIFICATION. CA-MS-04 IS NOT COMPLETED.** The final acceptance matrix is in [§9](#final). The original criteria below are kept as written.
 
-The four F-2 statuses stay separate ([F-2 §3](governance-amendment-f2.md#statuses)):
+**Status (2026-12-11, kept as written): PREPARED FOR OWNER REVIEW. NOT ACCEPTED. CA-MS-04 IS NOT INTERNALLY COMPLETED.** This matrix does not accept, waive or move any criterion. Where a criterion cannot be met within the authorized scope, it says so and proposes an owner disposition ([§7](#dispositions)). It was prepared with AI assistance (Claude). It is not an independent review.
+
+The F-2 statuses stay separate ([F-2 §3](governance-amendment-f2.md#statuses)). The table below is the 2026-12-11 evidence view. The four authorization statuses as of 2026-12-13 are in [owner dispositions §1](owner-dispositions.md#statuses):
 
 | Status | State |
 |---|---|
@@ -128,16 +130,16 @@ nsjail 3.6 is the **preferred evaluated candidate** for future adapter containme
 
 Tier 1 "internal engineering completed" means P0–P12 implemented, tests passing in CI, findings dispositioned, and owner engineering acceptance ([plan §4](implementation-plan.md#exit)). The following criteria cannot be met inside the authorized scope (synthetic only, no runtime or CI dependency admission, no X-1 to X-6, no specialist). **Each needs an explicit owner disposition. Claude recommends; the owner decides.**
 
-| # | Criterion | Why it cannot be met now | Recommended disposition |
-|---|---|---|---|
-| 1 | AC-1 / AT-23: advisory scanning **in CI**, failing on an unreviewed Critical | Needs a scanner admitted as a CI dependency (E-2) and a severity policy reviewed by the security reviewer (D6) | **Record as a deferred criterion**, carried to a named gate: either a separate GO admitting one scanner for CI (with the severity gate implemented then), or the CA-REL-0 gate. AT-23 stays open, with its evaluation evidence |
-| 2 | AC-2 / AT-25: signed build artifacts | Needs D9 (signing identity, key custody, transparency log) and Cosign admission; OIDC and publishing are prohibited now; no release artifact exists | **Record as deferred to the first release-artifact gate** (CA-FEAT-COM-004). Keep the evaluation as evidence |
-| 3 | AC-6: threat model reviewed | Needs the security reviewer (B-03) | **Record as specialist acceptance outstanding**: Tier 1 completion with the review carried to security acceptance, which already gates every Tier 2 GO |
-| 4 | P11 / PSEC-005: published channel | Needs X-1 and legal wording | **Record as deferred to X-1** under its own authorization; the draft stays not adopted |
-| 5 | P3/P4 / ING-003: dedicated adapter identity, aggregate limits, filesystem quota (D-01) | Needs a privileged supervisor, which means admitting an unadmitted component | **Record as a runtime-containment blocker** for all Tier 2 and Tier 3 gates (as in [§6](#containment)); prototype accepted, if at all, for synthetic use only |
-| 6 | FND-010: classification beyond `synthetic` | Not an AC of CA-MS-04 but part of the feature; no non-synthetic data exists under Tier 1 | **Confirm explicitly** that it is carried to the first milestone that admits non-synthetic data, rather than leaving it implied |
+| # | Criterion | Why it cannot be met now | Recommended disposition | Owner disposition (2026-12-13) |
+|---|---|---|---|---|
+| 1 | AC-1 / AT-23: advisory scanning **in CI**, failing on an unreviewed Critical | Needs a scanner admitted as a CI dependency (E-2) and a severity policy reviewed by the security reviewer (D6) | **Record as a deferred criterion**, carried to a named gate: either a separate GO admitting one scanner for CI (with the severity gate implemented then), or the CA-REL-0 gate. AT-23 stays open, with its evaluation evidence | **Approved with conditions**: deferred to a separate scanner-admission and CI-enforcement GO; to be resolved before CA-REL-0 acceptance; AT-23 stays unmet as specified ([D1](owner-dispositions.md#d1)) |
+| 2 | AC-2 / AT-25: signed build artifacts | Needs D9 (signing identity, key custody, transparency log) and Cosign admission; OIDC and publishing are prohibited now; no release artifact exists | **Record as deferred to the first release-artifact gate** (CA-FEAT-COM-004). Keep the evaluation as evidence | **Approved with conditions**: production signing deferred to the first release-artifact gate (CA-FEAT-COM-004, D9); no unsigned artifact represented as signed ([D2](owner-dispositions.md#d2)) |
+| 3 | AC-6: threat model reviewed | Needs the security reviewer (B-03) | **Record as specialist acceptance outstanding**: Tier 1 completion with the review carried to security acceptance, which already gates every Tier 2 GO | **Approved with conditions**: independent review carried to formal security acceptance; AI reviews accepted as internal engineering evidence only ([D3](owner-dispositions.md#d3)) |
+| 4 | P11 / PSEC-005: published channel | Needs X-1 and legal wording | **Record as deferred to X-1** under its own authorization; the draft stays not adopted | **Approved with conditions**: deferred to X-1; draft stays draft; operational channel required before external testing or deployment ([D4](owner-dispositions.md#d4)) |
+| 5 | P3/P4 / ING-003: dedicated adapter identity, aggregate limits, filesystem quota (D-01) | Needs a privileged supervisor, which means admitting an unadmitted component | **Record as a runtime-containment blocker** for all Tier 2 and Tier 3 gates (as in [§6](#containment)); prototype accepted, if at all, for synthetic use only | **Approved with conditions**: prototype for restricted synthetic internal engineering only; D-01 a mandatory blocker for every Tier 2 and Tier 3 authorization; E-3 not approved ([D5](owner-dispositions.md#d5)) |
+| 6 | FND-010: classification beyond `synthetic` | Not an AC of CA-MS-04 but part of the feature; no non-synthetic data exists under Tier 1 | **Confirm explicitly** that it is carried to the first milestone that admits non-synthetic data, rather than leaving it implied | **Approved with conditions**: deferred to the first milestone requesting non-synthetic data; classification established before acquisition ([D6](owner-dispositions.md#d6)) |
 
-Internal engineering deferrals that do **not** block Tier 1 but must stay recorded: D-02 external audit checkpoint, D-03 restore path, D-04 pooling (TR-07), D-05 consumer ledgers, CA-DEC-005 retention values.
+Internal engineering deferrals that do **not** block Tier 1 but must stay recorded: D-02 external audit checkpoint, D-03 restore path, D-04 pooling (TR-07), D-05 consumer ledgers, CA-DEC-005 retention values. **Retained by the owner on 2026-12-13, with their downstream gates** ([owner dispositions §3](owner-dispositions.md#retained)).
 
 ## <a id="gates"></a>8. Outstanding specialist and real-infrastructure gates
 
@@ -150,3 +152,19 @@ Internal engineering deferrals that do **not** block Tier 1 but must stay record
 | X-1 to X-6 | Private reporting channel, secret scanning, push protection (separate authorization) |
 | Real infrastructure (Tier 2) | CA-MS-04 security acceptance, and D-01 met and accepted |
 | External deployment (Tier 3) | Tier 3 gates, D-01, AC-1 and AC-2 met |
+
+## <a id="final"></a>9. Final seven-feature acceptance matrix (2026-12-13)
+
+Engineering status is the Tier 1 view. "Accepted in principle" means the authorized Tier 1 scope only. It is subject to final controlled integration and post-integration verification, and it is not completion. For every feature, formal security acceptance is **outstanding**, real infrastructure is **not authorized**, and external deployment is **not authorized**.
+
+| Feature | Original criterion (unchanged) | Engineering status (Tier 1) | Owner disposition | Receiving gate | Blocks Tier 2 / Tier 3 |
+|---|---|---|---|---|---|
+| CA-FEAT-FND-005 Licence reviews and advisory scanning | AC-1 advisory scanning in CI; AT-23 fails on the unreviewed Critical | **Partial.** Evidence classifier and fixture-policy job internally verified; scanners evaluation-only; AT-23 **not met as specified** | [D1](owner-dispositions.md#d1): deferred with conditions | Scanner-admission and CI-enforcement GO; at the latest CA-REL-0 acceptance. Licence reviews: B-05 | Applicable infrastructure and release gates; Tier 3 |
+| CA-FEAT-FND-006 Build provenance and artifact signing | AC-2 signed build artifacts; AT-25 | **Partial.** Unsigned synthetic provenance and SBOM digest internally verified; signing evaluation-only; **no artifact signed** | [D2](owner-dispositions.md#d2): deferred with conditions | First release-artifact gate (CA-FEAT-COM-004, D9) | Tier 3 |
+| CA-FEAT-FND-010 Database TLS and data classification | AC-3 database TLS | **AC-3 internally verified** (AT-08, AT-08b). Classification **not started** | [D6](owner-dispositions.md#d6): classification deferred with conditions | Security acceptance (TLS policy, B-03). First milestone requesting non-synthetic data (classification) | Non-synthetic data; Tier 2 through security acceptance |
+| CA-FEAT-FND-012 Retention, purge and tombstones | AC-4 purge and tombstones for the existing store | **Internally verified** (`0014`; AT-20 to AT-22). Provisional retention values | Retained deferrals D-03 and CA-DEC-005 | B-04; CA-DEC-005 | Non-synthetic data; Tier 2 through security acceptance |
+| CA-FEAT-FND-013 Platform audit log | AC-5 audit log module | **Internally verified** (`0013`; AT-18, AT-19, AT-21) | Retained deferral D-02 | Security acceptance of the audit design (B-03); D-02 design decision | Tier 2 through security acceptance |
+| CA-FEAT-PSEC-001 Threat model with PTB boundaries | AC-6 threat model reviewed | **Active for internal use; independent review not performed.** AI reviews accepted as internal engineering evidence only | [D3](owner-dispositions.md#d3): review carried to formal security acceptance | Formal security acceptance (B-03) | Every Tier 2 GO |
+| CA-FEAT-PSEC-005 Vulnerability disclosure policy | P11 published channel and response targets | **Draft only; no channel** | [D4](owner-dispositions.md#d4): deferred to X-1 with conditions | X-1 authorization, execution and verification | External testing; Tier 3 |
+
+Carried obligation, not one of the seven features: **CA-FEAT-ING-003** runtime containment. The prototype is approved for restricted synthetic internal engineering only ([D5](owner-dispositions.md#d5)). D-01 is a mandatory blocker for every Tier 2 and Tier 3 authorization.
