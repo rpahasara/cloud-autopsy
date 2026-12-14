@@ -84,6 +84,20 @@ class PlanTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             SCH.Group("g", (), 60_000)
 
+    def test_restarted_scheduler_derives_the_same_job_ids(self):
+        # The queue refuses a reused idempotency key with a different payload, so a re-planned slot must
+        # rebuild the identical job: its job ID is derived from tenant, binding and key, never random.
+        def ids(seed):
+            s = SCH.Scheduler(Clock(1_000_000), seed=seed)
+            s.add_plan(plan(TA, "b1"))
+            return {r.idempotency_key: SCH.request_job_id(r) for r in s.plan_round() + s.plan_round()}
+        first, restarted = ids(3), ids(99)
+        self.assertEqual(first, restarted)
+        self.assertEqual(len(set(first.values())), 2)
+        other = SCH.Scheduler(Clock(1_000_000))
+        other.add_plan(plan(TB, "b1"))
+        self.assertTrue(set(first.values()).isdisjoint(SCH.request_job_id(r) for r in other.plan_round()))
+
     def test_full_scans_follow_slots_with_stable_idempotency_keys(self):
         c = Clock(1_000_000)
         s = SCH.Scheduler(c, seed=3)

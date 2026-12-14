@@ -36,6 +36,7 @@ class Ms05Case(unittest.TestCase):
         cls.admin = cls.fx.connect("ca_platform_admin")
         cls.app = cls.fx.connect("ca_platform_app")
         cls.worker = cls.fx.connect("ca_worker")
+        cls.relay_db = cls.fx.connect("ca_relay")
         cls.reg = KP.load_registry()
         cls.manifest = KP.load_manifest(cls.reg)
         cls.runtime = RT.AdapterRuntime(allow_unsupported_platform=os.name != "posix")
@@ -50,10 +51,11 @@ class Ms05Case(unittest.TestCase):
         tenancy.create_binding(self.admin, b)
         return b
 
-    def job(self, b, types, subs=("team-a",), mode="scan", window=0, scope="namespaced", grant=None, **limits):
+    def job(self, b, types, subs=("team-a",), mode="scan", window=0, scope="namespaced", grant=None, job_id=None,
+            **limits):
         ops = [op for t in types for op in ((S.SPECS[t].list_operation, S.SPECS[t].watch_operation)
                                             if mode == "watch" else (S.SPECS[t].list_operation,))]
-        return P2.authorize_job(self.manifest, self.reg, b, str(uuid.uuid4()), types, ops, subs,
+        return P2.authorize_job(self.manifest, self.reg, b, job_id or str(uuid.uuid4()), types, ops, subs,
                                 limits={**self.manifest.limits, **limits}, acquisition_scope=scope, mode=mode,
                                 watch_window_ms=window, grant=grant)
 
@@ -72,13 +74,13 @@ class Ms05Case(unittest.TestCase):
         with tenancy.tenant_transaction(self.worker, b.tenant_id):
             return self.worker.run("SELECT state::text, last_error, attempts, "
                                    "EXTRACT(EPOCH FROM available_at - clock_timestamp()) FROM ca_platform.job "
-                                   "WHERE job_id = CAST(:j AS uuid)", j=job_id)[0]
+                                   "WHERE job_id = CAST(:j AS uuid)", j=job_id)[0]  # a list: compare via tuple()
 
     def events(self, b):
-        from cloud_autopsy.contracts import canonical
-        with tenancy.tenant_transaction(self.worker, b.tenant_id):
-            rows = self.worker.run("SELECT event_type, payload FROM ca_platform.outbox_event ORDER BY created_at")
-        return [(r[0], canonical.loads(bytes(r[1]))) for r in rows]
+        """The tenant's outbox events, read the way production reads them: through the relay role."""
+        published = []
+        queue.relay(self.relay_db, b.tenant_id, published.append)
+        return [(e.event_type, e.payload) for e in published]
 
 
 class JobProcessingTests(Ms05Case):
@@ -126,7 +128,7 @@ class JobProcessingTests(Ms05Case):
         job_id = self.enqueue(b, job)
         s = self.step(b, "cluster_nodes")  # no grant configured for the worker
         self.assertEqual((s["outcome"], s["error"], s["retryable"]), ("invalid", "cluster_scope_not_granted", False))
-        self.assertEqual(self.job_row(b, job_id)[:2], ("failed", "cluster_scope_not_granted"))
+        self.assertEqual(tuple(self.job_row(b, job_id)[:2]), ("failed", "cluster_scope_not_granted"))
         b2 = self.tenant()
         grant2 = P2.ClusterGrant(b2.tenant_id, b2.binding_id, frozenset({NODE}))
         self.enqueue(b2, self.job(b2, [NODE], subs=(), scope="cluster", grant=grant2))
@@ -144,7 +146,7 @@ class JobProcessingTests(Ms05Case):
         job_id = self.enqueue(b, self.job(b, [DEP]), max_attempts=3)
         s = self.step(b, "throttled")
         self.assertEqual((s["outcome"], s["error"], s["state"]), ("failed", "acquisition_throttled", "queued"))
-        state, error, attempts, wait = self.job_row(b, job_id)
+        state, error, attempts, wait = tuple(self.job_row(b, job_id))
         self.assertEqual((state, error, attempts), ("queued", "acquisition_throttled", 1))
         self.assertGreater(float(wait), 3.5)  # Retry-After: 5 s (the plain backoff would be 1 s)
         self.assertEqual(self.step(b, "throttled"), None)  # not claimable before then
@@ -154,7 +156,7 @@ class JobProcessingTests(Ms05Case):
         job_id = self.enqueue(b, self.job(b, [SVC], subs=("team-b",)), max_attempts=1)
         s = self.step(b, "permission_denied")  # team-b services are not scripted: 404, a failed acquisition
         self.assertEqual(s["state"], "failed")
-        self.assertEqual(self.job_row(b, job_id)[:2], ("failed", "acquisition_resource_type_unsupported"))
+        self.assertEqual(tuple(self.job_row(b, job_id)[:2]), ("failed", "acquisition_resource_type_unsupported"))
 
     def test_output_limit_is_a_typed_retryable_gap(self):
         b = self.tenant()
@@ -184,14 +186,14 @@ class QueueDelayTests(Ms05Case):
         with self.assertRaises(queue.QueueError):
             queue.fail(self.worker, j, "retry_budget_exhausted", retryable=True)
         self.assertEqual(queue.fail(self.worker, j, "retry_budget_exhausted", retryable=False), "failed")
-        self.assertEqual(self.job_row(b, job_id)[:2], ("failed", "retry_budget_exhausted"))
+        self.assertEqual(tuple(self.job_row(b, job_id)[:2]), ("failed", "retry_budget_exhausted"))
 
 
 class SchedulingTests(Ms05Case):
     def make_job(self, bindings):
-        def make(req):
+        def make(req, job_id):
             b = bindings[req.binding_id]
-            return self.job(b, list(req.resource_types), subs=req.sub_scopes)
+            return self.job(b, list(req.resource_types), subs=req.sub_scopes, job_id=job_id)
         return make
 
     def test_dispatch_suppresses_duplicates_and_respects_backpressure(self):

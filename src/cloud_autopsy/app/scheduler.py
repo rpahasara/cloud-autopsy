@@ -37,6 +37,7 @@ import hashlib
 import math
 import random
 import re
+import uuid
 from dataclasses import dataclass, field
 
 from ..db import queue
@@ -46,6 +47,8 @@ MAX_INTERVAL_MS = 24 * 3600 * 1000
 MAX_JITTER_FRACTION = 0.2
 MAX_RETRY_AFTER_MS = 3600 * 1000
 COALESCE_WINDOW_MS = 30_000
+# Fixed namespace for deterministic job IDs (``request_job_id``); changing it would change every derived ID.
+_JOB_NAMESPACE = uuid.UUID("5f0c6b52-8a3e-4c1d-9b7e-ca0505000001")
 GROUP_NAME = re.compile(r"[a-z][a-z0-9_-]{0,31}", re.ASCII)
 
 
@@ -284,8 +287,19 @@ class Scheduler:
         self.next_due[(req.binding_id, req.group)] = max(self.clock() + 1, base + jitter)
 
 
+def request_job_id(req):
+    """The job ID of a request: a UUID derived from its tenant, binding and idempotency key.
+
+    A restarted or duplicated scheduler re-plans the same slot with the same key, so it must also build the
+    same job (the queue refuses a reused key whose payload differs). A random job ID per planning round would
+    turn every duplicate into a refused request instead of a suppressed one.
+    """
+    return str(uuid.uuid5(_JOB_NAMESPACE, f"{req.tenant_id}/{req.binding_id}/{req.idempotency_key}"))
+
+
 def dispatch(db, scheduler, make_job, max_attempts=5):
-    """Enqueue one fair round. ``make_job(request)`` returns an authorized ``protocol_v2.Job`` (or raises).
+    """Enqueue one fair round. ``make_job(request, job_id)`` returns an authorized ``protocol_v2.Job`` with
+    that job ID (or raises); for a given request it must build the same job every time.
 
     Returns ``[(request, job_id, created)]``; ``created`` is False for a suppressed duplicate.
     """
@@ -293,7 +307,7 @@ def dispatch(db, scheduler, make_job, max_attempts=5):
         scheduler.observe(tenant_id, queue.stats(db, tenant_id))
     out = []
     for req in scheduler.plan_round():
-        job = make_job(req)
+        job = make_job(req, request_job_id(req))
         job_id, created = queue.enqueue(db, req.tenant_id, req.binding_id, "adapter.acquire", req.idempotency_key,
                                         job.document, max_attempts=max_attempts)
         out.append((req, job_id, created))
