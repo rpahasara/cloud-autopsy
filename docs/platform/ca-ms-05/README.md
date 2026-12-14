@@ -1,10 +1,10 @@
 # CA-MS-05 Kubernetes adapter generalization: implementation record
 
-**Status: IMPLEMENTED ON DRAFT PR [rpahasara/cloud-autopsy#60](https://github.com/rpahasara/cloud-autopsy/pull/60); NOT INTEGRATED; NOT ACCEPTED.** F-2 Tier 1 internal synthetic engineering for CA-REL-1. This record does not claim production readiness, universal Kubernetes support, independent verification or security acceptance. The four F-2 statuses stay separate and none implies another:
+**Status: IMPLEMENTED ON DRAFT PR [rpahasara/cloud-autopsy#60](https://github.com/rpahasara/cloud-autopsy/pull/60); TIER 1 ENGINEERING ACCEPTED IN PRINCIPLE BY THE OWNER (2026-12-14), SUBJECT TO THE FINAL RETRY CHECK AND CONTROLLED INTEGRATION ([§17](#closeout)); NOT INTEGRATED.** F-2 Tier 1 internal synthetic engineering for CA-REL-1. This record does not claim production readiness, universal Kubernetes support, independent verification or security acceptance. The four F-2 statuses stay separate and none implies another:
 
 | F-2 status | State |
 |---|---|
-| Internal engineering completion | Implemented on a draft branch; not integrated; owner acceptance not given |
+| Internal engineering completion | Implemented on a draft branch; accepted in principle by the owner subject to the final retry check and controlled integration; not integrated |
 | Formal security acceptance | Outstanding (no security reviewer appointed; D-01 outstanding) |
 | Tier 2 real-infrastructure authorization | Not authorized. No real, managed or developer cluster was contacted |
 | Tier 3 external deployment authorization | Not authorized |
@@ -22,6 +22,7 @@
 | Data | Synthetic only: recorded fixtures, mocks, local loopback endpoints, disposable PostgreSQL. Data classification `synthetic` |
 | Dependencies | None added. Standard library only in the adapter; no migration. One owner-approved, non-required CI job (`k8s-adapter-kind`, G2) added by the corrections GO; existing jobs unchanged |
 | Corrections | Owner's "GO — CA-MS-05 focused verification and corrections" (2026-12-14) on reviewed head `c5de77b`: G2 workflow approval, disposable-cluster verification, findings CA5-GPT-001 to 005 ([§15](#findings)), PSEC-001/005 classification |
+| Closeout | Owner's "GO — CA-MS-05 final engineering closeout" (2026-12-14) on reviewed head `e764bbe`: dispositions, G13 assignment, gate clarifications, final retry-admission check ([§17](#closeout)) |
 | Prepared with | AI assistance (Claude). Not an authority and not an independent reviewer |
 
 ## <a id="p0"></a>2. P0: inventory, compatibility baseline and map
@@ -58,10 +59,10 @@ Requirement IDs and acceptance criteria follow [TRACEABILITY](../../product/TRAC
 
 | Feature | Tier 1 result | Verified by | Not done in Tier 1 (receiving gate in [§13](#gates)) |
 |---|---|---|---|
-| ING-004 | **Partially implemented.** k8s-core adapter on `ca-adapter-protocol/0.2`, exact versions, manifest and registry pinned by digest, platform-side validation before persistence, integrated with job processing; collector/adapter parity pinned | Unit, adversarial, child-process runtime, parity, PostgreSQL integration, and the adapter path on a disposable kind v1.37.0 cluster | Recordings 0.1 to 0.8 produced through the adapter and one shared implementation ([§16](#gpt-005), G13); formal security acceptance; non-synthetic data |
-| ING-005 | **Partially implemented.** Eleven types (Pods, Deployments and ReplicaSets kept; Nodes, Services, Ingress, HPA, PVC, StatefulSets, DaemonSets, Jobs added) at C1, C2 and C3; disposable-cluster verified on kind v1.37.0 with real-token authorization tests | Fixtures and mocks; `k8s-adapter-kind` ([§5](#coverage)) | Real and managed clusters, other Kubernetes versions (G1, G3) |
-| ING-006 | **Partially implemented.** Outbound-only agent: config contract bound to tenant and binding, assignment checks before acquisition, pull scheduling interface with typed refusals, bounded transfer, backoff, shutdown, mTLS with verified server; loopback mode only; in-memory gateway model | Mocks, local loopback servers, ephemeral test certificates. The agent's own HTTPS transport (the collector's) carried the kind acquisitions | In-cluster mode, non-loopback endpoints, durable gateway, enrolment, signing (G4, G5, G11) |
-| ING-019 | **Implemented (Tier 1).** Scheduler on the PostgreSQL queue: two-phase emission, explicit slots, groups, intervals and jitter, targeted acquisition with explicit capacity rejection, token buckets, backoff, Retry-After, retry budgets enforced in the worker, backpressure for all work, fairness, duplicate suppression, metrics | Deterministic unit tests and real-PostgreSQL integration tests | Load and soak testing at production scale; distributed limits (G6, G12) |
+| ING-004 | **Partially implemented; G13 outstanding.** k8s-core adapter on `ca-adapter-protocol/0.2`, exact versions, manifest and registry pinned by digest, platform-side validation before persistence, integrated with job processing; collector/adapter parity pinned | Unit, adversarial, child-process runtime, parity, PostgreSQL integration, and the adapter path on a disposable kind v1.37.0 cluster | Recordings 0.1 to 0.8 produced through the adapter and one shared implementation ([§16](#gpt-005), G13); formal security acceptance; non-synthetic data |
+| ING-005 | **Internally verified within the approved fixture and disposable-cluster scope** (owner, 2026-12-14). Eleven types (Pods, Deployments and ReplicaSets kept; Nodes, Services, Ingress, HPA, PVC, StatefulSets, DaemonSets, Jobs added) at C1, C2 and C3; disposable-cluster verified on kind v1.37.0 with real-token authorization tests | Fixtures and mocks; `k8s-adapter-kind` ([§5](#coverage)) | Real and managed clusters, other Kubernetes versions (G1, G3) |
+| ING-006 | **Partially implemented; loopback-only agent foundation.** Outbound-only agent: config contract bound to tenant and binding, assignment checks before acquisition, pull scheduling interface with typed refusals, bounded transfer, backoff, shutdown, mTLS with verified server; loopback mode only; in-memory gateway model | Mocks, local loopback servers, ephemeral test certificates. The agent's own HTTPS transport (the collector's) carried the kind acquisitions | In-cluster mode, non-loopback endpoints, durable gateway, enrolment, signing (G4, G5, G11) |
+| ING-019 | **Internally verified within the approved single-process scheduling and PostgreSQL scope** (owner, 2026-12-14, subject to the final retry check, done in [§17](#closeout)). Scheduler on the PostgreSQL queue: two-phase emission, explicit slots, groups, intervals and jitter, targeted acquisition with explicit capacity rejection, token buckets, backoff, Retry-After, retry budgets enforced in the worker with a retry-admission deadline, backpressure for all work, fairness, duplicate suppression, metrics | Deterministic unit tests and real-PostgreSQL integration tests | Load and soak testing at production scale; distributed limits (G6, G12) |
 
 ## <a id="protocol"></a>4. Adapter manifest and protocol integration (P1)
 
@@ -207,13 +208,14 @@ Verified with mocks, local loopback HTTPS servers and ephemeral OpenSSL test cer
 | Targeted acquisition | Event-triggered requests for types and namespaces, coalesced within 30 s. `request_targeted` returns `pending`, `coalesced` or `rejected` (`targeted_capacity`, with a retry hint) at the per-tenant or process cap; a rejected request was never accepted (CA5-GPT-002) | Unit; PostgreSQL `TargetedBackpressureDbTests` |
 | Throttling | Per-binding token bucket; Retry-After honoured (seconds only, bounded to 1 h; HTTP dates refused) | Unit; PostgreSQL `test_throttled_…` (requeued no earlier than Retry-After) |
 | Retries | Enforced **in the worker and queue path** for 0.2 jobs (CA5-GPT-003): attempts are the job's durable `attempts`, elapsed time is the database clock since `created_at` (`queue.job_age_ms`), so both hold across worker restarts and between workers. Beyond either budget, or a Retry-After past the remaining duration: final `retry_budget_exhausted` (cause kept in the summary). `permission_denied` and `resource_type_unsupported` are final at once (`acquisition_not_authorized`, `acquisition_resource_type_unsupported`, or `acquisition_failed_final` when both occur; invalid jobs, manifests and bindings were already final); 0.1 classes unchanged. A partial result with a throttled scope succeeds as `acquisition.partial` with the typed gap; the scope is re-acquired by the next scan or a targeted request | Unit (`test_ca_ms05_retry`); PostgreSQL `RetryBudgetDbTests` |
+| Retry admission | The duration and attempt budgets are also a **retry-admission deadline** for 0.2 jobs: a retry (attempt 2 or later, requeued or reclaimed after a crash) claimed when the job is older than `max_total_ms` by the database clock, or beyond `max_attempts`, fails final with `retry_budget_exhausted` **before the adapter starts**; nothing is acquired or published. It is **not a hard execution deadline**: an attempt admitted inside the budget runs to its own `max_runtime_ms` (at most 120 s) and its result is accepted, so the budget can be exceeded by at most one admitted attempt's runtime; a failure after that is final through the same budget. A first attempt is not a retry and is admitted however long it waited. 0.1 jobs have no admission check ([§17](#closeout)) | Unit `RetryAdmissionTests` (8, real worker path and adapter runtime); PostgreSQL (2) |
 | Backpressure | Queue depth and oldest-job age per tenant, with high and low watermarks (hysteresis); **all** new enqueues of a tenant under pressure wait, full scans and targeted requests alike; deferred, never dropped | Unit; PostgreSQL saturation and recovery |
 | Fairness | Round-robin across tenants, per-tenant burst; within a tenant targeted and scheduled work alternate; pressure on one tenant never holds another; `FairWorker` bounds per-tenant and global concurrency | Unit; PostgreSQL saturation test (a 2-job tenant finishes within 2 rounds beside a 30-job tenant) |
 | Duplicate suppression | Deterministic idempotency keys (`scan:<binding>:<group>:<slot>`, `tgt:<binding>:<sha256>:<window>`) and job IDs derived from them (`request_job_id`, UUIDv5); a restarted scheduler collapses onto existing jobs | Unit; PostgreSQL |
 | Delivery | Leases and at-least-once: a crashed worker's job re-runs after lease expiry; stale acknowledgements refused; concurrent workers process each job once per lease | PostgreSQL crash and concurrency tests |
 | Metrics | Queue depth by state, oldest claimable job age, expired leases, scheduler counters | PostgreSQL |
 
-All clocks are injected and all randomness seeded. No external queue is used. **Every limit here is in-process**: one scheduler instance enforces its caps, pressure state, token buckets and fairness over what it plans, and one `FairWorker` over its claims. They are not globally enforced distributed limits; two scheduler processes would each apply their own, and only the queue's idempotency keys (a database constraint) hold across processes. No production-scale scheduling claim is made (G6).
+All clocks are injected and all randomness seeded. No external queue is used. **Pending scheduler requests are not durable until successfully enqueued**: a scan proposal or an accepted targeted request held by `Scheduler` lives only in process memory until `acknowledge` follows a durable enqueue (or a confirmed identical existing job); if the process stops first, the request is lost. A restarted scheduler re-plans scans for the current slot (missed slots are not replayed) but has no record of targeted requests it had accepted; their triggering events must re-request them. Durable handling of accepted scheduling requests is part of G12. **Every limit here is in-process**: one scheduler instance enforces its caps, pressure state, token buckets and fairness over what it plans, and one `FairWorker` over its claims. They are not globally enforced distributed limits; two scheduler processes would each apply their own, and only the queue's idempotency keys (a database constraint) hold across processes. No production-scale scheduling claim is made (G6).
 
 **Defect found by CI and corrected.** The first PostgreSQL run showed that `dispatch` let the caller choose a random job ID, so a restarted scheduler re-planning the same slot built a different payload under the same idempotency key, which the queue correctly refused (`idempotency key reused with a different request`). Job IDs are now derived from tenant, binding and key, and `make_job` receives that ID; a unit test and the PostgreSQL duplicate-suppression test cover it.
 
@@ -254,13 +256,13 @@ Local results on the corrections head (Windows host, Python 3.13, no Docker; Pos
 
 | Suite | Result |
 |---|---|
-| `tests/app` | 365 run, OK, 42 skipped (PostgreSQL- or POSIX-gated, plus the host-gated isolation run) |
+| `tests/app` | 373 run, OK, 42 skipped (PostgreSQL- or POSIX-gated, plus the host-gated isolation run) |
 | `tests/contracts` | 301 run, OK (includes the isolation-import test for the new entry script) |
 | `tests/engine`, `tests/api`, `tests/eval` | 154, 60 and 19 run, OK |
-| `tests/collector` | 202 run, OK (a first full-suite run reported 1 error that did not reproduce in two re-runs; the error text was not captured. The collector is byte-identical to `0f877e6` and passes in CI) |
+| `tests/collector` | 202 run, OK. **Unresolved transient test observation:** one earlier local full-suite run reported 1 error; its error text was not captured and its root cause is not known. Two subsequent local re-runs (202 OK each) and every CI run passed; those results remain valid evidence. The collector is byte-identical to `0f877e6`; no collector change is authorized or made |
 | `tests/product_kit` | 204 run, OK, 6 skipped; D12 lock test (10) OK |
-| CA-MS-05 focused tests | 161 run, OK, 1 skipped (isolation host gate): protocol 22, adapter 19, continuity 19, relationships 13, runtime security 17, agent 25, scheduler 27, retry 9, parity 10 |
-| CI only | `tests/integration/test_ca_ms05_db.py` (28, PostgreSQL); `tests/kind/ca_ms05_kind.py` (`k8s-adapter-kind`: 245 authorization checks, 109 acquisition checks) |
+| CA-MS-05 focused tests | 169 run, OK, 1 skipped (isolation host gate): protocol 22, adapter 19, continuity 19, relationships 13, runtime security 17, agent 25, scheduler 27, retry 17, parity 10 |
+| CI only | `tests/integration/test_ca_ms05_db.py` (30, PostgreSQL); `tests/kind/ca_ms05_kind.py` (`k8s-adapter-kind`: 245 authorization checks, 109 acquisition checks) |
 | `tools/supply_chain/supply_chain.py check` | All checks PASS with every new file tracked |
 | `tools/k8s_fixtures.py --check` | The eight committed fixtures equal their generators (the six original files unchanged; `api_unavailable` and `throttled_partial` added) |
 | `tools/validate_docs.py`, `validate_phase1c.py`, `validate_phase1d.py` | PASS |
@@ -283,11 +285,11 @@ The six replay digests are unchanged (`ca-investigation-result-sha256/0.2-provis
 | G8 | Graph storage and validity intervals for edges | CA-MS-08 |
 | G9 | Watch streams are sequential within one job (each gets an equal share of the window) | Adapter revision before real-cluster scale (with G1) |
 | G10 | The collector transport reports no Retry-After value to the agent (a 1 s default applies) | Additive transport change, with G4 |
-| G11 | A durable, lease-backed agent gateway on the PostgreSQL queue (the Tier 1 gateway is an in-memory model) | With G4, before any agent leaves loopback |
-| G12 | Globally enforced, distributed scheduling limits (Tier 1 limits are per scheduler and worker process) | CA-MS-14 operational readiness, with G6 |
-| G13 | ING-004 recordings 0.1 to 0.8 produced through the adapter, and one shared acquisition implementation | Proposal in [§16](#gpt-005) |
+| G11 | A durable, lease-backed agent gateway on the PostgreSQL queue (the Tier 1 gateway is an in-memory model). Must include **durable assignments, lease-generation fencing, duplicate-result semantics and restart recovery** | With G4; required **before any non-loopback agent activation** |
+| G12 | **Distributed concurrency limits** and **durable handling of accepted scheduling requests** (Tier 1 limits are per scheduler and worker process; pending requests are in process memory until enqueued, [§10](#scheduling)) | CA-MS-14 operational readiness, with G6; required **before production scheduling** |
+| G13 | ING-004 recordings 0.1 to 0.8 produced through the adapter, and one shared acquisition implementation | **Owner-approved proposal ([§16](#gpt-005)), assigned to a dedicated CA-MS-05 follow-up GO.** Does not block separately authorized synthetic AWS or Azure adapter engineering; **mandatory before real Kubernetes adapter integration** |
 
-Outstanding obligations preserved, unchanged by this milestone: AC-1 and AT-23 before CA-REL-0 acceptance, AC-2, AC-6, P11, D-01, D-02 to D-05, data classification beyond `synthetic` (D6), CA-DEC-005, and all twelve S-03 items. No High or Critical risk is accepted; there is no formal security acceptance.
+The owner approved retaining G1 and G3 to G13 at these receiving gates on 2026-12-14 ([§17](#closeout)). Outstanding obligations preserved, unchanged by this milestone: AC-1 and AT-23 before CA-REL-0 acceptance, AC-2, AC-6, P11, D-01, D-02 to D-05, data classification beyond `synthetic` (D6), CA-DEC-005, and all twelve S-03 items. No High or Critical risk is accepted; there is no formal security acceptance.
 
 ## <a id="stops"></a>14. Stop conditions observed
 
@@ -316,7 +318,47 @@ Each finding was reproduced (or disproved) on the reviewed head `c5de77b` with a
 | Remaining duplication | Paginated consistent list, 410 restart, watch framing and event application exist twice (`collector/client.py`, `collector/watch.py`; `worker/adapters/k8s_adapter/continuity.py`). Projection schemas differ by design (the adapter's are allowlists for eleven types; the collector's serve recordings) |
 | Regression risks of sharing | Recording byte changes, therefore replay-digest changes; behaviour changes on the four pinned divergences; the verified kind jobs' expectations; layer-rule exceptions |
 | Smallest bridge | 1) Move the four parity-equal primitives (page shape and RV check, continue-token validation, 410 restart, duplicate-UID check) into a pure module both layers may import, with the parity suite as the gate; 2) give the adapter a `recording` output mode that writes recording 0.8 documents from its own streams; 3) run the existing kind jobs' recording checks against that mode beside the collector until byte equality is shown, then retire the collector's copy |
-| Receiving milestone | CA-MS-06 or a dedicated CA-MS-05 follow-up GO, before any real-cluster (Tier 2) adapter use (G1); not CA-MS-06 implementation in this PR |
+| Receiving milestone | **A dedicated CA-MS-05 follow-up GO** (owner assignment, 2026-12-14). It does not block separately authorized synthetic AWS or Azure adapter engineering, and it is mandatory before real Kubernetes adapter integration. The shared-code refactoring is not started under the closeout GO |
 | Verification required | Parity suite extended to watch and event application; byte-identical recordings 0.1 to 0.8 from the adapter mode on the existing kind jobs; all six replay digests unchanged; collector tests unchanged and green |
 
-ING-004 is classified **Partially implemented** until that criterion is met; it is not marked fully implemented.
+ING-004 is classified **Partially implemented** until that criterion is met; it is not marked fully implemented. **Owner disposition (2026-12-14):** this proposal is approved and CA5-GPT-005 is accepted as an explicitly deferred architectural obligation (G13). Preserved until G13: the original ING-004 acceptance criterion, the ten parity and divergence tests, the four intentional behavioural differences, the remaining duplicated acquisition logic (recorded, not removed), historical recording compatibility and all six replay digests.
+
+## <a id="closeout"></a>17. Final engineering closeout (owner GO, 2026-12-14)
+
+### 17.1 Owner dispositions
+
+| Item | Disposition |
+|---|---|
+| G2 | Satisfied for disposable kind v1.37.0 synthetic verification only |
+| PSEC-001, PSEC-005 and the catalog counts | Classifications and recalculated counts accepted |
+| CA5-GPT-001 to 004 | Corrections accepted, subject to the focused retry-budget check (§17.2) |
+| CA5-GPT-005 | Accepted as an explicitly deferred architectural obligation; the §16 proposal approved; G13 assigned to a dedicated CA-MS-05 follow-up GO, mandatory before real Kubernetes adapter integration, not blocking separately authorized synthetic AWS or Azure adapter engineering |
+| G1, G3 to G13 | Retained at their receiving gates ([§13](#gates)), with the G11 and G12 contents stated there |
+| Four-feature matrix | ING-004 Partially implemented (G13 outstanding); ING-005 Internally verified within the approved fixture and disposable-cluster scope; ING-006 Partially implemented (loopback-only agent foundation); ING-019 Internally verified within the approved single-process scheduling and PostgreSQL scope, subject to §17.2 |
+| Tier 1 engineering | Accepted in principle, subject to the final check and controlled integration. Formal security acceptance, Tier 2 and Tier 3 remain outstanding and unauthorized |
+
+### 17.2 Final retry-budget check: retry admission
+
+**Question.** In the actual 0.2 worker path, can a retry that was legitimately scheduled inside its duration budget start the adapter when the worker is delayed or restarted and the next claim happens after the budget expired?
+
+**Reproduced on `e764bbe`.** The budget was checked only when an attempt failed (`_retry_v2`), never when a retry was claimed. With the real `platform_worker._process` and the real adapter runtime (a child process replaying the `core-inventory` fixture), a 60 s budget and attempt 2 claimed at a database-clock age of 75 s, the adapter ran and the job **succeeded and published `acquisition.completed`** after its budget had expired. A crash-reclaimed attempt beyond the policy's `max_attempts` also ran.
+
+**Correction (smallest).** `_retry_admission_v2`, called for 0.2 jobs after the job is decoded and before the runtime starts: a claim with `attempts > 1` whose job age exceeds `max_total_ms`, or whose attempt number exceeds `max_attempts`, is failed final with `retry_budget_exhausted` (summary `admission: refused`); the adapter does not start and nothing is published. A stale lease at that point is reported as stale, not overwritten. Unchanged: 0.1 jobs (no admission check), first attempts (a backlog is not a retry), the jittered delays, Retry-After handling, the final failure classes, the queue's own `max_attempts`, at-least-once delivery and stale-lease refusal.
+
+**Admission deadline, not execution deadline.** The check decides only whether an attempt may **start**. An attempt admitted inside the budget is not interrupted when the budget passes during its run; it is bounded by its own `max_runtime_ms` (at most 120 s), its result is accepted, and if it fails the failure is final through the same budget. The total retry duration can therefore exceed `max_total_ms` by at most one admitted attempt's runtime.
+
+| Scenario (budget 60 s, 3 attempts) | Before (`e764bbe`) | After |
+|---|---|---|
+| Retry claimed at 30 s | Adapter runs; succeeds | Adapter runs; succeeds |
+| Retry claimed at 75 s (delayed or restarted worker) | **Adapter runs; succeeds and publishes** | Adapter not started; `retry_budget_exhausted`, final; nothing published |
+| Retry claimed at exactly 60 s / 60.001 s | Runs / runs | Runs / refused (inclusive deadline) |
+| Attempt 4 after a crashed attempt 3 | **Adapter runs** | Adapter not started; final |
+| First attempt claimed at 1 h | Runs | Runs (not a retry) |
+| Admitted retry at 58 s that fails | Final through the budget | Unchanged |
+| 0.1 job, attempt 7, 1 h old | Runs | Runs (no admission check) |
+
+Permanent tests: `test_ca_ms05_retry.RetryAdmissionTests` (8, offline, real worker path and runtime) and, against PostgreSQL with a real delay and a restarted worker connection, `RetryBudgetDbTests.test_a_retry_claimed_after_the_duration_budget_does_not_run` and `test_a_retry_claimed_inside_the_duration_budget_runs`. The existing `test_duration_budget_is_measured_by_the_database_clock` keeps its assertions; its second attempt is now refused at admission instead of after running.
+
+### 17.3 Line endings
+
+Twelve files committed on this branch had CRLF line endings, against the repository's LF convention: `deploy/kind/ca-ms-05/{namespaced,workloads}.yaml`, `app/k8s_agent.py`, `app/platform_worker.py`, `app/scheduler.py`, `db/queue.py`, `worker/runtime.py`, `tests/app/test_ca_ms05_{agent,retry,scheduler}.py`, `tests/kind/ca_ms05_kind.py` and `tools/k8s_fixtures.py`. For `db/queue.py`, `worker/runtime.py` and `app/platform_worker.py`, which existed at the baseline with LF, every line showed as changed. The closeout commit normalizes them to LF; contents are otherwise unchanged. The PR's diff statistics therefore change from those recorded at `e764bbe` (56 files, 11,676 additions, 874 deletions); the final figures are in the PR description.
