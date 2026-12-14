@@ -1,4 +1,6 @@
-# CA-MS-05 (separately identified fixture manifest; not applied by any existing kind job).
+# CA-MS-05 (separately identified fixture manifest; applied only by the k8s-adapter-kind job, never by the
+# existing kind jobs). ca-ms05-empty holds no workloads but the same Role (a complete, empty inventory);
+# ca-ms05-b holds no binding at all (a permission gap for a namespace the platform binding names).
 # The Kubernetes adapter's namespaced identity: list and watch on the CA-MS-05 namespaced core types in
 # ca-ms05-a only (k8s_adapter.permissions.namespaced). Deliberately absent: get, every write verb,
 # secrets, configmaps, every subresource (exec, attach, portforward, proxy, log, status, scale, token),
@@ -39,6 +41,41 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata: {name: ca-k8s-core-reader, namespace: ca-ms05-a}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: ca-k8s-core-reader}
+subjects:
+  - {kind: ServiceAccount, name: ca-k8s-core, namespace: ca-ms05-agent}
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: ca-ms05-empty}
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: ca-ms05-b}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: ca-k8s-core-reader, namespace: ca-ms05-empty}
+rules:
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims, pods, services]
+    verbs: [list, watch]
+  - apiGroups: [apps]
+    resources: [daemonsets, deployments, replicasets, statefulsets]
+    verbs: [list, watch]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [list, watch]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses]
+    verbs: [list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: ca-k8s-core-reader, namespace: ca-ms05-empty}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: ca-k8s-core-reader}
 subjects:
   - {kind: ServiceAccount, name: ca-k8s-core, namespace: ca-ms05-agent}

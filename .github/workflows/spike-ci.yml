@@ -1265,3 +1265,128 @@ jobs:
         if: always() && steps.paths.outputs.run == 'true'
         run: |
           for c in $(/srv/capk/bin/kind get clusters 2>/dev/null); do /srv/capk/bin/kind delete cluster --name "$c" || true; done
+
+  # CA-MS-05 receiving gate G2 (owner-approved 2026-12-14; docs/platform/ca-ms-05/kind-approval-request.md):
+  # the first-party Kubernetes adapter's own acquisition path against its own disposable kind cluster,
+  # created and deleted in this job only. Synthetic workloads (deploy/kind/ca-ms-05/), the same pinned and
+  # checksum-verified kind/kubectl and digest-pinned node image as collector-kind, two ephemeral
+  # ServiceAccount tokens (namespaced reader; Nodes-only reader) in a 0700 temp directory, the API server on
+  # 127.0.0.1 only. contents: read (workflow default); no repository secret, no write token, no new
+  # dependency. Not a required check. Results hold for kind v0.33.0 / Kubernetes v1.37.0 only.
+  k8s-adapter-kind:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+    env:
+      KIND_VERSION: v0.33.0
+      KIND_SHA256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
+      KUBECTL_VERSION: v1.37.0
+      KUBECTL_SHA256: 6129359f4e1f3848a5572ccb0b26cf28b8ca08cef38c95a765b2f64a2c961a2f
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      # Shared acquisition, protocol, transport, authorization and worker code that the adapter path uses:
+      # the adapter and worker runtime, core protocol/identity/registry/vectors, canonical contracts, the
+      # collector transport the agent wraps, the agent, profile, worker and scheduler, and the kind inputs.
+      - name: Run only when adapter-path code changed (or on manual dispatch)
+        id: paths
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if git diff --name-only "$BASE" HEAD | grep -Eq '^(src/cloud_autopsy/worker/|src/cloud_autopsy/core/|src/cloud_autopsy/contracts/|src/cloud_autopsy/collector/|src/cloud_autopsy/app/(k8s_agent|k8s_profile|platform_worker|scheduler)\.py|deploy/kind/|tests/kind/|\.github/workflows/)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        if: steps.paths.outputs.run == 'true'
+        with:
+          python-version: "3.13"
+
+      - name: Download pinned kind and kubectl and verify their SHA-256
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          set -eu
+          bin="$RUNNER_TEMP/ca-bin"
+          mkdir -p "$bin"
+          curl -fsSLo "$bin/kind" "https://github.com/kubernetes-sigs/kind/releases/download/${KIND_VERSION}/kind-linux-amd64"
+          echo "${KIND_SHA256}  $bin/kind" | sha256sum -c -
+          curl -fsSLo "$bin/kubectl" "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+          echo "${KUBECTL_SHA256}  $bin/kubectl" | sha256sum -c -
+          chmod 0755 "$bin/kind" "$bin/kubectl"
+          echo "KIND=$bin/kind" >> "$GITHUB_ENV"
+          echo "KUBECTL=$bin/kubectl" >> "$GITHUB_ENV"
+          echo "CLUSTER=ca-ms05-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_ENV"
+          echo "KUBECONFIG=$RUNNER_TEMP/ca-ms05-admin.kubeconfig" >> "$GITHUB_ENV"
+
+      - name: Create the disposable cluster (127.0.0.1 only, digest-pinned node image)
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          set -eu
+          "$KIND" create cluster --name "$CLUSTER" --config deploy/kind/cluster.yaml --wait 180s \
+            || { "$KIND" delete cluster --name "$CLUSTER" || true; "$KIND" create cluster --name "$CLUSTER" --config deploy/kind/cluster.yaml --wait 180s; }
+          "$KUBECTL" config view -o jsonpath='{.clusters[0].cluster.server}' | grep -Eq '^https://127\.0\.0\.1:[0-9]+$'
+
+      - name: CA-MS-05 identities and synthetic workloads of every namespaced type
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          set -eu
+          "$KUBECTL" apply -f deploy/kind/ca-ms-05/namespaced.yaml
+          "$KUBECTL" apply -f deploy/kind/ca-ms-05/cluster.yaml
+          "$KUBECTL" apply -f deploy/kind/ca-ms-05/workloads.yaml
+          "$KUBECTL" -n ca-ms05-a rollout status deployment/web --timeout=180s
+          "$KUBECTL" -n ca-ms05-a rollout status daemonset/agent --timeout=180s
+          "$KUBECTL" -n ca-ms05-a rollout status statefulset/db --timeout=180s
+          for i in $(seq 1 60); do
+            n="$("$KUBECTL" -n ca-ms05-a get pods -l job-name=nightly -o name | wc -l)"
+            [ "$n" -ge 1 ] && break
+            sleep 2
+          done
+          "$KUBECTL" -n ca-ms05-a get all,pvc,ingress,hpa -o wide
+
+      - name: Two ephemeral 30-minute ServiceAccount tokens and the disposable admin credential, outside Git
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          set -eu
+          umask 077
+          dir="$(mktemp -d "$RUNNER_TEMP/ca-ms05-cred.XXXXXX")"
+          "$KUBECTL" create token ca-k8s-core -n ca-ms05-agent --duration=30m > "$dir/token"
+          "$KUBECTL" create token ca-k8s-core-cluster -n ca-ms05-agent --duration=30m > "$dir/cluster-token"
+          echo "::add-mask::$(cat "$dir/token")"
+          echo "::add-mask::$(cat "$dir/cluster-token")"
+          "$KUBECTL" config view --raw -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d > "$dir/ca.crt"
+          "$KUBECTL" config view --raw -o jsonpath='{.users[0].user.client-certificate-data}' | base64 -d > "$dir/admin.crt"
+          "$KUBECTL" config view --raw -o jsonpath='{.users[0].user.client-key-data}' | base64 -d > "$dir/admin.key"
+          echo "CRED=$dir" >> "$GITHUB_ENV"
+          echo "SERVER=$("$KUBECTL" config view -o jsonpath='{.clusters[0].cluster.server}')" >> "$GITHUB_ENV"
+          test "$(stat -c '%a' "$dir")" = 700 && test "$(stat -c '%a' "$dir/token")" = 600
+
+      - name: Real-token authorization (valid requests, positive controls, SelfSubjectAccessReview)
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          python -I tests/kind/ca_ms05_kind.py rbac --server "$SERVER" --ca-file "$CRED/ca.crt" \
+            --token-file "$CRED/token" --cluster-token-file "$CRED/cluster-token" \
+            --admin-cert "$CRED/admin.crt" --admin-key "$CRED/admin.key" --out "$RUNNER_TEMP/ca-ms05-rbac.json"
+
+      - name: Adapter acquisition of all eleven types, relationships, gaps, Nodes and observed changes
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          python -I tests/kind/ca_ms05_kind.py acquire --server "$SERVER" --ca-file "$CRED/ca.crt" \
+            --token-file "$CRED/token" --cluster-token-file "$CRED/cluster-token" --out "$RUNNER_TEMP/ca-ms05-acquire.json"
+          python -I -c 'import json,sys; [print(k, json.dumps(json.load(open(f))[k], sort_keys=True)) for f in sys.argv[1:] for k in ("inventory","relationships","relationship_bases","empty","nodes","watches","denied_with_positive_control","passed") if k in json.load(open(f))]' \
+            "$RUNNER_TEMP/ca-ms05-rbac.json" "$RUNNER_TEMP/ca-ms05-acquire.json"
+
+      - name: Delete the cluster and the credentials
+        if: always() && steps.paths.outputs.run == 'true'
+        run: |
+          "${KIND:-kind}" delete cluster --name "${CLUSTER:-none}" || true
+          rm -rf "${CRED:-/nonexistent}" "$RUNNER_TEMP"/ca-ms05-*.json "${KUBECONFIG:-/nonexistent}"
+          if docker ps --format '{{.Names}}' | grep -q "${CLUSTER:-none}"; then echo "FAIL: cluster container left behind"; exit 1; fi
