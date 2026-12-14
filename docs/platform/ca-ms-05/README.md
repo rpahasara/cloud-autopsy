@@ -49,7 +49,7 @@ The layer rules (`tools/supply_chain` LAYER_RULES) allow `worker` to import only
 | ING-004 Collector as first adapter | `core/protocol_v2.py`, `worker/adapters/k8s_adapter/*`, `worker/adapters/k8s_core_adapter.py`, `app/k8s_profile.py`, registry and manifest vectors, `worker/runtime.py`, `app/platform_worker.py` | CA-PRQ-ACQ-001, CA-PRQ-PRN-007 | `test_ca_ms05_protocol` (22), `test_ca_ms05_k8s_adapter` (19), `test_ca_ms05_runtime_security` (17), `test_ca_ms05_db` job processing |
 | ING-005 Real clusters and core types | `specs.py`, `requests.py`, `continuity.py`, `relationships.py`, `permissions.py`, `deploy/kind/ca-ms-05/*`, `tools/k8s_fixtures.py` | CA-PRQ-ACQ-003, CA-PRQ-ACQ-008; CA-PRQ-URM-002 (with URM-003) | `test_ca_ms05_k8s_adapter`, `test_ca_ms05_continuity` (19), `test_ca_ms05_relationships` (13) |
 | ING-006 In-cluster agent | `app/k8s_agent.py` | CA-PRQ-ACQ-006 | `test_ca_ms05_agent` (16) |
-| ING-019 Scheduling | `app/scheduler.py`, `db/queue.py` (`delay_seconds`) | CA-PRQ-ACQ-004, CA-PRQ-ACQ-007, CA-PRQ-PRN-004 | `test_ca_ms05_scheduler` (15), `test_ca_ms05_db` (15) |
+| ING-019 Scheduling | `app/scheduler.py`, `db/queue.py` (`delay_seconds`) | CA-PRQ-ACQ-004, CA-PRQ-ACQ-007, CA-PRQ-PRN-004 | `test_ca_ms05_scheduler` (16), `test_ca_ms05_db` (15) |
 
 Requirement IDs and acceptance criteria follow [TRACEABILITY](../../product/TRACEABILITY.md) ([PRODUCT-REQUIREMENTS](../../product/PRODUCT-REQUIREMENTS.md)). Against those criteria: ING-004's "existing kind jobs and recordings 0.1 to 0.8 unchanged and green **through the adapter**" is met only in part, because the recordings are still produced by the unchanged collector, not by the adapter (a recording-producing adapter path would change recording behaviour, which this GO preserves). ING-005's "disposable clusters of supported versions" is outstanding (G1 to G3). ING-006's "mTLS enrolment; signed binary" is outstanding (G4, G5); only "opens no listening port" is verified. ING-019's criteria are met in Tier 1 form.
 
@@ -202,11 +202,13 @@ Verified with mocks, local loopback HTTPS servers and ephemeral OpenSSL test cer
 | Retries | Exponential backoff with full jitter; maximum attempts and maximum total duration; then `retry_budget_exhausted` (final) | Unit; PostgreSQL `QueueDelayTests` |
 | Backpressure | Queue depth and oldest-job age per tenant, with high and low watermarks (hysteresis); due scans deferred, never dropped | Unit; PostgreSQL `test_dispatch_…` |
 | Fairness | Round-robin across tenants, per-tenant burst; `FairWorker` bounds per-tenant and global concurrency | Unit; PostgreSQL saturation test (a 2-job tenant finishes within 2 rounds beside a 30-job tenant) |
-| Duplicate suppression | Deterministic idempotency keys (`scan:<binding>:<group>:<slot>`, `tgt:<binding>:<sha256>:<window>`); a restarted scheduler collapses onto existing jobs | Unit; PostgreSQL |
+| Duplicate suppression | Deterministic idempotency keys (`scan:<binding>:<group>:<slot>`, `tgt:<binding>:<sha256>:<window>`) and job IDs derived from them (`request_job_id`, UUIDv5); a restarted scheduler collapses onto existing jobs | Unit; PostgreSQL |
 | Delivery | Leases and at-least-once: a crashed worker's job re-runs after lease expiry; stale acknowledgements refused; concurrent workers process each job once per lease | PostgreSQL crash and concurrency tests |
 | Metrics | Queue depth by state, oldest claimable job age, expired leases, scheduler counters | PostgreSQL |
 
 All clocks are injected and all randomness seeded. No external queue is used.
+
+**Defect found by CI and corrected.** The first PostgreSQL run showed that `dispatch` let the caller choose a random job ID, so a restarted scheduler re-planning the same slot built a different payload under the same idempotency key, which the queue correctly refused (`idempotency key reused with a different request`). Job IDs are now derived from tenant, binding and key, and `make_job` receives that ID; a unit test and the PostgreSQL duplicate-suppression test cover it.
 
 ## <a id="security"></a>11. Security and leakage tests (P8)
 
@@ -231,11 +233,11 @@ Local results at the final code commit (Windows host, Python 3.13; PostgreSQL te
 
 | Suite | Result |
 |---|---|
-| `tests/app` | 325 run, OK, 42 skipped (PostgreSQL- or POSIX-gated, plus the host-gated isolation run) |
+| `tests/app` | 326 run, OK, 42 skipped (PostgreSQL- or POSIX-gated, plus the host-gated isolation run) |
 | `tests/contracts` | 301 run, OK (includes the isolation-import test for the new entry script) |
 | `tests/engine`, `tests/api`, `tests/eval` | 154, 60 and 19 run, OK |
 | `tests/collector` | 202 run, OK (collector unchanged) |
-| CA-MS-05 focused tests | 121 run, OK, 1 skipped (isolation host gate) |
+| CA-MS-05 focused tests | 122 run, OK, 1 skipped (isolation host gate) |
 | `tools/supply_chain/supply_chain.py check` | All checks PASS with every new file tracked |
 | `tools/k8s_fixtures.py --check` | The six committed fixtures equal their generators |
 
