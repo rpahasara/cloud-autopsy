@@ -36,6 +36,7 @@ from ..contracts import canonical
 from ..contracts.errors import ContractError
 from ..core import errors as E
 from ..core.protocol import GAP_REASONS
+from ..core.protocol_v2 import GAP_REASONS as GAP_REASONS_V2
 from .tenancy import tenant_transaction
 
 MAX_PAYLOAD_BYTES = 1_048_576
@@ -62,6 +63,9 @@ ERROR_CODES = {
     "cleanup_failed": RETRYABLE, "output_limit": FINAL, "isolation_unavailable": FINAL, "workdir_limit": FINAL,
     # a valid adapter result that reports a failed acquisition (platform_worker._failed_acquisition_code)
     **{"acquisition_" + reason: RETRYABLE for reason in GAP_REASONS}, "acquisition_failed_mixed": RETRYABLE,
+    # CA-MS-05: the additional ca-adapter-protocol/0.2 gap reasons, and the scheduler's retry budget
+    **{"acquisition_" + reason: RETRYABLE for reason in GAP_REASONS_V2 if reason not in GAP_REASONS},
+    "retry_budget_exhausted": FINAL,
     # queue-internal codes
     "payload_digest_mismatch": FINAL, "worker_crashed": RETRYABLE,
     # synthetic test codes used by the queue and process test suites (synthetic data only)
@@ -239,12 +243,17 @@ def complete(db, job, events=(), extra=None):
                    t=job.tenant_id, j=job.job_id, e=event_type, p=data)
 
 
-def fail(db, job, error_code, base_delay_seconds=1, retryable=True):
+def fail(db, job, error_code, base_delay_seconds=1, retryable=True, delay_seconds=None):
     """Record a failed attempt: requeue with backoff, or fail permanently when attempts are exhausted or the
-    failure is not ``retryable`` (retrying cannot change the outcome). Returns the new state."""
+    failure is not ``retryable`` (retrying cannot change the outcome). Returns the new state.
+
+    CA-MS-05: ``delay_seconds`` (0..``MAX_BACKOFF_SECONDS``), when given, replaces the exponential backoff with
+    that exact delay: a server's ``Retry-After``, or the scheduler's jittered backoff (``app.scheduler``)."""
     if not isinstance(error_code, str) or not ERROR_CODE.fullmatch(error_code):
         raise QueueError("error code is malformed")
     _bounded_int(base_delay_seconds, 0, MAX_BACKOFF_SECONDS, "base_delay_seconds")
+    if delay_seconds is not None:
+        _bounded_int(delay_seconds, 0, MAX_BACKOFF_SECONDS, "delay_seconds")
     if not isinstance(retryable, bool):
         raise QueueError("retryable must be a boolean")
     error_class = ERROR_CODES.get(error_code)
@@ -257,12 +266,14 @@ def fail(db, job, error_code, base_delay_seconds=1, retryable=True):
             "UPDATE ca_platform.job SET state = CASE WHEN :r AND attempts < max_attempts THEN 'queued' ELSE 'failed' END"
             "::ca_platform.job_state, "
             "available_at = clock_timestamp() + make_interval(secs => "
-            "LEAST(CAST(:d AS double precision) * power(2, attempts - 1), CAST(:cap AS double precision))), "
+            "COALESCE(CAST(:x AS double precision), "
+            "LEAST(CAST(:d AS double precision) * power(2, attempts - 1), CAST(:cap AS double precision)))), "
             "completed_at = CASE WHEN :r AND attempts < max_attempts THEN NULL ELSE now() END, "
             "lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL, last_error = :e, updated_at = now() "
             "WHERE job_id = CAST(:j AS uuid) AND state = 'leased' AND lease_token = CAST(:l AS uuid) "
             "AND lease_expires_at > clock_timestamp() RETURNING state::text",
-            r=retryable, d=base_delay_seconds, cap=MAX_BACKOFF_SECONDS, e=error_code, j=job.job_id, l=job.lease_token)
+            r=retryable, d=base_delay_seconds, cap=MAX_BACKOFF_SECONDS, e=error_code, j=job.job_id, l=job.lease_token,
+            x=delay_seconds)
         if not rows:
             raise StaleLease("lease is not current; nothing was changed")
     return rows[0][0]

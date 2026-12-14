@@ -1,0 +1,43 @@
+{
+ "description": "team-a deployments answer 429 with Retry-After: 5 three times.",
+ "fixture_id": "throttled",
+ "fixture_version": "ca-k8s-fixture/0.1",
+ "responses": {
+  "/apis/apps/v1/namespaces/team-a/deployments?limit=100": [
+   {
+    "body": {
+     "apiVersion": "v1",
+     "code": 429,
+     "kind": "Status"
+    },
+    "headers": {
+     "retry-after": "5"
+    },
+    "status": 429
+   },
+   {
+    "body": {
+     "apiVersion": "v1",
+     "code": 429,
+     "kind": "Status"
+    },
+    "headers": {
+     "retry-after": "5"
+    },
+    "status": 429
+   },
+   {
+    "body": {
+     "apiVersion": "v1",
+     "code": 429,
+     "kind": "Status"
+    },
+    "headers": {
+     "retry-after": "5"
+    },
+    "status": 429
+   }
+  ]
+ },
+ "synthetic": true
+}

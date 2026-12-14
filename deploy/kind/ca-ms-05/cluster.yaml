@@ -1,0 +1,23 @@
+# CA-MS-05 (separately identified fixture manifest; not applied by any existing kind job).
+# Explicit cluster-scoped acquisition, separate from the namespaced identity and never implied by it:
+# list and watch on nodes only (k8s_adapter.permissions.cluster). Bound to its own ServiceAccount so that
+# a namespaced job's token cannot read cluster-scoped resources.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: ca-k8s-core-cluster, namespace: ca-ms05-agent}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: ca-k8s-core-cluster-reader}
+rules:
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: ca-k8s-core-cluster-reader}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: ca-k8s-core-cluster-reader}
+subjects:
+  - {kind: ServiceAccount, name: ca-k8s-core-cluster, namespace: ca-ms05-agent}

@@ -1,0 +1,1246 @@
+{
+ "description": "Scan of every CA-MS-05 core type in team-a and team-b; pods paginated.",
+ "fixture_id": "core_inventory",
+ "fixture_version": "ca-k8s-fixture/0.1",
+ "responses": {
+  "/api/v1/namespaces/team-a/persistentvolumeclaims?limit=100": [
+   {
+    "body": {
+     "apiVersion": "v1",
+     "items": [
+      {
+       "apiVersion": "v1",
+       "kind": "PersistentVolumeClaim",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "name": "cache",
+        "namespace": "team-a",
+        "resourceVersion": "1000",
+        "uid": "uid-persistentvolumeclaim-team-a-cache"
+       },
+       "spec": {
+        "accessModes": [
+         "ReadWriteOnce"
+        ],
+        "resources": {
+         "requests": {
+          "storage": "1Gi"
+         }
+        },
+        "storageClassName": "standard"
+       },
+       "status": {
+        "phase": "Bound"
+       }
+      },
+      {
+       "apiVersion": "v1",
+       "kind": "PersistentVolumeClaim",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "name": "data-db-0",
+        "namespace": "team-a",
+        "resourceVersion": "1000",
+        "uid": "uid-persistentvolumeclaim-team-a-data-db-0"
+       },
+       "spec": {
+        "accessModes": [
+         "ReadWriteOnce"
+        ],
+        "resources": {
+         "requests": {
+          "storage": "5Gi"
+         }
+        },
+        "storageClassName": "standard"
+       },
+       "status": {
+        "phase": "Bound"
+       }
+      }
+     ],
+     "kind": "PersistentVolumeClaimList",
+     "metadata": {
+      "resourceVersion": "1000"
+     }
+    },
+    "status": 200
+   }
+  ],
+  "/api/v1/namespaces/team-a/pods?limit=100": [
+   {
+    "body": {
+     "apiVersion": "v1",
+     "items": [
+      {
+       "apiVersion": "v1",
+       "kind": "Pod",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "labels": {
+         "app": "web"
+        },
+        "name": "web-6d4f-a",
+        "namespace": "team-a",
+        "ownerReferences": [
+         {
+          "apiVersion": "apps/v1",
+          "controller": true,
+          "kind": "ReplicaSet",
+          "name": "web-6d4f",
+          "uid": "uid-replicaset-team-a-web-6d4f"
+         }
+        ],
+        "resourceVersion": "1000",
+        "uid": "uid-pod-team-a-web-6d4f-a"
+       },
+       "spec": {
+        "nodeName": "node-1",
+        "volumes": [
+         {
+          "name": "cache",
+          "persistentVolumeClaim": {
+           "claimName": "cache"
+          }
+         }
+        ]
+       },
+       "status": {
+        "phase": "Running"
+       }
+      },
+      {
+       "apiVersion": "v1",
+       "kind": "Pod",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "labels": {
+         "app": "web"
+        },
+        "name": "web-6d4f-b",
+        "namespace": "team-a",
+        "ownerReferences": [
+         {
+          "apiVersion": "apps/v1",
+          "controller": true,
+          "kind": "ReplicaSet",
+          "name": "web-6d4f",
+          "uid": "uid-replicaset-team-a-web-6d4f"
+         }
+        ],
+        "resourceVersion": "1000",
+        "uid": "uid-pod-team-a-web-6d4f-b"
+       },
+       "spec": {
+        "nodeName": "node-2"
+       },
+       "status": {
+        "phase": "Running"
+       }
+      }
+     ],
+     "kind": "PodList",
+     "metadata": {
+      "continue": "tok-pod-team-a-1",
+      "resourceVersion": "1000"
+     }
+    },
+    "status": 200
+   }
+  ],
+  "/api/v1/namespaces/team-a/pods?limit=100&continue=tok-pod-team-a-1": [
+   {
+    "body": {
+     "apiVersion": "v1",
+     "items": [
+      {
+       "apiVersion": "v1",
+       "kind": "Pod",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "labels": {
+         "app": "db"
+        },
+        "name": "db-0",
+        "namespace": "team-a",
+        "ownerReferences": [
+         {
+          "apiVersion": "apps/v1",
+          "controller": true,
+          "kind": "StatefulSet",
+          "name": "db",
+          "uid": "uid-statefulset-team-a-db"
+         }
+        ],
+        "resourceVersion": "1000",
+        "uid": "uid-pod-team-a-db-0"
+       },
+       "spec": {
+        "nodeName": "node-1",
+        "volumes": [
+         {
+          "name": "data",
+          "persistentVolumeClaim": {
+           "claimName": "data-db-0"
+          }
+         }
+        ]
+       },
+       "status": {
+        "phase": "Running"
+       }
+      },
+      {
+       "apiVersion": "v1",
+       "kind": "Pod",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "labels": {
+         "app": "agent"
+        },
+        "name": "agent-x",
+        "namespace": "team-a",
+        "ownerReferences": [
+         {
+          "apiVersion": "apps/v1",
+          "controller": true,
+          "kind": "DaemonSet",
+          "name": "agent",
+          "uid": "uid-daemonset-team-a-agent"
+         }
+        ],
+        "resourceVersion": "1000",
+        "uid": "uid-pod-team-a-agent-x"
+       },
+       "spec": {
+        "nodeName": "node-2"
+       },
+       "status": {
+        "phase": "Running"
+       }
+      }
+     ],
+     "kind": "PodList",
+     "metadata": {
+      "continue": "tok-pod-team-a-2",
+      "resourceVersion": "1000"
+     }
+    },
+    "status": 200
+   }
+  ],
+  "/api/v1/namespaces/team-a/pods?limit=100&continue=tok-pod-team-a-2": [
+   {
+    "body": {
+     "apiVersion": "v1",
+     "items": [
+      {
+       "apiVersion": "v1",
+       "kind": "Pod",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "labels": {
+         "app": "nightly"
+        },
+        "name": "nightly-q",
+        "namespace": "team-a",
+        "ownerReferences": [
+         {
+          "apiVersion": "batch/v1",
+          "controller": true,
+          "kind": "Job",
+          "name": "nightly",
+          "uid": "uid-job-team-a-nightly"
+         }
+        ],
+        "resourceVersion": "1000",
+        "uid": "uid-pod-team-a-nightly-q"
+       },
+       "spec": {
+        "nodeName": "node-1"
+       },
+       "status": {
+        "phase": "Succeeded"
+       }
+      }
+     ],
+     "kind": "PodList",
+     "metadata": {
+      "resourceVersion": "1000"
+     }
+    },
+    "status": 200
+   }
+  ],
+  "/api/v1/namespaces/team-a/services?limit=100": [
+   {
+    "body": {
+     "apiVersion": "v1",
+     "items": [
+      {
+       "apiVersion": "v1",
+       "kind": "Service",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "name": "web",
+        "namespace": "team-a",
+        "resourceVersion": "1000",
+        "uid": "uid-service-team-a-web"
+       },
+       "spec": {
+        "ports": [
+         {
+          "name": "http",
+          "port": 80,
+          "protocol": "TCP",
+          "targetPort": "8080"
+         }
+        ],
+        "selector": {
+         "app": "web"
+        },
+        "type": "ClusterIP"
+       }
+      }
+     ],
+     "kind": "ServiceList",
+     "metadata": {
+      "resourceVersion": "1000"
+     }
+    },
+    "status": 200
+   }
+  ],
+  "/api/v1/namespaces/team-b/persistentvolumeclaims?limit=100": [
+   {
+    "body": {
+     "apiVersion": "v1",
+     "items": [
+      {
+       "apiVersion": "v1",
+       "kind": "PersistentVolumeClaim",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "name": "cache",
+        "namespace": "team-b",
+        "resourceVersion": "2000",
+        "uid": "uid-persistentvolumeclaim-team-b-cache"
+       },
+       "spec": {
+        "accessModes": [
+         "ReadWriteOnce"
+        ],
+        "resources": {
+         "requests": {
+          "storage": "1Gi"
+         }
+        },
+        "storageClassName": "standard"
+       },
+       "status": {
+        "phase": "Bound"
+       }
+      },
+      {
+       "apiVersion": "v1",
+       "kind": "PersistentVolumeClaim",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "name": "data-db-0",
+        "namespace": "team-b",
+        "resourceVersion": "2000",
+        "uid": "uid-persistentvolumeclaim-team-b-data-db-0"
+       },
+       "spec": {
+        "accessModes": [
+         "ReadWriteOnce"
+        ],
+        "resources": {
+         "requests": {
+          "storage": "5Gi"
+         }
+        },
+        "storageClassName": "standard"
+       },
+       "status": {
+        "phase": "Bound"
+       }
+      }
+     ],
+     "kind": "PersistentVolumeClaimList",
+     "metadata": {
+      "resourceVersion": "2000"
+     }
+    },
+    "status": 200
+   }
+  ],
+  "/api/v1/namespaces/team-b/pods?limit=100": [
+   {
+    "body": {
+     "apiVersion": "v1",
+     "items": [
+      {
+       "apiVersion": "v1",
+       "kind": "Pod",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "labels": {
+         "app": "web"
+        },
+        "name": "web-6d4f-a",
+        "namespace": "team-b",
+        "ownerReferences": [
+         {
+          "apiVersion": "apps/v1",
+          "controller": true,
+          "kind": "ReplicaSet",
+          "name": "web-6d4f",
+          "uid": "uid-replicaset-team-b-web-6d4f"
+         }
+        ],
+        "resourceVersion": "2000",
+        "uid": "uid-pod-team-b-web-6d4f-a"
+       },
+       "spec": {
+        "nodeName": "node-1",
+        "volumes": [
+         {
+          "name": "cache",
+          "persistentVolumeClaim": {
+           "claimName": "cache"
+          }
+         }
+        ]
+       },
+       "status": {
+        "phase": "Running"
+       }
+      },
+      {
+       "apiVersion": "v1",
+       "kind": "Pod",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "labels": {
+         "app": "web"
+        },
+        "name": "web-6d4f-b",
+        "namespace": "team-b",
+        "ownerReferences": [
+         {
+          "apiVersion": "apps/v1",
+          "controller": true,
+          "kind": "ReplicaSet",
+          "name": "web-6d4f",
+          "uid": "uid-replicaset-team-b-web-6d4f"
+         }
+        ],
+        "resourceVersion": "2000",
+        "uid": "uid-pod-team-b-web-6d4f-b"
+       },
+       "spec": {
+        "nodeName": "node-2"
+       },
+       "status": {
+        "phase": "Running"
+       }
+      }
+     ],
+     "kind": "PodList",
+     "metadata": {
+      "continue": "tok-pod-team-b-1",
+      "resourceVersion": "2000"
+     }
+    },
+    "status": 200
+   }
+  ],
+  "/api/v1/namespaces/team-b/pods?limit=100&continue=tok-pod-team-b-1": [
+   {
+    "body": {
+     "apiVersion": "v1",
+     "items": [
+      {
+       "apiVersion": "v1",
+       "kind": "Pod",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "labels": {
+         "app": "db"
+        },
+        "name": "db-0",
+        "namespace": "team-b",
+        "ownerReferences": [
+         {
+          "apiVersion": "apps/v1",
+          "controller": true,
+          "kind": "StatefulSet",
+          "name": "db",
+          "uid": "uid-statefulset-team-b-db"
+         }
+        ],
+        "resourceVersion": "2000",
+        "uid": "uid-pod-team-b-db-0"
+       },
+       "spec": {
+        "nodeName": "node-1",
+        "volumes": [
+         {
+          "name": "data",
+          "persistentVolumeClaim": {
+           "claimName": "data-db-0"
+          }
+         }
+        ]
+       },
+       "status": {
+        "phase": "Running"
+       }
+      },
+      {
+       "apiVersion": "v1",
+       "kind": "Pod",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "labels": {
+         "app": "agent"
+        },
+        "name": "agent-x",
+        "namespace": "team-b",
+        "ownerReferences": [
+         {
+          "apiVersion": "apps/v1",
+          "controller": true,
+          "kind": "DaemonSet",
+          "name": "agent",
+          "uid": "uid-daemonset-team-b-agent"
+         }
+        ],
+        "resourceVersion": "2000",
+        "uid": "uid-pod-team-b-agent-x"
+       },
+       "spec": {
+        "nodeName": "node-2"
+       },
+       "status": {
+        "phase": "Running"
+       }
+      }
+     ],
+     "kind": "PodList",
+     "metadata": {
+      "continue": "tok-pod-team-b-2",
+      "resourceVersion": "2000"
+     }
+    },
+    "status": 200
+   }
+  ],
+  "/api/v1/namespaces/team-b/pods?limit=100&continue=tok-pod-team-b-2": [
+   {
+    "body": {
+     "apiVersion": "v1",
+     "items": [
+      {
+       "apiVersion": "v1",
+       "kind": "Pod",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "labels": {
+         "app": "nightly"
+        },
+        "name": "nightly-q",
+        "namespace": "team-b",
+        "ownerReferences": [
+         {
+          "apiVersion": "batch/v1",
+          "controller": true,
+          "kind": "Job",
+          "name": "nightly",
+          "uid": "uid-job-team-b-nightly"
+         }
+        ],
+        "resourceVersion": "2000",
+        "uid": "uid-pod-team-b-nightly-q"
+       },
+       "spec": {
+        "nodeName": "node-1"
+       },
+       "status": {
+        "phase": "Succeeded"
+       }
+      }
+     ],
+     "kind": "PodList",
+     "metadata": {
+      "resourceVersion": "2000"
+     }
+    },
+    "status": 200
+   }
+  ],
+  "/api/v1/namespaces/team-b/services?limit=100": [
+   {
+    "body": {
+     "apiVersion": "v1",
+     "items": [
+      {
+       "apiVersion": "v1",
+       "kind": "Service",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "name": "web",
+        "namespace": "team-b",
+        "resourceVersion": "2000",
+        "uid": "uid-service-team-b-web"
+       },
+       "spec": {
+        "ports": [
+         {
+          "name": "http",
+          "port": 80,
+          "protocol": "TCP",
+          "targetPort": "8080"
+         }
+        ],
+        "selector": {
+         "app": "web"
+        },
+        "type": "ClusterIP"
+       }
+      }
+     ],
+     "kind": "ServiceList",
+     "metadata": {
+      "resourceVersion": "2000"
+     }
+    },
+    "status": 200
+   }
+  ],
+  "/apis/apps/v1/namespaces/team-a/daemonsets?limit=100": [
+   {
+    "body": {
+     "apiVersion": "apps/v1",
+     "items": [
+      {
+       "apiVersion": "apps/v1",
+       "kind": "DaemonSet",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "labels": {
+         "app": "agent"
+        },
+        "name": "agent",
+        "namespace": "team-a",
+        "resourceVersion": "1000",
+        "uid": "uid-daemonset-team-a-agent"
+       },
+       "spec": {
+        "selector": {
+         "matchLabels": {
+          "app": "agent"
+         }
+        }
+       },
+       "status": {
+        "desiredNumberScheduled": 2,
+        "numberReady": 2
+       }
+      }
+     ],
+     "kind": "DaemonSetList",
+     "metadata": {
+      "resourceVersion": "1000"
+     }
+    },
+    "status": 200
+   }
+  ],
+  "/apis/apps/v1/namespaces/team-a/deployments?limit=100": [
+   {
+    "body": {
+     "apiVersion": "apps/v1",
+     "items": [
+      {
+       "apiVersion": "apps/v1",
+       "kind": "Deployment",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "generation": 1,
+        "labels": {
+         "app": "web"
+        },
+        "name": "web",
+        "namespace": "team-a",
+        "resourceVersion": "1000",
+        "uid": "uid-deployment-team-a-web"
+       },
+       "spec": {
+        "replicas": 2,
+        "selector": {
+         "matchLabels": {
+          "app": "web"
+         }
+        },
+        "template": {
+         "spec": {
+          "volumes": [
+           {
+            "name": "cache",
+            "persistentVolumeClaim": {
+             "claimName": "cache"
+            }
+           }
+          ]
+         }
+        }
+       },
+       "status": {
+        "observedGeneration": 1,
+        "readyReplicas": 2,
+        "replicas": 2
+       }
+      }
+     ],
+     "kind": "DeploymentList",
+     "metadata": {
+      "resourceVersion": "1000"
+     }
+    },
+    "status": 200
+   }
+  ],
+  "/apis/apps/v1/namespaces/team-a/replicasets?limit=100": [
+   {
+    "body": {
+     "apiVersion": "apps/v1",
+     "items": [
+      {
+       "apiVersion": "apps/v1",
+       "kind": "ReplicaSet",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "labels": {
+         "app": "web"
+        },
+        "name": "web-6d4f",
+        "namespace": "team-a",
+        "ownerReferences": [
+         {
+          "apiVersion": "apps/v1",
+          "controller": true,
+          "kind": "Deployment",
+          "name": "web",
+          "uid": "uid-deployment-team-a-web"
+         }
+        ],
+        "resourceVersion": "1000",
+        "uid": "uid-replicaset-team-a-web-6d4f"
+       },
+       "spec": {
+        "replicas": 2,
+        "selector": {
+         "matchLabels": {
+          "app": "web"
+         }
+        }
+       },
+       "status": {
+        "readyReplicas": 2,
+        "replicas": 2
+       }
+      }
+     ],
+     "kind": "ReplicaSetList",
+     "metadata": {
+      "resourceVersion": "1000"
+     }
+    },
+    "status": 200
+   }
+  ],
+  "/apis/apps/v1/namespaces/team-a/statefulsets?limit=100": [
+   {
+    "body": {
+     "apiVersion": "apps/v1",
+     "items": [
+      {
+       "apiVersion": "apps/v1",
+       "kind": "StatefulSet",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "labels": {
+         "app": "db"
+        },
+        "name": "db",
+        "namespace": "team-a",
+        "resourceVersion": "1000",
+        "uid": "uid-statefulset-team-a-db"
+       },
+       "spec": {
+        "replicas": 1,
+        "selector": {
+         "matchLabels": {
+          "app": "db"
+         }
+        },
+        "serviceName": "db",
+        "volumeClaimTemplates": [
+         {
+          "metadata": {
+           "name": "data"
+          }
+         }
+        ]
+       },
+       "status": {
+        "readyReplicas": 1,
+        "replicas": 1
+       }
+      }
+     ],
+     "kind": "StatefulSetList",
+     "metadata": {
+      "resourceVersion": "1000"
+     }
+    },
+    "status": 200
+   }
+  ],
+  "/apis/apps/v1/namespaces/team-b/daemonsets?limit=100": [
+   {
+    "body": {
+     "apiVersion": "apps/v1",
+     "items": [
+      {
+       "apiVersion": "apps/v1",
+       "kind": "DaemonSet",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "labels": {
+         "app": "agent"
+        },
+        "name": "agent",
+        "namespace": "team-b",
+        "resourceVersion": "2000",
+        "uid": "uid-daemonset-team-b-agent"
+       },
+       "spec": {
+        "selector": {
+         "matchLabels": {
+          "app": "agent"
+         }
+        }
+       },
+       "status": {
+        "desiredNumberScheduled": 2,
+        "numberReady": 2
+       }
+      }
+     ],
+     "kind": "DaemonSetList",
+     "metadata": {
+      "resourceVersion": "2000"
+     }
+    },
+    "status": 200
+   }
+  ],
+  "/apis/apps/v1/namespaces/team-b/deployments?limit=100": [
+   {
+    "body": {
+     "apiVersion": "apps/v1",
+     "items": [
+      {
+       "apiVersion": "apps/v1",
+       "kind": "Deployment",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "generation": 1,
+        "labels": {
+         "app": "web"
+        },
+        "name": "web",
+        "namespace": "team-b",
+        "resourceVersion": "2000",
+        "uid": "uid-deployment-team-b-web"
+       },
+       "spec": {
+        "replicas": 2,
+        "selector": {
+         "matchLabels": {
+          "app": "web"
+         }
+        },
+        "template": {
+         "spec": {
+          "volumes": [
+           {
+            "name": "cache",
+            "persistentVolumeClaim": {
+             "claimName": "cache"
+            }
+           }
+          ]
+         }
+        }
+       },
+       "status": {
+        "observedGeneration": 1,
+        "readyReplicas": 2,
+        "replicas": 2
+       }
+      }
+     ],
+     "kind": "DeploymentList",
+     "metadata": {
+      "resourceVersion": "2000"
+     }
+    },
+    "status": 200
+   }
+  ],
+  "/apis/apps/v1/namespaces/team-b/replicasets?limit=100": [
+   {
+    "body": {
+     "apiVersion": "apps/v1",
+     "items": [
+      {
+       "apiVersion": "apps/v1",
+       "kind": "ReplicaSet",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "labels": {
+         "app": "web"
+        },
+        "name": "web-6d4f",
+        "namespace": "team-b",
+        "ownerReferences": [
+         {
+          "apiVersion": "apps/v1",
+          "controller": true,
+          "kind": "Deployment",
+          "name": "web",
+          "uid": "uid-deployment-team-b-web"
+         }
+        ],
+        "resourceVersion": "2000",
+        "uid": "uid-replicaset-team-b-web-6d4f"
+       },
+       "spec": {
+        "replicas": 2,
+        "selector": {
+         "matchLabels": {
+          "app": "web"
+         }
+        }
+       },
+       "status": {
+        "readyReplicas": 2,
+        "replicas": 2
+       }
+      }
+     ],
+     "kind": "ReplicaSetList",
+     "metadata": {
+      "resourceVersion": "2000"
+     }
+    },
+    "status": 200
+   }
+  ],
+  "/apis/apps/v1/namespaces/team-b/statefulsets?limit=100": [
+   {
+    "body": {
+     "apiVersion": "apps/v1",
+     "items": [
+      {
+       "apiVersion": "apps/v1",
+       "kind": "StatefulSet",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "labels": {
+         "app": "db"
+        },
+        "name": "db",
+        "namespace": "team-b",
+        "resourceVersion": "2000",
+        "uid": "uid-statefulset-team-b-db"
+       },
+       "spec": {
+        "replicas": 1,
+        "selector": {
+         "matchLabels": {
+          "app": "db"
+         }
+        },
+        "serviceName": "db",
+        "volumeClaimTemplates": [
+         {
+          "metadata": {
+           "name": "data"
+          }
+         }
+        ]
+       },
+       "status": {
+        "readyReplicas": 1,
+        "replicas": 1
+       }
+      }
+     ],
+     "kind": "StatefulSetList",
+     "metadata": {
+      "resourceVersion": "2000"
+     }
+    },
+    "status": 200
+   }
+  ],
+  "/apis/autoscaling/v2/namespaces/team-a/horizontalpodautoscalers?limit=100": [
+   {
+    "body": {
+     "apiVersion": "autoscaling/v2",
+     "items": [
+      {
+       "apiVersion": "autoscaling/v2",
+       "kind": "HorizontalPodAutoscaler",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "name": "web",
+        "namespace": "team-a",
+        "resourceVersion": "1000",
+        "uid": "uid-horizontalpodautoscaler-team-a-web"
+       },
+       "spec": {
+        "maxReplicas": 5,
+        "minReplicas": 2,
+        "scaleTargetRef": {
+         "apiVersion": "apps/v1",
+         "kind": "Deployment",
+         "name": "web"
+        }
+       },
+       "status": {
+        "currentReplicas": 2
+       }
+      }
+     ],
+     "kind": "HorizontalPodAutoscalerList",
+     "metadata": {
+      "resourceVersion": "1000"
+     }
+    },
+    "status": 200
+   }
+  ],
+  "/apis/autoscaling/v2/namespaces/team-b/horizontalpodautoscalers?limit=100": [
+   {
+    "body": {
+     "apiVersion": "autoscaling/v2",
+     "items": [
+      {
+       "apiVersion": "autoscaling/v2",
+       "kind": "HorizontalPodAutoscaler",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "name": "web",
+        "namespace": "team-b",
+        "resourceVersion": "2000",
+        "uid": "uid-horizontalpodautoscaler-team-b-web"
+       },
+       "spec": {
+        "maxReplicas": 5,
+        "minReplicas": 2,
+        "scaleTargetRef": {
+         "apiVersion": "apps/v1",
+         "kind": "Deployment",
+         "name": "web"
+        }
+       },
+       "status": {
+        "currentReplicas": 2
+       }
+      }
+     ],
+     "kind": "HorizontalPodAutoscalerList",
+     "metadata": {
+      "resourceVersion": "2000"
+     }
+    },
+    "status": 200
+   }
+  ],
+  "/apis/batch/v1/namespaces/team-a/jobs?limit=100": [
+   {
+    "body": {
+     "apiVersion": "batch/v1",
+     "items": [
+      {
+       "apiVersion": "batch/v1",
+       "kind": "Job",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "labels": {
+         "app": "nightly"
+        },
+        "name": "nightly",
+        "namespace": "team-a",
+        "resourceVersion": "1000",
+        "uid": "uid-job-team-a-nightly"
+       },
+       "spec": {
+        "backoffLimit": 1,
+        "completions": 1
+       },
+       "status": {
+        "succeeded": 1
+       }
+      }
+     ],
+     "kind": "JobList",
+     "metadata": {
+      "resourceVersion": "1000"
+     }
+    },
+    "status": 200
+   }
+  ],
+  "/apis/batch/v1/namespaces/team-b/jobs?limit=100": [
+   {
+    "body": {
+     "apiVersion": "batch/v1",
+     "items": [
+      {
+       "apiVersion": "batch/v1",
+       "kind": "Job",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "labels": {
+         "app": "nightly"
+        },
+        "name": "nightly",
+        "namespace": "team-b",
+        "resourceVersion": "2000",
+        "uid": "uid-job-team-b-nightly"
+       },
+       "spec": {
+        "backoffLimit": 1,
+        "completions": 1
+       },
+       "status": {
+        "succeeded": 1
+       }
+      }
+     ],
+     "kind": "JobList",
+     "metadata": {
+      "resourceVersion": "2000"
+     }
+    },
+    "status": 200
+   }
+  ],
+  "/apis/networking.k8s.io/v1/namespaces/team-a/ingresses?limit=100": [
+   {
+    "body": {
+     "apiVersion": "networking.k8s.io/v1",
+     "items": [
+      {
+       "apiVersion": "networking.k8s.io/v1",
+       "kind": "Ingress",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "name": "web",
+        "namespace": "team-a",
+        "resourceVersion": "1000",
+        "uid": "uid-ingress-team-a-web"
+       },
+       "spec": {
+        "ingressClassName": "synthetic",
+        "rules": [
+         {
+          "host": "web.example.invalid",
+          "http": {
+           "paths": [
+            {
+             "backend": {
+              "service": {
+               "name": "web",
+               "port": {
+                "number": 80
+               }
+              }
+             },
+             "path": "/",
+             "pathType": "Prefix"
+            }
+           ]
+          }
+         }
+        ]
+       }
+      }
+     ],
+     "kind": "IngressList",
+     "metadata": {
+      "resourceVersion": "1000"
+     }
+    },
+    "status": 200
+   }
+  ],
+  "/apis/networking.k8s.io/v1/namespaces/team-b/ingresses?limit=100": [
+   {
+    "body": {
+     "apiVersion": "networking.k8s.io/v1",
+     "items": [
+      {
+       "apiVersion": "networking.k8s.io/v1",
+       "kind": "Ingress",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "name": "web",
+        "namespace": "team-b",
+        "resourceVersion": "2000",
+        "uid": "uid-ingress-team-b-web"
+       },
+       "spec": {
+        "ingressClassName": "synthetic",
+        "rules": [
+         {
+          "host": "web.example.invalid",
+          "http": {
+           "paths": [
+            {
+             "backend": {
+              "service": {
+               "name": "web",
+               "port": {
+                "number": 80
+               }
+              }
+             },
+             "path": "/",
+             "pathType": "Prefix"
+            }
+           ]
+          }
+         }
+        ]
+       }
+      }
+     ],
+     "kind": "IngressList",
+     "metadata": {
+      "resourceVersion": "2000"
+     }
+    },
+    "status": 200
+   }
+  ]
+ },
+ "synthetic": true
+}

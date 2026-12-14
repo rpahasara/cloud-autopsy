@@ -1,0 +1,115 @@
+{
+ "description": "team-a pods listed then the watch is denied (403) mid-stream; team-a services denied at list time.",
+ "fixture_id": "permission_denied",
+ "fixture_version": "ca-k8s-fixture/0.1",
+ "responses": {
+  "/api/v1/namespaces/team-a/pods?limit=100": [
+   {
+    "body": {
+     "apiVersion": "v1",
+     "items": [
+      {
+       "apiVersion": "v1",
+       "kind": "Pod",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "labels": {
+         "app": "web"
+        },
+        "name": "web-6d4f-a",
+        "namespace": "team-a",
+        "ownerReferences": [
+         {
+          "apiVersion": "apps/v1",
+          "controller": true,
+          "kind": "ReplicaSet",
+          "name": "web-6d4f",
+          "uid": "uid-replicaset-team-a-web-6d4f"
+         }
+        ],
+        "resourceVersion": "1000",
+        "uid": "uid-pod-team-a-web-6d4f-a"
+       },
+       "spec": {
+        "nodeName": "node-1",
+        "volumes": [
+         {
+          "name": "cache",
+          "persistentVolumeClaim": {
+           "claimName": "cache"
+          }
+         }
+        ]
+       },
+       "status": {
+        "phase": "Running"
+       }
+      },
+      {
+       "apiVersion": "v1",
+       "kind": "Pod",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "labels": {
+         "app": "web"
+        },
+        "name": "web-6d4f-b",
+        "namespace": "team-a",
+        "ownerReferences": [
+         {
+          "apiVersion": "apps/v1",
+          "controller": true,
+          "kind": "ReplicaSet",
+          "name": "web-6d4f",
+          "uid": "uid-replicaset-team-a-web-6d4f"
+         }
+        ],
+        "resourceVersion": "1000",
+        "uid": "uid-pod-team-a-web-6d4f-b"
+       },
+       "spec": {
+        "nodeName": "node-2"
+       },
+       "status": {
+        "phase": "Running"
+       }
+      }
+     ],
+     "kind": "PodList",
+     "metadata": {
+      "resourceVersion": "1000"
+     }
+    },
+    "status": 200
+   }
+  ],
+  "/api/v1/namespaces/team-a/pods?watch=1&resourceVersion=1000&allowWatchBookmarks=true": [
+   {
+    "end": "close",
+    "events": [
+     {
+      "object": {
+       "code": 403,
+       "kind": "Status"
+      },
+      "type": "ERROR"
+     }
+    ],
+    "headers": {},
+    "status": 200
+   }
+  ],
+  "/api/v1/namespaces/team-a/services?limit=100": [
+   {
+    "body": {
+     "apiVersion": "v1",
+     "code": 403,
+     "kind": "Status"
+    },
+    "headers": {},
+    "status": 403
+   }
+  ]
+ },
+ "synthetic": true
+}

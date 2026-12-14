@@ -1,0 +1,44 @@
+# CA-MS-05 (separately identified fixture manifest; not applied by any existing kind job).
+# The Kubernetes adapter's namespaced identity: list and watch on the CA-MS-05 namespaced core types in
+# ca-ms05-a only (k8s_adapter.permissions.namespaced). Deliberately absent: get, every write verb,
+# secrets, configmaps, every subresource (exec, attach, portforward, proxy, log, status, scale, token),
+# every cluster-scoped resource, impersonation, RBAC resources and non-resource URLs.
+apiVersion: v1
+kind: Namespace
+metadata: {name: ca-ms05-agent}
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: ca-ms05-a}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: ca-k8s-core, namespace: ca-ms05-agent}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: ca-k8s-core-reader, namespace: ca-ms05-a}
+rules:
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims, pods, services]
+    verbs: [list, watch]
+  - apiGroups: [apps]
+    resources: [daemonsets, deployments, replicasets, statefulsets]
+    verbs: [list, watch]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [list, watch]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses]
+    verbs: [list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: ca-k8s-core-reader, namespace: ca-ms05-a}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: ca-k8s-core-reader}
+subjects:
+  - {kind: ServiceAccount, name: ca-k8s-core, namespace: ca-ms05-agent}
