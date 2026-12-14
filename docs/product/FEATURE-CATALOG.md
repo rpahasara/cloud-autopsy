@@ -52,9 +52,9 @@ Requirement traces, acceptance criteria, verification methods and feature depend
 | CA-FEAT-ING-001 | Adapter protocol 0.1 and manifest | CA-MS-03 | CA-REL-0 | Implemented, integrated (PR #57, `b71e41c`): `ca-adapter-protocol/0.1` with synthetic adapters only ([record](../platform/ca-ms-03/implementation-record.md#ing-001)) | Acquisition-batch contract |
 | CA-FEAT-ING-002 | Credential broker (short-lived, scoped) | CA-MS-06 | CA-REL-1 | Proposed | — |
 | CA-FEAT-ING-003 | Adapter sandbox runtime | CA-MS-03 | CA-REL-0 | Partially implemented, integrated (PR #57, `b71e41c`): separate-process runtime with bounded total runtime, POSIX only (Windows unsupported; development opt-in only); OS identity, network isolation, filesystem confinement and escape verification deferred to CA-MS-04 by owner disposition; not a security sandbox ([record](../platform/ca-ms-03/implementation-record.md#ing-003)). CA-MS-04 (integrated (PR #59, `0f877e6`, 2026-12-13)): first-party isolation prototype approved by the owner (2026-12-13) for restricted synthetic internal engineering only; D-01 a mandatory blocker for every Tier 2 and Tier 3 authorization; E-3 not approved ([D5](../platform/ca-ms-04/owner-dispositions.md#d5)). | Kit's separate-OS-user execution pattern |
-| CA-FEAT-ING-004 | Kubernetes collector refactored as the first adapter | CA-MS-05 | CA-REL-1 | Implemented, pending integration (draft PR #60, 2026-12-14): k8s-core adapter on additive `ca-adapter-protocol/0.2`, registry and manifest pinned by digest, platform-side validation before persistence, integrated with job processing; unit, adversarial, runtime and PostgreSQL tests; the collector and its recordings 0.1 to 0.8 unchanged and still Internally verified ([record](../platform/ca-ms-05/README.md#features)) | `src/cloud_autopsy/collector` |
-| CA-FEAT-ING-005 | Kubernetes real clusters and core types | CA-MS-05 | CA-REL-1 | Partially implemented, pending integration (draft PR #60): eight types added to Pods, Deployments and ReplicaSets at C1 to C3, mock or fixture verified on Kubernetes v1.37 API shapes; real clusters, other versions and a kind job for the new types outstanding (G1 to G3) | `LIST_PATHS` |
-| CA-FEAT-ING-006 | In-cluster agent, outbound-only | CA-MS-05 | CA-REL-1 | Partially implemented, pending integration (draft PR #60): outbound-only agent with mTLS, bounded transfer and backoff in loopback mode, verified with mocks and ephemeral certificates; in-cluster mode and enrolment designed and refused (G4, G5) | — |
+| CA-FEAT-ING-004 | Kubernetes collector refactored as the first adapter | CA-MS-05 | CA-REL-1 | Partially implemented, pending integration (draft PR #60; reclassified 2026-12-14 from Implemented because one acceptance criterion is not met): k8s-core adapter on additive `ca-adapter-protocol/0.2`, registry and manifest pinned by digest, platform-side validation before persistence, integrated with job processing; unit, adversarial, runtime, PostgreSQL and disposable kind tests of the adapter path. Not met: recordings 0.1 to 0.8 "through the adapter" (they stay with the unchanged, Internally verified collector); deferred-scope proposal in the [record](../platform/ca-ms-05/README.md#gpt-005) | `src/cloud_autopsy/collector` |
+| CA-FEAT-ING-005 | Kubernetes real clusters and core types | CA-MS-05 | CA-REL-1 | Partially implemented, pending integration (draft PR #60): eight types added to Pods, Deployments and ReplicaSets at C1 to C3, fixture verified and, through the adapter path, disposable-cluster verified on kind v1.37.0 with real-token 403 tests (owner-approved `k8s-adapter-kind` job, G2 closed 2026-12-14); real clusters and other versions outstanding (G1, G3) | `LIST_PATHS` |
+| CA-FEAT-ING-006 | In-cluster agent, outbound-only | CA-MS-05 | CA-REL-1 | Partially implemented, pending integration (draft PR #60): outbound-only agent bound to its tenant and binding, with assignment checks before acquisition, typed platform refusals, mTLS, bounded transfer and backoff in loopback mode, verified with mocks and ephemeral certificates; in-memory gateway model; in-cluster mode and enrolment designed and refused (G4, G5, G11) | — |
 | CA-FEAT-ING-007 | AWS adapter, MVP categories | CA-MS-06 | CA-REL-1 | Proposed | — |
 | CA-FEAT-ING-008 | AWS change events and actors (CloudTrail, EventBridge) | CA-MS-06 | CA-REL-1 | Proposed | — |
 | CA-FEAT-ING-009 | Azure adapter, MVP categories | CA-MS-07 | CA-REL-1 | Proposed | — |
@@ -67,7 +67,7 @@ Requirement traces, acceptance criteria, verification methods and feature depend
 | CA-FEAT-ING-016 | Oracle Cloud adapter | CA-MS-23 | CA-REL-6 | Proposed | — |
 | CA-FEAT-ING-017 | Private cloud adapters (vSphere, OpenStack) | CA-MS-23 | CA-REL-6 | Proposed | — |
 | CA-FEAT-ING-018 | On-premises host agent | CA-MS-23 | CA-REL-6 | Proposed | — |
-| CA-FEAT-ING-019 | Scheduler, throttling, backpressure, fair scheduling | CA-MS-05 | CA-REL-1 | Implemented, pending integration (draft PR #60): scheduler on the PostgreSQL queue with Retry-After, budgets, backpressure, fairness and duplicate suppression; unit and PostgreSQL tests; production-scale load outstanding (G6) | Collector bounds |
+| CA-FEAT-ING-019 | Scheduler, throttling, backpressure, fair scheduling | CA-MS-05 | CA-REL-1 | Implemented, pending integration (draft PR #60): scheduler on the PostgreSQL queue with two-phase emission, Retry-After, retry budgets enforced in the worker and queue path, backpressure for scheduled and targeted work, fairness and duplicate suppression; unit and PostgreSQL tests; limits are in-process; production-scale load and distributed limits outstanding (G6, G12) | Collector bounds |
 | CA-FEAT-ING-020 | Third-party adapter SDK | CA-MS-23 | CA-REL-6 | Proposed | — |
 
 ## URM: universal resource model
@@ -248,11 +248,11 @@ Requirement traces, acceptance criteria, verification methods and feature depend
 
 | ID | Feature | Milestone | Release | Status | Basis |
 |---|---|---|---|---|---|
-| CA-FEAT-PSEC-001 | Platform threat model with PTB boundaries | CA-MS-04 | CA-REL-0 | Active for internal synthetic engineering use (CA-MS-04 P0); not reviewed by a security specialist (acceptance criterion not met). Owner disposition 2026-12-13: independent review carried to formal security acceptance; AI reviews are internal engineering evidence only ([D3](../platform/ca-ms-04/owner-dispositions.md#d3)). | Threat model, Phase 1C security |
+| CA-FEAT-PSEC-001 | Platform threat model with PTB boundaries | CA-MS-04 | CA-REL-0 | Partially implemented (owner classification 2026-12-14): active for internal synthetic engineering use (CA-MS-04 P0); not reviewed by a security specialist (acceptance criterion not met). Owner disposition 2026-12-13: independent review carried to formal security acceptance; AI reviews are internal engineering evidence only ([D3](../platform/ca-ms-04/owner-dispositions.md#d3)). | Threat model, Phase 1C security |
 | CA-FEAT-PSEC-002 | Adapter permission tests in sandbox accounts | CA-MS-06 | CA-REL-1 | Proposed | kind real-token 403 tests |
 | CA-FEAT-PSEC-003 | Tenant isolation test suite | CA-MS-18 | CA-REL-5 | Proposed | — |
 | CA-FEAT-PSEC-004 | External penetration tests | CA-MS-12 | CA-REL-2 | Proposed | — |
-| CA-FEAT-PSEC-005 | Vulnerability disclosure policy | CA-MS-04 | CA-REL-0 | Draft process prepared (not adopted); no reporting channel (X-1 not executed). Owner disposition 2026-12-13: channel deferred to X-1; required before external testing or deployment ([D4](../platform/ca-ms-04/owner-dispositions.md#d4)). | SECURITY.md (no channel) |
+| CA-FEAT-PSEC-005 | Vulnerability disclosure policy | CA-MS-04 | CA-REL-0 | Partially implemented (owner classification 2026-12-14): draft process prepared (not adopted); no reporting channel (X-1 not executed). Owner disposition 2026-12-13: channel deferred to X-1; required before external testing or deployment ([D4](../platform/ca-ms-04/owner-dispositions.md#d4)). | SECURITY.md (no channel) |
 | CA-FEAT-PSEC-006 | SOC 2 Type I readiness | CA-MS-19 | CA-REL-4 | Proposed | — |
 | CA-FEAT-PSEC-007 | Signing keys in a KMS | CA-MS-10 | CA-REL-1 | Proposed | — |
 
@@ -261,16 +261,15 @@ Requirement traces, acceptance criteria, verification methods and feature depend
 | Status | Count |
 |---|---|
 | Internally verified | 3 |
-| Implemented (of which 2 pending integration on draft PR #60) | 8 |
-| Partially implemented (of which 2 pending integration on draft PR #60) | 9 |
+| Implemented (of which 1 pending integration on draft PR #60) | 7 |
+| Partially implemented (of which 3 pending integration on draft PR #60) | 12 |
 | Blocked | 7 |
 | Planned | 3 |
 | Proposed | 127 |
 | Not started | 1 |
-| Outside the status vocabulary (CA-FEAT-PSEC-001, CA-FEAT-PSEC-005; owner classification needed) | 2 |
 | **Total** | **160** |
 
-Recalculated on 2026-12-14 from the rows above, at `main` `0f877e6` plus draft PR #60. The previous summary (1 Partially implemented, 6 Blocked, 1 Not started, 8 Planned, 144 Proposed) dated from the revision-2 baseline and had not been updated as milestones changed rows. A feature counts under the status its row starts with; "pending integration" rows are not on `main`. The capabilities that features extend are listed in [CURRENT-STATE](CURRENT-STATE.md).
+Recalculated on 2026-12-14 from all 160 rows above, at `main` `0f877e6` plus draft PR #60, after the owner classified CA-FEAT-PSEC-001 and CA-FEAT-PSEC-005 as Partially implemented (their limitations are kept in their rows) and CA-FEAT-ING-004 was reclassified from Implemented to Partially implemented (one acceptance criterion not met). Every row now uses the status vocabulary. The previous summary (1 Partially implemented, 6 Blocked, 1 Not started, 8 Planned, 144 Proposed) dated from the revision-2 baseline and had not been updated as milestones changed rows. A feature counts under the status its row starts with; "pending integration" rows are not on `main`. The capabilities that features extend are listed in [CURRENT-STATE](CURRENT-STATE.md).
 
 ## Features by release
 

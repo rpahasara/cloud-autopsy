@@ -1,6 +1,6 @@
-# CA-MS-05: approval request for one new kind CI job (not executed)
+# CA-MS-05: approval request for one new kind CI job (approved 2026-12-14; implemented)
 
-**Status: REQUEST ONLY. No workflow file is changed by CA-MS-05.** The GO allows existing kind jobs and synthetic fixtures, and requires the exact approval request if more CI infrastructure is needed. Closing receiving gate G2 of the [implementation record](README.md#gates) needs one new job; this document is that request.
+**Status: APPROVED by the owner on 2026-12-14 ("GO — CA-MS-05 focused verification and corrections", item A) and implemented as `k8s-adapter-kind` in `.github/workflows/spike-ci.yml`.** The request below is kept as submitted; [§5](#disposition) records the approval conditions and how the implementation meets them.
 
 ## <a id="request"></a>1. What is requested
 
@@ -31,3 +31,24 @@ Passing this job would establish **disposable-cluster verification on kind v1.37
 ## <a id="decision"></a>4. Decision requested
 
 Approve or decline adding the job exactly as described, as a separate workflow-change GO. Until then, the CA-MS-05 coverage for the eight new types stays "mock or fixture verified".
+
+## <a id="disposition"></a>5. Owner disposition and implementation
+
+Approved with these conditions, each met by the implemented job:
+
+| Condition | Implementation |
+|---|---|
+| Non-required job; existing required checks unchanged | Appended job; no change to branch protection or to any required-check setting (those live in repository settings, not touched) |
+| Read-only contents permissions | `permissions: contents: read` on the job (and the workflow default) |
+| No repository secrets or write tokens | None referenced; checkout with `persist-credentials: false` |
+| No new third-party dependency | Standard library and existing actions only (the same pinned checkout and setup-python SHAs) |
+| Existing pinned kind, kubectl and cluster image versions | kind v0.33.0 and kubectl v1.37.0 with the same SHA-256 values; `deploy/kind/cluster.yaml` (node image by digest) |
+| Disposable synthetic cluster only | Created and deleted in the job; synthetic workloads from `deploy/kind/ca-ms-05/` |
+| Ephemeral ServiceAccount credentials | Two `kubectl create token --duration=30m` tokens, masked, in a 0700 directory; the disposable cluster's own admin credential (for positive controls only) in the same directory |
+| Loopback-only API access | `apiServerAddress: 127.0.0.1`; checked after creation; the collector's `check_server` and the test client both refuse any other host |
+| Guaranteed cluster and credential cleanup | `always()` step deletes the cluster, the credential directory, the reports and the kubeconfig, and fails if a cluster container remains |
+| Existing historical kind jobs, manifests and steps unchanged | The workflow diff is additions only; no existing `deploy/kind` file changed |
+
+**Path filter (reviewed as required).** The submitted filter covered only the adapter, `protocol_v2.py`, the agent and the kind inputs. It was widened so that every shared code path the adapter run depends on triggers the job: `src/cloud_autopsy/worker/` (adapter, runtime), `src/cloud_autopsy/core/` (protocol 0.1/0.2, identity, registry, errors, vectors), `src/cloud_autopsy/contracts/` (canonical JSON), `src/cloud_autopsy/collector/` (the verified transport the agent wraps), `src/cloud_autopsy/app/{k8s_agent,k8s_profile,platform_worker,scheduler}.py`, `deploy/kind/`, `tests/kind/` and `.github/workflows/`. Manual dispatch always runs every step.
+
+**Step 4 refined.** The real-token tests use valid requests against synthetic resources: each denial is paired with a positive control (the disposable admin's identical request, a server-side dry run where the API supports one, so nothing is written) and a SelfSubjectAccessReview by the token itself. For upgrade subresources (exec, attach, port-forward, proxy) the admin's request reaching the handler (any status other than 401 or 403) is the positive control, because authorization is decided before the handler. Step 5 runs a watch with a live change for every one of the eleven types, not only Deployments and Pods.
