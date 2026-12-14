@@ -22,6 +22,7 @@ if _db.AVAILABLE:
     from cloud_autopsy.core import protocol_v2 as P2
     from cloud_autopsy.db import queue, tenancy
     from cloud_autopsy.worker import runtime as RT
+    from cloud_autopsy.worker.adapters.k8s_adapter import specs as S
 
 CLUSTER = ("c1a55e00-0000-4000-8000-000000000001",)
 POD, NODE, SVC, DEP = "k8s.core.pod", "k8s.core.node", "k8s.core.service", "k8s.apps.deployment"
@@ -50,7 +51,8 @@ class Ms05Case(unittest.TestCase):
         return b
 
     def job(self, b, types, subs=("team-a",), mode="scan", window=0, scope="namespaced", grant=None, **limits):
-        ops = [op for t in types for op in sorted(self.reg.entry(t).operations) if mode == "watch" or "list_" in op]
+        ops = [op for t in types for op in ((S.SPECS[t].list_operation, S.SPECS[t].watch_operation)
+                                            if mode == "watch" else (S.SPECS[t].list_operation,))]
         return P2.authorize_job(self.manifest, self.reg, b, str(uuid.uuid4()), types, ops, subs,
                                 limits={**self.manifest.limits, **limits}, acquisition_scope=scope, mode=mode,
                                 watch_window_ms=window, grant=grant)
