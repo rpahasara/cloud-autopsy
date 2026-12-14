@@ -56,7 +56,8 @@ A capability exists only for runs that pin a recording version which captures it
 | Events | Internally verified (recordings 0.1 to 0.6) | Not applicable | Not applicable | Not started: no mechanism reads `k8s_event`; Events cannot corroborate (004d) | Not collected in recordings 0.7 and 0.8 |
 | Pod logs (typed templates) | Internally verified (recording 0.5 onwards) | Not applicable | Not applicable | Internally verified (both mechanisms need `log_line`) | Only workloads using the declared log envelope; log template catalog 0.1 or 0.2 |
 | Declared projection ConfigMaps (D8, D13) | Internally verified (recording 0.8 only) | Internally verified (recording 0.8 only) | Internally verified (mounting pods) | Internally verified (`config_limit_reduction` needs `configmap_change`, observation kinds 0.5, contract profile 5; rule profile 4 adds the consumption-consistency prerequisite of catalog 0.2) | Dedicated numeric-limit ConfigMaps only; no general ConfigMaps; never Secrets |
-| Nodes, Services, Ingress, HPA, PVC, StatefulSets, DaemonSets, Jobs, CRDs, cluster-scoped objects | Not started; target CA-REL-1 for core workload, network and scaling types | Not started | Not started | Not started | — |
+| Nodes, Services, Ingress, HPA, PVC, StatefulSets, DaemonSets, Jobs | Mock or fixture verified, pending integration (CA-MS-05, draft PR #60); not disposable-cluster verified | Mock or fixture verified, pending integration | Mock or fixture verified, pending integration (edge records only; graph storage CA-MS-08) | Not started (CA-MS-09) | Kubernetes v1.37 API shapes in recorded synthetic fixtures; no cluster contacted; Nodes only under an explicit cluster grant ([CA-MS-05 §5](../platform/ca-ms-05/README.md#coverage)) |
+| CRDs, PersistentVolumes, NetworkPolicies, Gateway API, RBAC objects, other cluster-scoped objects | Not started | Not started | Not started | Not started | — |
 | Real (non-kind) clusters and other Kubernetes versions | Not started; target CA-REL-1 | — | — | — | Today the client refuses non-loopback servers |
 | Managed Kubernetes (EKS, AKS, GKE, OKE) control-plane metadata | Not started; via the cloud adapters | — | — | — | — |
 
@@ -90,6 +91,8 @@ Cell format: **current status → target release for C1 to C3** (inventory, chan
 | Backup and recovery | Not started → REL-6 | Not started → REL-6 | Not started → REL-6 | Not started → REL-6 | Not applicable | Not started → REL-6 | Not started → REL-6 |
 
 **CA-MS-03 note (integrated, PR #57).** The synthetic resource type registry `ca-resource-registry/0.1` declares entries for Kubernetes, AWS, Azure and GCP types. A declared capability is not a verified capability: those entries carry synthetic vectors only, no provider adapter exists, and **no cell in this matrix changes**. Coverage cells change only when an adapter reaches the level with evidence ([implementation record](../platform/ca-ms-03/implementation-record.md#urm-002)).
+
+**CA-MS-05 note (draft PR #60, pending integration, 2026-12-14).** The k8s-core adapter covers eleven Kubernetes types at C1 to C3 against recorded synthetic fixtures and mocks only ([coverage matrix](../platform/ca-ms-05/README.md#coverage)). Until it is integrated and a cluster job verifies it, **no cell in this matrix changes**: "mock or fixture verified" is weaker than "Internally verified", which here requires a disposable kind cluster. Real clusters, managed distributions and versions other than v1.37 remain outstanding.
 
 ## 4. Higher coverage levels by release
 
