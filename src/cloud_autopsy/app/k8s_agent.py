@@ -3,8 +3,9 @@
 Responsibilities (one process, one binding):
 
 1. **Configuration** (``ca-k8s-agent-config/0.1``, ``load_config``): the platform URL and its CA, the agent's
-   client certificate and key, the agent ID, the cluster API endpoint (``server``, ``ca_file``, ``token_file``)
-   and the ``mode``. Unknown fields are refused. Secrets stay in files; the config holds paths only.
+   client certificate and key, the agent ID, the tenant and binding the agent serves (``binding``), the
+   cluster API endpoint (``server``, ``ca_file``, ``token_file``) and the ``mode``. Unknown fields are refused.
+   Secrets stay in files; the config holds paths only.
 2. **Outbound only.** The agent never listens: it opens client connections to the platform (mutual TLS,
    verified server certificate, TLS 1.2 or later) and to the Kubernetes API (the collector's verified-TLS
    ``HttpsTransport``). There is no server, listener, port or callback in this module.
@@ -15,10 +16,17 @@ Responsibilities (one process, one binding):
    ``protocol_v2`` and the trusted profile before anything is stored (``AgentGateway``).
 4. **Bounded transfer**: a claim response is at most ``MAX_ASSIGNMENT_BYTES``; a result at most the job's
    ``max_output_bytes`` (otherwise the adapter itself degrades it to a typed ``limit_reached`` result).
-5. **Failure recovery**: platform errors back off exponentially with full jitter (seeded RNG, injected
-   clock), bounded by ``max_backoff_s``; a result that cannot be delivered is retried within the job's
-   runtime, then dropped (the platform's lease expires and the job is retried: at-least-once).
-6. **Shutdown**: ``stop()`` sets an event; the loop finishes the current step and exits. A job in flight is
+5. **Assignment checks before acquisition** (CA5-GPT-004): every claimed assignment is checked against the
+   agent's own tenant and binding and the protocol's shape and bounds (``check_assignment``); a malformed or
+   out-of-scope assignment is refused (``assignment_invalid``, ``assignment_out_of_scope``) and nothing is
+   acquired or submitted.
+6. **Delivery semantics**: ``202`` accepted; ``200`` an identical result was already accepted from this agent
+   (an at-least-once redelivery); ``409`` a **different** result was already accepted for the job
+   (``result_conflict``, final, never counted as delivered); ``410`` the assignment's lease expired
+   (``lease_expired``, final); any other refusal is final too. Only an unreachable platform is retried:
+   exponentially with full jitter (seeded RNG, injected clock), bounded by ``max_backoff_s`` and the job's
+   runtime, then the result is dropped (the platform's lease expires and the job is retried: at-least-once).
+7. **Shutdown**: ``stop()`` sets an event; the loop finishes the current step and exits. A job in flight is
    bounded by its own deadline.
 
 Modes. Only ``loopback`` is implemented and enabled: the platform URL and the cluster API server must be on
@@ -32,13 +40,22 @@ authenticated tenant administrator; the agent generates its key locally and subm
 over verified TLS; the platform's enrolment CA issues a short-lived client certificate bound to
 (tenant, binding, agent ID); renewal before expiry over the established mTLS channel; revocation by binding.
 No enrolment endpoint, CA or registration exists in this milestone; tests use ephemeral test certificates.
+
+``AgentGateway`` is an **in-memory** Tier 1 model of the platform side (assignment, lease and result
+handling), not a production gateway: its pending jobs, leases and accepted results live in one process and
+are lost on restart. A production gateway would be backed by the PostgreSQL queue's durable leases
+(``db.queue.claim``/``complete``, stale-lease refusal at the database), which this milestone does not wire to
+agents. What the model does establish is the authorization rule set that such a gateway must keep.
 """
 
+import hashlib
 import http.client
 import json
 import random
+import re
 import ssl
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -47,16 +64,23 @@ from ..collector import client as CC
 from ..core import protocol_v2 as P2
 from ..worker.adapters.k8s_adapter import adapter as KA
 from ..worker.adapters.k8s_adapter import continuity as KC
+from ..worker.adapters.k8s_adapter import specs as KS
 
 CONFIG_VERSION = "ca-k8s-agent-config/0.1"
 MODES = ("loopback", "in_cluster")
 ENABLED_MODES = ("loopback",)
 MAX_ASSIGNMENT_BYTES = 1_048_576
 MAX_REPLY_BYTES = 65_536
+MAX_RESULT_BYTES = P2.P1.CEILINGS["max_output_bytes"]  # the protocol ceiling for one result document
+MAX_GATEWAY_PENDING = 10_000
+LEASE_MARGIN_MS = 30_000
+ADAPTER_ID = "k8s-core"
+UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.ASCII)
 USER_AGENT = "cloud-autopsy-k8s-agent/0.1"
 CLAIM_PATH = "/v1/agent/assignments/claim"
 RESULT_PATH = "/v1/agent/results"
-_CONFIG = {"config_version", "agent_id", "mode", "platform", "cluster", "limits"}
+_CONFIG = {"config_version", "agent_id", "mode", "binding", "platform", "cluster", "limits"}
+_BINDING = {"tenant_id", "binding_id"}
 _PLATFORM = {"url", "ca_file", "client_cert_file", "client_key_file"}
 _CLUSTER = {"server", "ca_file", "token_file"}
 _LIMITS = {"max_backoff_s", "max_consecutive_failures", "request_timeout_s"}
@@ -74,6 +98,8 @@ class AgentError(Exception):
 class AgentConfig:
     agent_id: str
     mode: str
+    tenant_id: str
+    binding_id: str
     platform_url: str
     platform_ca_file: str
     client_cert_file: str
@@ -101,9 +127,11 @@ def load_config(doc):
         raise AgentError("config_invalid")
     if doc["mode"] not in ENABLED_MODES:
         raise AgentError("mode_not_authorized")
-    p, c, lim = doc["platform"], doc["cluster"], doc["limits"]
+    p, c, lim, bnd = doc["platform"], doc["cluster"], doc["limits"], doc["binding"]
     if not (isinstance(p, dict) and set(p) == _PLATFORM and isinstance(c, dict) and set(c) == _CLUSTER
-            and isinstance(lim, dict) and set(lim) == _LIMITS):
+            and isinstance(lim, dict) and set(lim) == _LIMITS and isinstance(bnd, dict) and set(bnd) == _BINDING):
+        raise AgentError("config_invalid")
+    if not all(isinstance(v, str) and UUID.fullmatch(v) for v in bnd.values()):
         raise AgentError("config_invalid")
     if not isinstance(doc["agent_id"], str) or not P2.P1.ADAPTER_ID.fullmatch(doc["agent_id"]):
         raise AgentError("config_invalid")
@@ -116,9 +144,52 @@ def load_config(doc):
         v = lim[name]
         if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
             raise AgentError("config_invalid")
-    return AgentConfig(doc["agent_id"], doc["mode"], p["url"], p["ca_file"], p["client_cert_file"],
+    return AgentConfig(doc["agent_id"], doc["mode"], bnd["tenant_id"], bnd["binding_id"], p["url"], p["ca_file"], p["client_cert_file"],
                        p["client_key_file"], c["server"], c["ca_file"], c["token_file"], lim["max_backoff_s"],
                        lim["max_consecutive_failures"], lim["request_timeout_s"])
+
+
+_JOB_FIELDS = {"contract_version", "kind", "job_id", "tenant_id", "binding_id", "adapter_id", "resource_types",
+               "sub_scopes", "acquisition_scope", "mode", "limits"}
+
+
+def check_assignment(job, config):
+    """Refuse a claimed assignment before any acquisition (CA5-GPT-004). Returns the job; raises ``AgentError``.
+
+    ``assignment_invalid``: not a well-formed, bounded ``ca-adapter-protocol/0.2`` job document.
+    ``assignment_out_of_scope``: another tenant, binding or adapter, or a resource type this agent's adapter
+    does not declare. The platform has already authorized the job; this is the agent's own boundary, so a
+    compromised or misrouted platform reply cannot make the agent acquire outside its binding."""
+    if not isinstance(job, dict) or not _JOB_FIELDS <= set(job):
+        raise AgentError("assignment_invalid")
+    if job["contract_version"] != P2.PROTOCOL_VERSION or job["kind"] != "job":
+        raise AgentError("assignment_invalid")
+    if not all(isinstance(job[k], str) and UUID.fullmatch(job[k]) for k in ("job_id", "tenant_id", "binding_id")):
+        raise AgentError("assignment_invalid")
+    types, subs, lim = job["resource_types"], job["sub_scopes"], job["limits"]
+    if not (isinstance(types, list) and 1 <= len(types) <= len(KS.SPECS) and all(isinstance(t, str) for t in types)):
+        raise AgentError("assignment_invalid")
+    if not (isinstance(subs, list) and len(subs) <= 256 and all(isinstance(n, str) and P2.K8S_NAME.fullmatch(n)
+                                                                for n in subs)):
+        raise AgentError("assignment_invalid")
+    if job["acquisition_scope"] not in ("namespaced", "cluster") or job["mode"] not in ("scan", "watch"):
+        raise AgentError("assignment_invalid")
+    if not isinstance(lim, dict):
+        raise AgentError("assignment_invalid")
+    for name, ceiling in P2.P1.CEILINGS.items():
+        v = lim.get(name)
+        if isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= ceiling:
+            raise AgentError("assignment_invalid")
+    if (job["tenant_id"], job["binding_id"]) != (config.tenant_id, config.binding_id):
+        raise AgentError("assignment_out_of_scope")
+    if job["adapter_id"] != ADAPTER_ID or not set(types) <= set(KS.SPECS):
+        raise AgentError("assignment_out_of_scope")
+    namespaced = {KS.SPECS[t].namespaced for t in types}
+    if (job["acquisition_scope"] == "namespaced") != (namespaced == {True}) or (
+            job["acquisition_scope"] == "namespaced" and not subs) or (
+            job["acquisition_scope"] == "cluster" and subs):
+        raise AgentError("assignment_out_of_scope")
+    return job
 
 
 class CollectorTransport:
@@ -214,10 +285,12 @@ class PlatformClient:
         return job
 
     def submit(self, result_bytes):
+        """202 accepted, 200 identical duplicate; every other answer is a typed refusal (``AgentError``)."""
         status, _ = self._post(RESULT_PATH, result_bytes, MAX_REPLY_BYTES)
-        if status not in (200, 202, 409):  # 409: already accepted (an at-least-once redelivery)
-            raise AgentError("result_refused")
-        return status
+        if status in (200, 202):
+            return status
+        raise AgentError({409: "result_conflict", 410: "lease_expired", 413: "result_too_large"}
+                         .get(status, "result_refused"))
 
 
 class Agent:
@@ -249,20 +322,31 @@ class Agent:
             self.log.append(("idle", "no_assignment"))
             return "idle"
         try:
+            check_assignment(job, self.config)
+        except AgentError as exc:
+            self.failures += 1  # a platform that keeps sending refused assignments reaches the failure limit
+            self.log.append(("assignment_refused", exc.code))
+            return "refused"
+        try:
             result = KA.acquire(job, self.transport, self.clock, self.sleep)
         except (ValueError, KeyError, TypeError):
             result = KA.failed(job, "adapter_error")
         data = KA.encode(result)
+        if len(data) > job["limits"]["max_output_bytes"]:
+            data = KA.encode(KA.failed(job, "limit_reached"))
         deadline = self.clock() + job["limits"]["max_runtime_ms"]
         while True:
             try:
-                self.platform.submit(data)
+                status = self.platform.submit(data)
                 self.failures = 0
-                self.log.append(("submitted", result["status"]))
+                self.log.append(("submitted" if status == 202 else "duplicate_confirmed", result["status"]))
                 return "done"
             except AgentError as exc:
                 self.failures += 1
                 self.log.append(("submit_failed", exc.code))
+                if exc.code != "platform_unavailable":  # refused by the platform: retrying cannot help
+                    self.log.append(("result_rejected", exc.code))
+                    return "error"
                 wait = self._backoff_ms()
                 if self._stop.is_set() or self.clock() + wait >= deadline:
                     self.log.append(("result_dropped", "deadline"))
@@ -285,38 +369,61 @@ class Agent:
             if self.failures >= self.config.max_consecutive_failures:
                 self.log.append(("stopped", "failure_limit"))
                 return "failure_limit"
-            if outcome in ("idle", "error") and not self._stop.is_set():
-                self.sleep(self._backoff_ms() if outcome == "error" else 1000)
+            if outcome in ("idle", "error", "refused") and not self._stop.is_set():
+                self.sleep(1000 if outcome == "idle" else self._backoff_ms())
         self.log.append(("stopped", "shutdown"))
         return "shutdown"
 
 
 class AgentGateway:
-    """Platform-side assignment and result handling for enrolled agents (in-memory; Tier 1 foundation).
+    """Platform-side assignment and result handling for enrolled agents. **In-memory Tier 1 model.**
 
     ``enrolled`` maps an agent identity (the verified client-certificate subject) to its trusted binding.
-    An agent is handed only jobs of its own binding, and a result is validated with ``protocol_v2`` against
-    the job it answers and the trusted provider profile before it is kept. Accepted results are retained
-    in memory for the tests; persistence goes through the platform worker's queue transaction.
+    Rules (CA5-GPT-004):
+
+    * an agent is handed only jobs whose tenant **and** binding are its own; a lease lasts the job's
+      ``max_runtime_ms`` plus ``LEASE_MARGIN_MS`` and an expired lease returns the job to the pending set;
+    * a result is bounded (``MAX_RESULT_BYTES`` before parsing, the job's ``max_output_bytes`` after), must name
+      a well-formed job ID, must come from the agent holding a current lease, and is validated with
+      ``protocol_v2`` against that job and the trusted profile before it is kept;
+    * a repeated submission is checked for ownership first: another agent gets ``403``; the same agent with the
+      identical document gets ``200 duplicate``; a different document gets ``409 result_conflict``;
+    * the pending set is bounded (``max_pending``).
+
+    It is not durable and not a production gateway (see the module docstring).
     """
 
-    def __init__(self, registry, profile, enrolled):
+    def __init__(self, registry, profile, enrolled, clock=None, max_pending=MAX_GATEWAY_PENDING):
         self.registry, self.profile, self.enrolled = registry, profile, dict(enrolled)
-        self.pending = []     # (binding_id, Job)
-        self.leased = {}      # job_id -> (agent identity, Job)
+        self.clock = clock or (lambda: time.monotonic_ns() // 1_000_000)
+        self.max_pending = max_pending
+        self.pending = []     # (tenant_id, binding_id, Job)
+        self.leased = {}      # job_id -> (agent identity, Job, lease expiry ms)
         self.accepted = {}    # job_id -> AcceptedResult
+        self._owners = {}     # job_id -> (agent identity, sha256 of the accepted document)
 
     def offer(self, job):
-        self.pending.append((job.binding_id, job))
+        if len(self.pending) >= self.max_pending:
+            raise ValueError("gateway_full")
+        self.pending.append((job.tenant_id, job.binding_id, job))
+
+    def _reclaim(self):
+        now = self.clock()
+        for job_id, (_agent, job, expires) in list(self.leased.items()):
+            if expires <= now:
+                del self.leased[job_id]
+                self.pending.insert(0, (job.tenant_id, job.binding_id, job))
 
     def claim(self, agent_identity):
         binding = self.enrolled.get(agent_identity)
         if binding is None:
             return 403, None
-        for i, (binding_id, job) in enumerate(self.pending):
-            if binding_id == binding.binding_id:
+        self._reclaim()
+        for i, (tenant_id, binding_id, job) in enumerate(self.pending):
+            if (tenant_id, binding_id) == (binding.tenant_id, binding.binding_id):
                 del self.pending[i]
-                self.leased[job.job_id] = (agent_identity, job)
+                expires = self.clock() + job.document["limits"]["max_runtime_ms"] + LEASE_MARGIN_MS
+                self.leased[job.job_id] = (agent_identity, job, expires)
                 return 200, job.document
         return 204, None
 
@@ -324,20 +431,35 @@ class AgentGateway:
         binding = self.enrolled.get(agent_identity)
         if binding is None:
             return 403, "agent_not_enrolled"
+        if not isinstance(data, (bytes, bytearray)) or len(data) > MAX_RESULT_BYTES:
+            return 413, "result_too_large"
         try:
-            doc = json.loads(data.decode("utf-8"))
-            job_id = doc["job_id"]
-        except (UnicodeDecodeError, ValueError, KeyError, TypeError):
+            doc = json.loads(bytes(data).decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
             return 400, "result_invalid"
-        if job_id in self.accepted:
-            return 409, "already_accepted"
+        job_id = doc.get("job_id") if isinstance(doc, dict) else None
+        if not isinstance(job_id, str) or not UUID.fullmatch(job_id):
+            return 400, "result_invalid"
+        digest = hashlib.sha256(bytes(data)).hexdigest()
+        if job_id in self._owners:
+            owner, accepted_digest = self._owners[job_id]
+            if owner != agent_identity:
+                return 403, "job_not_assigned"
+            return (200, "duplicate") if digest == accepted_digest else (409, "result_conflict")
         lease = self.leased.get(job_id)
         if lease is None or lease[0] != agent_identity:
             return 403, "job_not_assigned"
+        if lease[2] <= self.clock():
+            self._reclaim()
+            return 410, "lease_expired"
+        job = lease[1]
+        if len(data) > job.document["limits"]["max_output_bytes"]:
+            return 413, "result_too_large"
         try:
-            result = P2.decode_result(data, lease[1], self.registry, binding, self.profile)
+            result = P2.decode_result(bytes(data), job, self.registry, binding, self.profile)
         except P2.ProtocolError as exc:
             return 422, exc.code
         self.accepted[job_id] = result
+        self._owners[job_id] = (agent_identity, digest)
         del self.leased[job_id]
         return 202, "accepted"

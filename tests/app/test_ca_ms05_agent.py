@@ -33,6 +33,7 @@ OTHER_CN = "ca-ms05-agent-2"
 def config_doc(platform_url="https://127.0.0.1:1", server="https://127.0.0.1:2", mode="loopback", d=None):
     d = d or Path(".")
     return {"config_version": AG.CONFIG_VERSION, "agent_id": "agent-1", "mode": mode,
+            "binding": {"tenant_id": T.TENANT, "binding_id": T.BINDING_ID},
             "platform": {"url": platform_url, "ca_file": str(d / "ca1.pem"), "client_cert_file": str(d / "agent.pem"),
                          "client_key_file": str(d / "agent.key")},
             "cluster": {"server": server, "ca_file": str(d / "ca1.pem"), "token_file": str(d / "token")},
@@ -59,6 +60,10 @@ class ConfigTests(unittest.TestCase):
         doc["limits"]["max_backoff_s"] = 0
         with self.assertRaises(AG.AgentError):
             AG.load_config(doc)
+        for binding in ({"tenant_id": T.TENANT}, {"tenant_id": T.TENANT, "binding_id": "not-a-uuid"},
+                        {"tenant_id": T.TENANT, "binding_id": T.BINDING_ID, "extra": T.JOB_ID}):
+            with self.assertRaises(AG.AgentError):
+                AG.load_config(dict(config_doc(), binding=binding))
 
     def test_collector_loopback_boundary_unchanged(self):
         for server in ("https://10.1.2.3", "https://kubernetes.default.svc", "https://[2001:db8::1]:6443"):
@@ -85,9 +90,11 @@ class FakePlatform:
     def submit(self, data):
         if self.fail_submits:
             self.fail_submits -= 1
-            raise AG.AgentError("platform_unavailable")
+            raise AG.AgentError(self.submit_error)
         self.submitted.append(data)
         return 202
+
+    submit_error = "platform_unavailable"
 
 
 class LoopTests(unittest.TestCase):
@@ -127,13 +134,49 @@ class LoopTests(unittest.TestCase):
         a.stop()
         self.assertEqual(a.run(), "shutdown")
 
-    def test_invalid_assignment_becomes_typed_failed_result(self):
-        doc = dict(T.job([T.POD]).document, resource_types=["k8s.core.pod"], acquisition_scope="unknown")
-        p = FakePlatform([doc])
-        a = self.agent(p)
-        a.step()
-        out = json.loads(p.submitted[0])
-        self.assertEqual(out["status"], "failed")
+    def test_malformed_or_out_of_scope_assignments_are_refused_before_acquisition(self):
+        # CA5-GPT-004. Reviewed head: a malformed assignment was acquired (as a failed result) and submitted,
+        # and an assignment of another tenant or binding was acquired: the agent did not know its binding.
+        good = T.job([T.POD]).document
+        other_tenant = T.job([T.POD], b=T.binding(tenant=T.OTHER_TENANT)).document
+        other_binding = T.job([T.POD], b=T.binding(binding_id="44444444-4444-4444-8444-444444444444")).document
+        cases = {
+            "assignment_invalid": [dict(good, acquisition_scope="unknown"), dict(good, mode="stream"),
+                                   dict(good, job_id="JOB"), dict(good, resource_types=[]),
+                                   dict(good, sub_scopes=["Team A"]), dict(good, limits={"max_runtime_ms": 1}),
+                                   dict(good, limits=dict(good["limits"], max_output_bytes=10 ** 12)),
+                                   dict(good, contract_version="ca-adapter-protocol/0.1"),
+                                   {k: v for k, v in good.items() if k != "limits"}, ["not", "a", "job"]],
+            "assignment_out_of_scope": [other_tenant, other_binding, dict(good, adapter_id="synthetic-k8s"),
+                                        dict(good, resource_types=["k8s.core.secret"]),
+                                        dict(good, resource_types=[T.NODE]),
+                                        dict(good, acquisition_scope="cluster")],
+        }
+        for code, docs in cases.items():
+            for doc in docs:
+                with self.subTest(code=code, doc=str(doc)[:80]):
+                    p = FakePlatform([doc])
+                    a = self.agent(p)
+                    self.assertEqual(a.step(), "refused")
+                    self.assertEqual(p.submitted, [])
+                    self.assertEqual(a.transport.requests, [])  # nothing acquired
+                    self.assertIn(("assignment_refused", code), a.log)
+
+    def test_refused_assignments_reach_the_failure_limit(self):
+        p = FakePlatform([dict(T.job([T.POD]).document, mode="stream")] * 5)
+        self.assertEqual(self.agent(p).run(max_steps=10), "failure_limit")
+
+    def test_platform_refusals_are_final_and_never_counted_as_delivered(self):
+        # Reviewed head: HTTP 409 was treated as a successful delivery, whatever the conflict.
+        for code in ("result_conflict", "lease_expired", "result_too_large", "result_refused"):
+            with self.subTest(code=code):
+                p = FakePlatform([T.job([T.POD]).document], fail_submits=1)
+                p.submit_error = code
+                a = self.agent(p)
+                self.assertEqual(a.step(), "error")
+                self.assertIn(("result_rejected", code), a.log)
+                self.assertNotIn("submitted", [e for e, _ in a.log])
+                self.assertEqual(p.submitted, [])  # not retried
 
     def test_log_holds_codes_only(self):
         p = FakePlatform([T.job([T.POD]).document])
@@ -228,7 +271,103 @@ class GatewayTests(unittest.TestCase):
         self.assertEqual(self.gw.submit(AGENT_CN, json.dumps(sneaky).encode()), (422, "result_field_not_allowed"))
         self.assertEqual(self.gw.submit(AGENT_CN, b"\xff"), (400, "result_invalid"))
         self.assertEqual(self.gw.submit(AGENT_CN, data), (202, "accepted"))
-        self.assertEqual(self.gw.submit(AGENT_CN, data), (409, "already_accepted"))
+        self.assertEqual(self.gw.submit(AGENT_CN, data), (200, "duplicate"))
+
+
+class GatewayAuthorizationTests(unittest.TestCase):
+    """CA5-GPT-004 on the in-memory gateway model (not a durable, lease-backed production gateway)."""
+
+    OTHER_BINDING = "44444444-4444-4444-8444-444444444444"
+
+    def setUp(self):
+        self.now = [0]
+        self.gw = AG.AgentGateway(T.REGISTRY, T.PROFILE, {AGENT_CN: T.binding(),
+                                                          OTHER_CN: T.binding(binding_id=self.OTHER_BINDING),
+                                                          "agent-tenant-b": T.binding(tenant=T.OTHER_TENANT)},
+                                  clock=lambda: self.now[0])
+
+    def accepted(self):
+        j = T.job([T.POD])
+        self.gw.offer(j)
+        self.assertEqual(self.gw.claim(AGENT_CN)[0], 200)
+        doc, _ = T.acquire(F.load("core_inventory"), j)
+        data = T.A.encode(doc)
+        self.assertEqual(self.gw.submit(AGENT_CN, data), (202, "accepted"))
+        return j, doc, data
+
+    def test_identity_is_bound_to_tenant_and_binding(self):
+        # same binding ID under another tenant is still another binding: not handed out
+        j = T.job([T.POD])
+        self.gw.offer(j)
+        self.assertEqual(self.gw.claim("agent-tenant-b"), (204, None))
+        self.assertEqual(self.gw.claim(OTHER_CN), (204, None))
+        self.assertEqual(self.gw.claim("not-enrolled"), (403, None))
+        self.assertEqual(self.gw.claim(AGENT_CN)[0], 200)
+
+    def test_unrelated_agent_cannot_acknowledge_or_probe_another_agents_work(self):
+        # Reviewed head: any enrolled agent got 409 "already_accepted" for another agent's job.
+        j, _doc, data = self.accepted()
+        self.assertEqual(self.gw.submit(OTHER_CN, data), (403, "job_not_assigned"))
+        self.assertEqual(self.gw.submit("agent-tenant-b", data), (403, "job_not_assigned"))
+        self.assertEqual(self.gw.submit("not-enrolled", data), (403, "agent_not_enrolled"))
+
+    def test_conflicting_duplicate_is_rejected_identical_is_confirmed(self):
+        # Reviewed head: a different second result was answered 409 and the agent counted it as delivered.
+        j, doc, data = self.accepted()
+        self.assertEqual(self.gw.submit(AGENT_CN, data), (200, "duplicate"))
+        other = dict(doc, resources=doc["resources"][:1], status="complete")
+        self.assertEqual(self.gw.submit(AGENT_CN, T.A.encode(other)), (409, "result_conflict"))
+        self.assertEqual(self.gw.accepted[j.job_id].resources[0].identity, T.validate(doc, j).resources[0].identity)
+        self.assertEqual(len(self.gw.accepted[j.job_id].resources), len(doc["resources"]))  # unchanged
+
+    def test_malformed_and_oversized_documents_have_typed_failures(self):
+        j = T.job([T.POD], limits=dict(T.MANIFEST.limits, max_output_bytes=2048))
+        self.gw.offer(j)
+        self.gw.claim(AGENT_CN)
+        cases = [(b"[]", 400, "result_invalid"), (b'{"job_id": ["x"]}', 400, "result_invalid"),
+                 (b'{"job_id": "JOB"}', 400, "result_invalid"), (b"\xff\xfe", 400, "result_invalid"),
+                 ("text", 413, "result_too_large"),
+                 (b'{"job_id": "x", "pad": "' + b"a" * AG.MAX_RESULT_BYTES + b'"}', 413, "result_too_large"),
+                 (json.dumps({"job_id": j.job_id, "pad": "a" * 3000}).encode(), 413, "result_too_large"),
+                 (json.dumps({"job_id": j.job_id}).encode(), 422, "result_invalid")]
+        for data, status, code in cases:
+            with self.subTest(code=code, data=str(data)[:40]):
+                got = self.gw.submit(AGENT_CN, data)
+                self.assertEqual(got[0], status)
+                if status != 422:
+                    self.assertEqual(got[1], code)
+
+    def test_expired_lease_returns_the_job_and_refuses_the_late_result(self):
+        j = T.job([T.POD])
+        self.gw.offer(j)
+        self.gw.claim(AGENT_CN)
+        doc, _ = T.acquire(F.load("core_inventory"), j)
+        self.now[0] += j.document["limits"]["max_runtime_ms"] + AG.LEASE_MARGIN_MS
+        self.assertEqual(self.gw.submit(AGENT_CN, T.A.encode(doc)), (410, "lease_expired"))
+        self.assertEqual(self.gw.claim(AGENT_CN)[0], 200)  # handed out again: at-least-once
+        self.assertEqual(self.gw.submit(AGENT_CN, T.A.encode(doc)), (202, "accepted"))
+
+    def test_pending_set_is_bounded(self):
+        gw = AG.AgentGateway(T.REGISTRY, T.PROFILE, {}, max_pending=2)
+        gw.offer(T.job([T.POD]))
+        gw.offer(T.job([T.SVC]))
+        with self.assertRaises(ValueError):
+            gw.offer(T.job([T.DEP]))
+
+    def test_platform_client_status_mapping(self):
+        cfg = AG.load_config(config_doc())
+        client = AG.PlatformClient.__new__(AG.PlatformClient)
+        for status, expected in ((202, 202), (200, 200), (409, "result_conflict"), (410, "lease_expired"),
+                                 (413, "result_too_large"), (400, "result_refused"), (500, "result_refused")):
+            with self.subTest(status=status):
+                with mock.patch.object(AG.PlatformClient, "_post", lambda self, *a, s=status: (s, b"")):
+                    if isinstance(expected, int):
+                        self.assertEqual(client.submit(b"{}"), expected)
+                    else:
+                        with self.assertRaises(AG.AgentError) as cm:
+                            client.submit(b"{}")
+                        self.assertEqual(cm.exception.code, expected)
+        self.assertIsNotNone(cfg)
 
 
 def _openssl():
