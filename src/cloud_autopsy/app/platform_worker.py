@@ -45,6 +45,15 @@ jittered delay, never earlier than ``Retry-After``. Failures that a retry cannot
 ``permission_denied`` (``acquisition_not_authorized``), ``resource_type_unsupported``, and both together
 (``acquisition_failed_final``); invalid jobs, manifests and bindings already were. The queue's own
 ``max_attempts`` still bounds every job, and stale leases are still refused.
+
+CA-MS-05 final check (0.2 jobs): the budget is also a **retry-admission deadline**. A retry (a claim with
+``attempts > 1``, whether requeued by the budget or reclaimed after a crashed lease) whose job is already
+older than ``max_total_ms`` by the database clock, or whose attempt number exceeds ``max_attempts``, is failed
+with ``retry_budget_exhausted`` **before the adapter starts**; nothing is acquired or published. Without it,
+a retry scheduled inside the budget but claimed late (a delayed or restarted worker) ran after the budget had
+expired. It is not a hard execution deadline: an attempt admitted inside the budget runs to its own
+``max_runtime_ms`` and its result is accepted; a failure after that is final through the same budget. A
+first attempt is not a retry and is admitted however long it waited in the queue.
 """
 
 import math
@@ -134,6 +143,21 @@ def _retry_v2(worker_db, claimed, error, policy, retry_after_ms=0):
     return _fail(worker_db, claimed, error, retryable=True, delay_seconds=delay), error
 
 
+def _retry_admission_v2(worker_db, claimed, policy):
+    """``None`` if this claim may run, else the summary of a retry refused before the adapter starts."""
+    if claimed.attempts <= 1:
+        return None  # a first attempt is not a retry
+    try:
+        elapsed = queue.job_age_ms(worker_db, claimed)
+    except queue.QueueError:
+        return _summary(claimed, "stale", state="stale")
+    if claimed.attempts <= policy.max_attempts and elapsed <= policy.max_total_ms:
+        return None
+    state = _fail(worker_db, claimed, "retry_budget_exhausted", retryable=False)
+    return _summary(claimed, "failed" if state != "stale" else "stale", error="retry_budget_exhausted",
+                    state=state, retryable=False, admission="refused")
+
+
 def _event(claimed, result):
     gaps = sorted(({"type": t, "sub_scope": s, "reason": r} for t, s, r in result.gaps),
                   key=lambda g: (g["type"] or "", g["sub_scope"] or "", g["reason"]))
@@ -192,7 +216,11 @@ def _process(worker_db, claimed, tenant_id, runtime, registry, manifests, entry_
     except PlatformError as exc:
         state = _fail(worker_db, claimed, exc.code, retryable=False)
         return _summary(claimed, "invalid", validation="invalid", error=exc.code, state=state, retryable=False)
-    report = runtime.run(entry, job, registry, binding, profile) if v2 else runtime.run(entry, job, registry, binding)
+    if v2:
+        refused = _retry_admission_v2(worker_db, claimed, policy)
+        if refused is not None:
+            return refused
+    report =runtime.run(entry, job, registry, binding, profile) if v2 else runtime.run(entry, job, registry, binding)
     obs.adapter_run(report, manifest.adapter_id)
     process = report.outcome.status if report.failure != "exit_nonzero" else "exit_nonzero"
     if report.failure is not None:

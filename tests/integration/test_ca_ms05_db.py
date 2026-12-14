@@ -432,6 +432,36 @@ class RetryBudgetDbTests(Ms05Case):
         self.assertEqual((s["attempts"], s["error"], s["state"]), (2, "retry_budget_exhausted", "failed"))
         self.assertEqual(self.job_row(b, job_id)[0], "failed")
 
+    def test_a_retry_claimed_after_the_duration_budget_does_not_run(self):
+        # CA-MS-05 final check: the retry is scheduled inside the budget, the worker is delayed and restarted,
+        # and the next claim comes after the budget expired. The adapter must not start (here the fixture
+        # would succeed and publish an acquisition); the job fails final and nothing is recorded.
+        b = self.tenant()
+        job_id = self.enqueue(b, self.job(b, [SVC]), max_attempts=10)
+        policy = SCH.RetryPolicy(max_attempts=10, max_total_ms=1_500, base_ms=0, cap_ms=0)
+        first = self.step(b, "api_unavailable", policy=policy)
+        self.assertEqual((first["attempts"], first["state"]), (1, "queued"))  # legitimately scheduled
+        time.sleep(1.7)  # the worker is delayed past the whole budget
+        restarted = self.fx.connect("ca_worker")
+        s = self.step(b, "core_inventory", db=restarted, policy=policy)
+        restarted.close()
+        self.assertEqual((s["attempts"], s["outcome"], s["error"], s["state"], s["admission"], s["process"]),
+                         (2, "failed", "retry_budget_exhausted", "failed", "refused", None))
+        self.assertEqual(tuple(self.job_row(b, job_id)[:3]), ("failed", "retry_budget_exhausted", 2))
+        self.assertEqual(self.events(b), [])
+        with tenancy.tenant_transaction(self.app, b.tenant_id):
+            self.assertEqual(self.app.one("SELECT count(*) FROM ca_platform.resource_identity")[0], 0)
+
+    def test_a_retry_claimed_inside_the_duration_budget_runs(self):
+        b = self.tenant()
+        job_id = self.enqueue(b, self.job(b, [SVC]), max_attempts=10)
+        policy = SCH.RetryPolicy(max_attempts=10, max_total_ms=600_000, base_ms=0, cap_ms=0)
+        self.assertEqual(self.step(b, "api_unavailable", policy=policy)["state"], "queued")
+        s = self.step(b, "core_inventory", db=self.fx.connect("ca_worker"), policy=policy)
+        self.assertEqual((s["attempts"], s["outcome"], s["state"]), (2, "complete", "succeeded"))
+        self.assertEqual(self.job_row(b, job_id)[0], "succeeded")
+        self.assertEqual([e for e, _ in self.events(b)], ["acquisition.completed"])
+
     def test_crash_counts_as_an_attempt_against_the_budget(self):
         b = self.tenant()
         self.enqueue(b, self.job(b, [SVC]), max_attempts=10)
