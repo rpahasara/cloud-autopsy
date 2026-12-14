@@ -60,8 +60,8 @@ ADAPTERS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "adapter
 SYNTHETIC_ADAPTER = os.path.join(ADAPTERS_DIR, "synthetic_adapter.py")
 K8S_CORE_ADAPTER = os.path.join(ADAPTERS_DIR, "k8s_core_adapter.py")
 # CA-MS-05: recorded synthetic fixtures the first-party Kubernetes adapter may replay (no network access).
-K8S_FIXTURES = ("cluster_nodes", "continuity_gap", "core_inventory", "permission_denied", "throttled",
-                "watch_changes")
+K8S_FIXTURES = ("api_unavailable", "cluster_nodes", "continuity_gap", "core_inventory", "permission_denied",
+                "throttled", "throttled_partial", "watch_changes")
 MAX_INPUT_BYTES = canonical.CEILING_BYTES
 RUNTIME_CEILING_MS = 600_000
 TERMINATION_GRACE_S = 2.0

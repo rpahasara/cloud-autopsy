@@ -66,6 +66,9 @@ ERROR_CODES = {
     # CA-MS-05: the additional ca-adapter-protocol/0.2 gap reasons, and the scheduler's retry budget
     **{"acquisition_" + reason: RETRYABLE for reason in GAP_REASONS_V2 if reason not in GAP_REASONS},
     "retry_budget_exhausted": FINAL,
+    # CA5-GPT-003: ca-adapter-protocol/0.2 failures that a retry cannot cure (0.1 classes are unchanged)
+    "acquisition_resource_type_unsupported": FINAL, "acquisition_not_authorized": FINAL,
+    "acquisition_failed_final": FINAL,
     # queue-internal codes
     "payload_digest_mismatch": FINAL, "worker_crashed": RETRYABLE,
     # synthetic test codes used by the queue and process test suites (synthetic data only)
@@ -303,6 +306,19 @@ def relay(db, tenant_id, publish, limit=100):
                    "publish_attempts = publish_attempts + 1 WHERE event_id = ANY(CAST(:ids AS uuid[]))",
                    ids=[e.event_id for e in events])
     return len(events)
+
+
+def job_age_ms(db, job):
+    """Milliseconds since ``job`` was enqueued, by the database clock (CA-MS-05, CA5-GPT-003).
+
+    ``created_at`` and ``attempts`` are durable, so a retry budget measured with them holds across worker
+    restarts and between workers without a shared process clock. Read-only."""
+    with tenant_transaction(db, job.tenant_id):
+        row = db.one("SELECT EXTRACT(EPOCH FROM clock_timestamp() - created_at) * 1000 FROM ca_platform.job "
+                     "WHERE job_id = CAST(:j AS uuid)", j=job.job_id)
+    if row is None:
+        raise QueueError("job is not visible to this tenant")
+    return max(0, int(row[0]))
 
 
 def stats(db, tenant_id):

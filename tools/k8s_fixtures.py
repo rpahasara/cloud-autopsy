@@ -149,8 +149,25 @@ def throttled():
     return b.build()
 
 
+def api_unavailable():
+    # CA5-GPT-003: a persistent transport failure (the API server answers 503 on every attempt).
+    b = F.Builder("api_unavailable", "team-a services answer 503 on every attempt (a persistent failure).")
+    for _ in range(3):
+        b.status(F.list_key(SVC, "team-a"), 503)
+    return b.build()
+
+
+def throttled_partial():
+    # CA5-GPT-003: one scope throttled, another acquired: a partial acquisition with a typed throttled gap.
+    b = F.Builder("throttled_partial", "team-a pods listed; team-a deployments answer 429 with Retry-After: 5.")
+    b.list(POD, "team-a", team("team-a", "1000")[POD], "1000")
+    for _ in range(3):
+        b.status(F.list_key(DEP, "team-a"), 429, headers={"retry-after": "5"})
+    return b.build()
+
+
 SCENARIOS = {f.__name__: f for f in (core_inventory, cluster_nodes, watch_changes, continuity_gap,
-                                     permission_denied, throttled)}
+                                     permission_denied, throttled, api_unavailable, throttled_partial)}
 
 
 def render(doc):

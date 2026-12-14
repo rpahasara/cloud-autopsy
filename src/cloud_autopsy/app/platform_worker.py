@@ -35,9 +35,20 @@ changes and relationship edges by basis; the identities of resources and changed
 Edges and changes are validated records only: no graph storage (CA-MS-08). A throttled failed acquisition is
 retried no earlier than the adapter-reported ``Retry-After``. 0.1 jobs are processed exactly as before. No
 real provider is activated: the approved Kubernetes entry points replay recorded synthetic fixtures.
+
+CA5-GPT-003 (0.2 jobs): every retryable failure goes through the retry budget (``retry_policy``, default
+``scheduler.RetryPolicy()``): the attempt count is the job's durable ``attempts`` and the elapsed time is
+measured by the database clock from the job's ``created_at`` (``queue.job_age_ms``), so both hold across
+worker restarts. A retry that would exceed either budget, including a ``Retry-After`` longer than the
+remaining duration, is final with ``retry_budget_exhausted``; otherwise the job is requeued with the policy's
+jittered delay, never earlier than ``Retry-After``. Failures that a retry cannot cure are final at once:
+``permission_denied`` (``acquisition_not_authorized``), ``resource_type_unsupported``, and both together
+(``acquisition_failed_final``); invalid jobs, manifests and bindings already were. The queue's own
+``max_attempts`` still bounds every job, and stale leases are still refused.
 """
 
 import math
+import random
 import time
 
 from ..core import errors as E
@@ -46,12 +57,13 @@ from ..core import protocol_v2 as P2
 from ..core.errors import PlatformError
 from ..core.observability import Observer
 from ..db import queue, tenancy
+from . import scheduler as SCH
 
 ACQUIRE = "adapter.acquire"
 
 
 def process_one(worker_db, tenant_id, worker_id, runtime, registry, manifests, entry_points, lease_seconds=60,
-                observer=None, *, registries=None, profiles=None, grants=None):
+                observer=None, *, registries=None, profiles=None, grants=None, retry_policy=None):
     """Process at most one claimable ``adapter.acquire`` job of ``tenant_id``. Returns a summary dict or None.
 
     ``manifests`` maps approved manifest digests to decoded ``protocol.Manifest`` objects; ``entry_points``
@@ -60,6 +72,7 @@ def process_one(worker_db, tenant_id, worker_id, runtime, registry, manifests, e
     CA-MS-05: ``registries`` maps registry digests to registries (else ``registry`` is used), ``profiles`` maps
     providers to trusted ``protocol_v2.ProviderProfile`` objects, ``grants`` maps binding IDs to trusted
     ``protocol_v2.ClusterGrant`` objects. All three are trusted configuration, never read from a job.
+    ``retry_policy`` (``scheduler.RetryPolicy``) bounds the retries of 0.2 jobs (default: the policy defaults).
     """
     obs = observer if observer is not None else Observer()
     jobs = queue.claim(worker_db, tenant_id, worker_id, [ACQUIRE], lease_seconds=lease_seconds, limit=1)
@@ -69,7 +82,7 @@ def process_one(worker_db, tenant_id, worker_id, runtime, registry, manifests, e
     start = time.monotonic()
     with obs.correlate(claimed.job_id), obs.span("worker.process_one", job_type=ACQUIRE, attempt=claimed.attempts):
         summary = _process(worker_db, claimed, tenant_id, runtime, registry, manifests, entry_points, obs,
-                           registries or {}, profiles or {}, grants or {})
+                           registries or {}, profiles or {}, grants or {}, retry_policy or SCH.RetryPolicy())
         obs.job_outcome(ACQUIRE, summary["outcome"], int((time.monotonic() - start) * 1000))
         obs.log("info", "job_processed", job_id=claimed.job_id, outcome=summary["outcome"],
                 error=summary.get("error"), tenant_id=tenant_id)
@@ -88,6 +101,37 @@ PARTIAL_EVENT = "acquisition.partial"
 def _failed_acquisition_code(result):
     reasons = sorted({reason for _, _, reason in result.gaps})
     return "acquisition_" + reasons[0] if len(reasons) == 1 else "acquisition_failed_mixed"
+
+
+# CA5-GPT-003: 0.2 gap reasons a retry cannot cure. 0.1 failed acquisitions keep their CA-MS-04 classes.
+FINAL_V2_REASONS = {"permission_denied": "acquisition_not_authorized",
+                    "resource_type_unsupported": "acquisition_resource_type_unsupported"}
+
+
+def _failed_acquisition_code_v2(result):
+    reasons = {reason for _, _, reason in result.gaps}
+    if reasons and reasons <= set(FINAL_V2_REASONS):
+        return FINAL_V2_REASONS[reasons.pop()] if len(reasons) == 1 else "acquisition_failed_final"
+    return _failed_acquisition_code(result)
+
+
+def _retry_v2(worker_db, claimed, error, policy, retry_after_ms=0):
+    """Requeue a retryable 0.2 failure within the retry budget, or fail it (``retry_budget_exhausted``).
+
+    Returns ``(state, recorded error code)``. Attempts and elapsed time come from the database, so the
+    decision is the same for any worker, before or after a restart."""
+    if claimed.attempts >= claimed.max_attempts:
+        return _fail(worker_db, claimed, error, retryable=True), error  # the queue marks it failed
+    try:
+        elapsed = queue.job_age_ms(worker_db, claimed)
+    except queue.QueueError:
+        return "stale", error
+    rng = random.Random(f"{claimed.job_id}/{claimed.attempts}")
+    seconds = math.ceil(retry_after_ms / 1000) if retry_after_ms > 0 else None
+    delay = SCH.retry_delay_seconds(policy, claimed.attempts, 0, elapsed, rng, retry_after=seconds)
+    if delay is None:
+        return _fail(worker_db, claimed, "retry_budget_exhausted", retryable=False), "retry_budget_exhausted"
+    return _fail(worker_db, claimed, error, retryable=True, delay_seconds=delay), error
 
 
 def _event(claimed, result):
@@ -123,8 +167,9 @@ def _event_v2(claimed, result):
 
 
 def _process(worker_db, claimed, tenant_id, runtime, registry, manifests, entry_points, obs, registries=None,
-             profiles=None, grants=None):
+             profiles=None, grants=None, policy=None):
     registries, profiles, grants = registries or {}, profiles or {}, grants or {}
+    policy = policy or SCH.RetryPolicy()
     v2, profile = False, None
     try:
         try:
@@ -154,20 +199,33 @@ def _process(worker_db, claimed, tenant_id, runtime, registry, manifests, entry_
         rejected = report.failure == "rejected"
         error = report.rejection_code if rejected else report.failure
         retryable = report.failure in RETRYABLE_RUNTIME_FAILURES
-        state = _fail(worker_db, claimed, error, retryable=retryable)
+        cause = error
+        if v2 and retryable:
+            state, error = _retry_v2(worker_db, claimed, error, policy)
+        else:
+            state = _fail(worker_db, claimed, error, retryable=retryable)
+        extra = {"cause": cause} if error != cause else {}
         return _summary(claimed, "failed" if state != "stale" else "stale", process=process,
                         validation="rejected" if rejected else "not_run", error=error, state=state,
-                        retryable=retryable)
+                        retryable=retryable and error == cause, **extra)
     result = report.result
     if result.status == "failed":
         # A valid result that reports a failed acquisition is not a successful job and publishes nothing.
-        error = _failed_acquisition_code(result)
-        delay = None
-        if v2 and result.diagnostics.get("retry_after_ms", 0) > 0 and error == "acquisition_throttled":
-            delay = min(queue.MAX_BACKOFF_SECONDS, math.ceil(result.diagnostics["retry_after_ms"] / 1000))
-        state = _fail(worker_db, claimed, error, retryable=True, delay_seconds=delay)
+        if not v2:
+            error = _failed_acquisition_code(result)
+            state = _fail(worker_db, claimed, error, retryable=True)
+            return _summary(claimed, "failed" if state != "stale" else "stale", process=process,
+                            validation="accepted", acquisition="failed", error=error, state=state, retryable=True)
+        cause = _failed_acquisition_code_v2(result)
+        if queue.ERROR_CODES[cause] == queue.FINAL:
+            state, error = _fail(worker_db, claimed, cause, retryable=False), cause
+        else:
+            wait = result.diagnostics.get("retry_after_ms", 0) if cause == "acquisition_throttled" else 0
+            state, error = _retry_v2(worker_db, claimed, cause, policy, retry_after_ms=wait)
+        extra = {"cause": cause} if error != cause else {}
         return _summary(claimed, "failed" if state != "stale" else "stale", process=process, validation="accepted",
-                        acquisition="failed", error=error, state=state, retryable=True)
+                        acquisition="failed", error=error, state=state,
+                        retryable=queue.ERROR_CODES[error] == queue.RETRYABLE, **extra)
     identities = [r.identity for r in result.resources]
     if v2:
         known = {i.key() for i in identities}

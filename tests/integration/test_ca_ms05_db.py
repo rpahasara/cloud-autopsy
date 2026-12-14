@@ -63,12 +63,16 @@ class Ms05Case(unittest.TestCase):
         return queue.enqueue(self.app, b.tenant_id, b.binding_id, "adapter.acquire", key or job.job_id,
                              job.document, max_attempts=max_attempts)[0]
 
-    def step(self, b, fixture, grants=None, profiles=None, db=None):
+    def step(self, b, fixture, grants=None, profiles=None, db=None, policy=None):
         return platform_worker.process_one(db or self.worker, b.tenant_id, "worker-m5", self.runtime, self.reg,
                                            {self.manifest.digest: self.manifest},
                                            {"k8s-core": "k8s-core-fixture-" + fixture.replace("_", "-")},
                                            profiles={"k8s": KP.PROFILE} if profiles is None else profiles,
-                                           grants=grants or {})
+                                           grants=grants or {}, retry_policy=policy)
+
+    def count_jobs(self, b):
+        with tenancy.tenant_transaction(self.worker, b.tenant_id):
+            return self.worker.one("SELECT count(*) FROM ca_platform.job")[0]
 
     def job_row(self, b, job_id):
         with tenancy.tenant_transaction(self.worker, b.tenant_id):
@@ -155,7 +159,7 @@ class JobProcessingTests(Ms05Case):
         b = self.tenant()
         job_id = self.enqueue(b, self.job(b, [SVC], subs=("team-b",)), max_attempts=1)
         s = self.step(b, "permission_denied")  # team-b services are not scripted: 404, a failed acquisition
-        self.assertEqual(s["state"], "failed")
+        self.assertEqual((s["state"], s["retryable"]), ("failed", False))  # CA5-GPT-003: final in 0.2
         self.assertEqual(tuple(self.job_row(b, job_id)[:2]), ("failed", "acquisition_resource_type_unsupported"))
 
     def test_output_limit_is_a_typed_retryable_gap(self):
@@ -290,6 +294,187 @@ class SchedulingTests(Ms05Case):
         delay = SCH.retry_delay_seconds(policy, 1, 0, 0, random.Random(3), retry_after="12")
         queue.fail(self.worker, j, "synthetic_error", delay_seconds=delay)
         self.assertGreater(float(self.job_row(b, job_id)[3]), 10)
+
+
+class EnqueueCorrectnessDbTests(Ms05Case):
+    """CA5-GPT-001 against PostgreSQL: nothing pending is removed before the durable enqueue."""
+
+    def sched(self, b, now=1_000_000, seed=0, **kw):
+        s = SCH.Scheduler(lambda: now, seed=seed, **kw)
+        s.add_plan(SCH.ScanPlan(b.tenant_id, b.binding_id, ("team-a",), (SCH.Group("all", (POD,), 60_000),)))
+        return s
+
+    def make(self, b):
+        return lambda req, job_id: self.job(b, list(req.resource_types), subs=req.sub_scopes, job_id=job_id)
+
+    def test_job_construction_failure_then_one_job(self):
+        b = self.tenant()
+        s = self.sched(b)
+
+        def broken(req, job_id):
+            raise RuntimeError("synthetic job construction failure")
+        self.assertEqual(SCH.dispatch(self.app, s, broken), [])
+        self.assertEqual(self.count_jobs(b), 0)
+        [(req, _job_id, created)] = SCH.dispatch(self.app, s, self.make(b))
+        self.assertEqual((req.idempotency_key, created), (f"scan:{b.binding_id}:all:16", True))
+        self.assertEqual(self.count_jobs(b), 1)
+
+    def test_refused_enqueue_keeps_the_request_pending(self):
+        b = self.tenant()
+        s = self.sched(b)
+        [req] = s.plan_round()
+        other = self.job(b, [SVC], job_id=str(uuid.uuid4()))  # the same key already names a different job
+        queue.enqueue(self.app, b.tenant_id, b.binding_id, "adapter.acquire", req.idempotency_key, other.document,
+                      max_attempts=5)
+        self.assertEqual(SCH.dispatch(self.app, s, self.make(b)), [])
+        self.assertEqual(s.failures, {req.idempotency_key: (1, "QueueError")})
+        self.assertEqual(s.slot[(b.binding_id, "all")], 16)  # still due: never silently skipped
+        self.assertEqual(self.count_jobs(b), 1)                # the existing job is not replaced
+
+    def test_interruption_after_enqueue_before_acknowledgement(self):
+        b = self.tenant()
+        s1 = self.sched(b, seed=1)
+        [req] = s1.plan_round()
+        job = self.make(b)(req, SCH.request_job_id(req))
+        first, created = queue.enqueue(self.app, b.tenant_id, b.binding_id, "adapter.acquire", req.idempotency_key,
+                                       job.document, max_attempts=5)
+        self.assertTrue(created)
+        # the process stops here; a restarted scheduler in the same interval re-plans the same slot
+        s2 = self.sched(b, now=1_010_000, seed=42)
+        [(r2, j2, c2)] = SCH.dispatch(self.app, s2, self.make(b))
+        self.assertEqual((r2.idempotency_key, j2, c2), (req.idempotency_key, first, False))
+        self.assertEqual(self.count_jobs(b), 1)
+        self.assertEqual(s2.slot[(b.binding_id, "all")], 17)
+
+
+class TargetedBackpressureDbTests(Ms05Case):
+    """CA5-GPT-002 against PostgreSQL. In-process limits of one scheduler; not distributed limits."""
+
+    def test_sustained_targeted_load_saturation_and_recovery(self):
+        b = self.tenant()
+        clock = [1_000_000]
+        s = SCH.Scheduler(lambda: clock[0], high_watermark=3, low_watermark=1, per_tenant_burst=1)
+        s.add_plan(SCH.ScanPlan(b.tenant_id, b.binding_id, ("team-a",),
+                                (SCH.Group("pods", (POD,), 600_000), SCH.Group("svc", (SVC,), 600_000))))
+        make = lambda req, job_id: self.job(b, list(req.resource_types), subs=req.sub_scopes, job_id=job_id)  # noqa: E731
+        accepted, kinds = [], []
+        for n in range(6):
+            d = s.request_targeted(b.binding_id, [DEP], ["team-a"])
+            self.assertIn(d.status, ("pending", "coalesced"))
+            if d.status == "pending":
+                accepted.append(d.request.idempotency_key)
+            kinds += [r.kind for r, _j, _c in SCH.dispatch(self.app, s, make)]
+            clock[0] += SCH.COALESCE_WINDOW_MS
+        self.assertEqual(self.count_jobs(b), 3)          # saturated at the high watermark
+        self.assertTrue(s.pressure[b.tenant_id])
+        self.assertIn("full_scan", kinds)                # scans were not starved by targeted demand
+        self.assertGreater(len(s.targeted), 0)           # the rest wait, accepted and pending
+        # drain below the low watermark: the held requests are enqueued, none was dropped
+        for job in queue.claim(self.worker, b.tenant_id, "drain", ["adapter.acquire"], limit=2):
+            queue.complete(self.worker, job)
+        for _ in range(10):
+            SCH.dispatch(self.app, s, make)
+            for job in queue.claim(self.worker, b.tenant_id, "drain", ["adapter.acquire"], limit=10):
+                queue.complete(self.worker, job)
+        with tenancy.tenant_transaction(self.worker, b.tenant_id):
+            keys = {r[0] for r in self.worker.run("SELECT idempotency_key FROM ca_platform.job")}
+        self.assertTrue(set(accepted) <= keys, sorted(set(accepted) - keys))
+        self.assertEqual(s.targeted, {})
+
+    def test_pressure_on_one_tenant_does_not_hold_another(self):
+        busy, quiet = self.tenant(), self.tenant()
+        s = SCH.Scheduler(lambda: 1_000_000, high_watermark=2, low_watermark=0)
+        for t in (busy, quiet):
+            s.add_plan(SCH.ScanPlan(t.tenant_id, t.binding_id, ("team-a",), (SCH.Group("all", (POD,), 60_000),)))
+        for n in range(2):
+            queue.enqueue(self.app, busy.tenant_id, busy.binding_id, "synthetic.echo", f"busy{n}", {"n": n})
+        bindings = {busy.binding_id: busy, quiet.binding_id: quiet}
+        make = lambda req, job_id: self.job(bindings[req.binding_id], list(req.resource_types), job_id=job_id)  # noqa: E731
+        out = SCH.dispatch(self.app, s, make)
+        self.assertEqual([r.tenant_id for r, _j, _c in out], [quiet.tenant_id])
+        self.assertEqual(s.counters.deferred_backpressure, 1)
+
+
+class RetryBudgetDbTests(Ms05Case):
+    """CA5-GPT-003 in the real worker and queue path (durable attempts, database clock)."""
+
+    FAST = SCH.RetryPolicy(max_attempts=3, max_total_ms=600_000, base_ms=0, cap_ms=0)  # zero delay: re-claimable
+
+    def test_persistent_transport_failure_ends_at_the_attempt_budget_across_restarts(self):
+        b = self.tenant()
+        job_id = self.enqueue(b, self.job(b, [SVC]), max_attempts=10)
+        out = []
+        for _ in range(3):  # each step is a fresh worker connection with a fresh policy object
+            db = self.fx.connect("ca_worker")
+            s = self.step(b, "api_unavailable", db=db,
+                          policy=SCH.RetryPolicy(max_attempts=3, max_total_ms=600_000, base_ms=0, cap_ms=0))
+            out.append((s["attempts"], s["error"], s["state"]))
+            db.close()
+        self.assertEqual(out, [(1, "acquisition_api_unavailable", "queued"), (2, "acquisition_api_unavailable", "queued"),
+                               (3, "retry_budget_exhausted", "failed")])
+        self.assertEqual(tuple(self.job_row(b, job_id)[:3]), ("failed", "retry_budget_exhausted", 3))
+
+    def test_retry_after_beyond_the_duration_budget_is_final(self):
+        b = self.tenant()
+        job_id = self.enqueue(b, self.job(b, [DEP]), max_attempts=10)
+        s = self.step(b, "throttled", policy=SCH.RetryPolicy(max_attempts=10, max_total_ms=3_000))
+        self.assertEqual((s["error"], s["cause"], s["state"], s["retryable"]),
+                         ("retry_budget_exhausted", "acquisition_throttled", "failed", False))
+        self.assertEqual(tuple(self.job_row(b, job_id)[:2]), ("failed", "retry_budget_exhausted"))
+
+    def test_duration_budget_is_measured_by_the_database_clock(self):
+        b = self.tenant()
+        job_id = self.enqueue(b, self.job(b, [SVC]), max_attempts=10)
+        policy = SCH.RetryPolicy(max_attempts=10, max_total_ms=1_500, base_ms=0, cap_ms=0)
+        self.assertEqual(self.step(b, "api_unavailable", policy=policy)["state"], "queued")
+        time.sleep(1.7)  # the job is now older than the whole budget
+        s = self.step(b, "api_unavailable", db=self.fx.connect("ca_worker"), policy=policy)
+        self.assertEqual((s["attempts"], s["error"], s["state"]), (2, "retry_budget_exhausted", "failed"))
+        self.assertEqual(self.job_row(b, job_id)[0], "failed")
+
+    def test_crash_counts_as_an_attempt_against_the_budget(self):
+        b = self.tenant()
+        self.enqueue(b, self.job(b, [SVC]), max_attempts=10)
+        crashed = self.fx.connect("ca_worker")
+        queue.claim(crashed, b.tenant_id, "crashed", ["adapter.acquire"], lease_seconds=1)
+        crashed.close()
+        time.sleep(1.5)
+        s = self.step(b, "api_unavailable", policy=SCH.RetryPolicy(max_attempts=2, base_ms=0, cap_ms=0))
+        self.assertEqual((s["attempts"], s["error"], s["state"]), (2, "retry_budget_exhausted", "failed"))
+
+    def test_authorization_failure_is_final_at_once(self):
+        b = self.tenant()
+        job_id = self.enqueue(b, self.job(b, [SVC]), max_attempts=5)
+        s = self.step(b, "permission_denied", policy=self.FAST)  # team-a services: 403 at list time
+        self.assertEqual((s["error"], s["state"], s["retryable"]), ("acquisition_not_authorized", "failed", False))
+        self.assertEqual(tuple(self.job_row(b, job_id)[:3]), ("failed", "acquisition_not_authorized", 1))
+
+    def test_configuration_error_is_final_at_once(self):
+        b = self.tenant()
+        job_id = self.enqueue(b, self.job(b, [POD]), max_attempts=5)
+        s = self.step(b, "core_inventory", profiles={}, policy=self.FAST)
+        self.assertEqual((s["error"], s["state"], s["retryable"]), ("manifest_invalid", "failed", False))
+        self.assertEqual(tuple(self.job_row(b, job_id)[:3]), ("failed", "manifest_invalid", 1))
+
+    def test_partial_acquisition_with_a_throttled_scope_is_recorded_not_retried(self):
+        b = self.tenant()
+        job_id = self.enqueue(b, self.job(b, [POD, DEP]), max_attempts=5)
+        s = self.step(b, "throttled_partial", policy=self.FAST)
+        self.assertEqual((s["outcome"], s["state"], s["gaps"]), ("partial", "succeeded", 1))
+        [(etype, payload)] = self.events(b)
+        self.assertEqual(etype, "acquisition.partial")
+        self.assertEqual(payload["gaps"], [{"type": DEP, "sub_scope": "team-a", "reason": "throttled"}])
+        self.assertFalse(payload["complete_coverage_asserted"])
+        self.assertEqual(self.job_row(b, job_id)[0], "succeeded")
+
+    def test_stale_lease_is_still_refused_on_the_retry_path(self):
+        b = self.tenant()
+        job_id = self.enqueue(b, self.job(b, [SVC]), max_attempts=5)
+        [j] = queue.claim(self.worker, b.tenant_id, "late", ["adapter.acquire"], lease_seconds=1)
+        time.sleep(1.5)
+        self.assertEqual(platform_worker._retry_v2(self.worker, j, "acquisition_api_unavailable", self.FAST)[0],
+                         "stale")
+        self.assertEqual(tuple(self.job_row(b, job_id)[:3]), ("leased", None, 1))
 
 
 if __name__ == "__main__":
