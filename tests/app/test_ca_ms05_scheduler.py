@@ -7,9 +7,15 @@ tests/integration/test_ca_ms05_db.py.
 
 import random
 import unittest
+from unittest import mock
 
 import ca_ms05_support as T
 from cloud_autopsy.app import scheduler as SCH
+
+def stats(queued, age=0.0):
+    return {"depth": {"queued": queued, "leased": 0, "succeeded": 0, "failed": 0},
+            "oldest_job_age_seconds": age, "expired_leases": 0}
+
 
 TA, TB, TC = ("aaaaaaaa-0000-4000-8000-00000000000a", "bbbbbbbb-0000-4000-8000-00000000000b",
               "cccccccc-0000-4000-8000-00000000000c")
@@ -21,6 +27,14 @@ class Clock:
 
     def __call__(self):
         return self.now
+
+
+def emit(s):
+    """Plan one round and acknowledge every request (as ``dispatch`` does after a successful enqueue)."""
+    out = s.plan_round()
+    for r in out:
+        s.acknowledge(r)
+    return out
 
 
 def plan(tenant, binding, interval=60_000, jitter=0, groups=None):
@@ -90,27 +104,27 @@ class PlanTests(unittest.TestCase):
         def ids(seed):
             s = SCH.Scheduler(Clock(1_000_000), seed=seed)
             s.add_plan(plan(TA, "b1"))
-            return {r.idempotency_key: SCH.request_job_id(r) for r in s.plan_round() + s.plan_round()}
+            return {r.idempotency_key: SCH.request_job_id(r) for r in emit(s) + emit(s)}
         first, restarted = ids(3), ids(99)
         self.assertEqual(first, restarted)
         self.assertEqual(len(set(first.values())), 2)
         other = SCH.Scheduler(Clock(1_000_000))
         other.add_plan(plan(TB, "b1"))
-        self.assertTrue(set(first.values()).isdisjoint(SCH.request_job_id(r) for r in other.plan_round()))
+        self.assertTrue(set(first.values()).isdisjoint(SCH.request_job_id(r) for r in emit(other)))
 
     def test_full_scans_follow_slots_with_stable_idempotency_keys(self):
         c = Clock(1_000_000)
         s = SCH.Scheduler(c, seed=3)
         s.add_plan(plan(TA, "b1"))
-        first = s.plan_round()
+        first = emit(s)
         self.assertEqual([r.group for r in first], ["network"])  # one per tenant per round (burst 1)
-        second = s.plan_round()
+        second = emit(s)
         self.assertEqual([r.group for r in second], ["workloads"])
-        self.assertEqual(s.plan_round(), [])  # nothing due until the next slot
+        self.assertEqual(emit(s), [])  # nothing due until the next slot
         keys = {r.idempotency_key for r in first + second}
         self.assertEqual(keys, {"scan:b1:network:16", "scan:b1:workloads:16"})
         c.now += 60_000
-        again = s.plan_round() + s.plan_round()
+        again = emit(s) + emit(s)
         self.assertEqual({r.idempotency_key for r in again}, {"scan:b1:network:17", "scan:b1:workloads:17"})
 
     def test_replanning_after_a_crash_repeats_the_same_keys(self):
@@ -118,7 +132,7 @@ class PlanTests(unittest.TestCase):
         for _ in range(2):  # two scheduler instances (a restart) with the same clock and seed
             s = SCH.Scheduler(Clock(1_000_000), seed=9)
             s.add_plan(plan(TA, "b1"))
-            keys.append([r.idempotency_key for r in s.plan_round() + s.plan_round()])
+            keys.append([r.idempotency_key for r in emit(s) + emit(s)])
         self.assertEqual(keys[0], keys[1])
 
     def test_jitter_spreads_and_stays_bounded(self):
@@ -135,17 +149,19 @@ class PlanTests(unittest.TestCase):
         c = Clock(10_000)
         s = SCH.Scheduler(c)
         s.add_plan(plan(TA, "b1"))
-        r1 = s.request_targeted("b1", [T.POD], ["team-a"])
-        r2 = s.request_targeted("b1", [T.POD, T.POD], ["team-a"])
-        self.assertIs(r1, r2)
+        d1 = s.request_targeted("b1", [T.POD], ["team-a"])
+        d2 = s.request_targeted("b1", [T.POD, T.POD], ["team-a"])
+        self.assertEqual((d1.status, d2.status), ("pending", "coalesced"))
+        r1 = d1.request
+        self.assertIs(r1, d2.request)
         self.assertEqual(s.counters.coalesced, 1)
         with self.assertRaises(ValueError):
             s.request_targeted("b1", [T.POD], ["kube-system"])
-        out = s.plan_round()
-        self.assertEqual(out[0].kind, "targeted")  # targeted first within a tenant
+        out = emit(s)
+        self.assertEqual(out[0].kind, "targeted")  # a tenant's first request: targeted before scans
         self.assertRegex(out[0].idempotency_key, r"^tgt:b1:[0-9a-f]{24}:0$")
         c.now += SCH.COALESCE_WINDOW_MS
-        self.assertIsNot(s.request_targeted("b1", [T.POD], ["team-a"]), r1)
+        self.assertIsNot(s.request_targeted("b1", [T.POD], ["team-a"]).request, r1)
 
 
 class FairnessAndBackpressureTests(unittest.TestCase):
@@ -156,13 +172,13 @@ class FairnessAndBackpressureTests(unittest.TestCase):
             s.add_plan(plan(TA, f"a{n}", groups=(SCH.Group("all", (T.POD,), 60_000),)))
         s.add_plan(plan(TB, "b0", groups=(SCH.Group("all", (T.POD,), 60_000),)))
         s.add_plan(plan(TC, "c0", groups=(SCH.Group("all", (T.POD,), 60_000),)))
-        first = s.plan_round()
+        first = emit(s)
         self.assertEqual(sorted(r.tenant_id for r in first), sorted([TA, TB, TC]))
         served = {TA: 0, TB: 0, TC: 0}
         for r in first:
             served[r.tenant_id] += 1
         for _ in range(60):
-            for r in s.plan_round():
+            for r in emit(s):
                 served[r.tenant_id] += 1
         self.assertEqual(served, {TA: 50, TB: 1, TC: 1})
 
@@ -172,7 +188,7 @@ class FairnessAndBackpressureTests(unittest.TestCase):
         for t in (TA, TB):
             for n in range(5):
                 s.add_plan(plan(t, f"{t[:1]}{n}", groups=(SCH.Group("all", (T.POD,), 60_000),)))
-        orders = [[r.tenant_id for r in s.plan_round()] for _ in range(4)]
+        orders = [[r.tenant_id for r in emit(s)] for _ in range(4)]
         self.assertEqual(orders[0], [TA, TB])
         self.assertEqual(orders[1], [TB, TA])
 
@@ -183,30 +199,34 @@ class FairnessAndBackpressureTests(unittest.TestCase):
         stats = lambda q, age=0.0: {"depth": {"queued": q, "leased": 0, "succeeded": 0, "failed": 0},  # noqa: E731
                                     "oldest_job_age_seconds": age, "expired_leases": 0}
         self.assertTrue(s.observe(TA, stats(10)))
-        self.assertEqual(s.plan_round(), [])
+        self.assertEqual(emit(s), [])
         self.assertEqual(s.counters.deferred_backpressure, 1)
         self.assertTrue(s.observe(TA, stats(6)))   # still above the low watermark: stays on
-        self.assertEqual(s.plan_round(), [])
+        self.assertEqual(emit(s), [])
         self.assertFalse(s.observe(TA, stats(4)))
-        [req] = s.plan_round()  # the deferred scan is emitted, with its original slot
+        [req] = emit(s)  # the deferred scan is emitted, with its original slot
         self.assertEqual(req.idempotency_key, "scan:b1:all:16")
         self.assertTrue(s.observe(TA, stats(0, age=601.0)))  # an old job also signals pressure
 
-    def test_targeted_requests_bypass_scan_deferral_but_are_coalesced(self):
+    def test_targeted_requests_are_held_under_backpressure_not_dropped(self):
+        # CA5-GPT-002: on the reviewed head (c5de77b) targeted requests bypassed tenant pressure entirely.
         c = Clock(1_000_000)
         s = SCH.Scheduler(c, high_watermark=1, low_watermark=0)
         s.add_plan(plan(TA, "b1", groups=(SCH.Group("all", (T.POD,), 60_000),)))
-        s.observe(TA, {"depth": {"queued": 5, "leased": 0, "succeeded": 0, "failed": 0},
-                       "oldest_job_age_seconds": 0.0, "expired_leases": 0})
-        s.request_targeted("b1", [T.POD], ["team-a"])
-        out = s.plan_round()
-        self.assertEqual([r.kind for r in out], ["targeted"])
+        s.observe(TA, stats(5))
+        self.assertEqual(s.request_targeted("b1", [T.POD], ["team-a"]).status, "pending")
+        self.assertEqual(emit(s), [])
+        self.assertEqual(s.counters.deferred_backpressure, 2)  # the scan and the targeted request wait
+        self.assertEqual(len(s.targeted), 1)                      # still pending
+        s.observe(TA, stats(0))
+        self.assertEqual(sorted(r.kind for r in emit(s) + emit(s)), ["full_scan", "targeted"])
+        self.assertEqual(s.targeted, {})
 
     def test_per_binding_token_bucket_throttles(self):
         c = Clock(1_000_000)
         s = SCH.Scheduler(c, per_tenant_burst=5)
         s.add_plan(plan(TA, "b1"), bucket=SCH.TokenBucket(0.001, 1, c))
-        out = s.plan_round()
+        out = emit(s)
         self.assertEqual(len(out), 1)
         self.assertEqual(s.counters.throttled, 1)
 
@@ -221,6 +241,209 @@ class FairnessAndBackpressureTests(unittest.TestCase):
         self.assertEqual(w.next_tenants(), [TC])
         with self.assertRaises(ValueError):
             SCH.FairWorker([TA], per_tenant_limit=0)
+
+
+class FakeQueue:
+    """``queue.enqueue`` semantics without PostgreSQL: idempotent per key, a reused key with another payload is
+    refused; ``fail_on`` keys raise a synthetic database error. The PostgreSQL versions are in
+    tests/integration/test_ca_ms05_db.py."""
+
+    def __init__(self, fail_on=()):
+        self.jobs, self.fail_on, self.calls = {}, set(fail_on), []
+
+    def enqueue(self, db, tenant_id, binding_id, job_type, key, payload, max_attempts=5):
+        self.calls.append(key)
+        if key in self.fail_on:
+            raise OSError("synthetic database failure")
+        if key in self.jobs:
+            if self.jobs[key][1] != payload:
+                raise SCH.queue.QueueError("idempotency key reused with a different request (payload differs)")
+            return self.jobs[key][0], False
+        self.jobs[key] = (payload["job_id"], payload)
+        return payload["job_id"], True
+
+    def stats(self, db, tenant_id):
+        return stats(0)
+
+
+class Doc:
+    def __init__(self, req, job_id):
+        self.document = {"job_id": job_id, "key": req.idempotency_key, "types": list(req.resource_types)}
+
+
+def make(req, job_id):
+    return Doc(req, job_id)
+
+
+class EnqueueCorrectnessTests(unittest.TestCase):
+    """CA5-GPT-001: pending work is removed only after a durable enqueue (or an identical existing job)."""
+
+    def dispatch(self, s, fq, make_job=make):
+        with mock.patch.object(SCH.queue, "enqueue", fq.enqueue), mock.patch.object(SCH.queue, "stats", fq.stats):
+            return SCH.dispatch(None, s, make_job)
+
+    def test_job_construction_failure_keeps_the_scan_due(self):
+        # Reviewed head: the slot-16 scan's due time advanced before make_job ran, so the scan was skipped.
+        c = Clock(1_000_000)
+        s = SCH.Scheduler(c)
+        s.add_plan(plan(TA, "b1", groups=(SCH.Group("all", (T.POD,), 60_000),)))
+
+        def broken(req, job_id):
+            raise RuntimeError("synthetic job construction failure")
+        fq = FakeQueue()
+        self.assertEqual(self.dispatch(s, fq, broken), [])
+        self.assertEqual(fq.calls, [])
+        self.assertEqual(s.failures, {"scan:b1:all:16": (1, "RuntimeError")})
+        self.assertEqual((s.counters.enqueue_failed, s.counters.emitted), (1, 0))
+        [(req, _job, created)] = self.dispatch(s, fq)  # the same slot, next round
+        self.assertEqual((req.idempotency_key, created), ("scan:b1:all:16", True))
+        self.assertEqual(s.failures, {})
+
+    def test_enqueue_failure_midway_keeps_the_rest_pending(self):
+        # Reviewed head: the targeted request was popped and the scan advanced although enqueue raised.
+        c = Clock(1_000_000)
+        s = SCH.Scheduler(c, per_tenant_burst=5)
+        s.add_plan(plan(TA, "b1", groups=(SCH.Group("all", (T.POD,), 60_000),)))
+        tgt = s.request_targeted("b1", [T.SVC], ["team-a"]).request
+        fq = FakeQueue(fail_on={"scan:b1:all:16"})
+        out = self.dispatch(s, fq)
+        self.assertEqual([r.idempotency_key for r, _j, _c in out], [tgt.idempotency_key])
+        self.assertEqual(fq.calls, [tgt.idempotency_key, "scan:b1:all:16"])
+        self.assertEqual(s.targeted, {})                        # enqueued: removed
+        self.assertEqual(s.slot[("b1", "all")], 16)              # failed: still slot 16, still due
+        fq.fail_on.clear()
+        [(req, _j, created)] = self.dispatch(s, fq)
+        self.assertEqual((req.idempotency_key, created), ("scan:b1:all:16", True))
+        self.assertEqual(s.slot[("b1", "all")], 17)
+
+    def test_interruption_after_enqueue_before_acknowledgement(self):
+        # The job is durable but the scheduler never learned it (crash between enqueue and acknowledge).
+        fq = FakeQueue()
+        s1 = SCH.Scheduler(Clock(1_000_000), seed=1)
+        s1.add_plan(plan(TA, "b1", groups=(SCH.Group("all", (T.POD,), 60_000),)))
+        [req] = s1.plan_round()
+        fq.enqueue(None, req.tenant_id, req.binding_id, "adapter.acquire", req.idempotency_key,
+                   make(req, SCH.request_job_id(req)).document)
+        # same process, acknowledgement lost: re-planned with the same key and job; the queue returns it
+        [(again, job_id, created)] = self.dispatch(s1, fq)
+        self.assertEqual((again.idempotency_key, job_id, created), (req.idempotency_key, SCH.request_job_id(req), False))
+        # a restarted process (new seed) in the same interval: the same key and job, again not duplicated
+        s2 = SCH.Scheduler(Clock(1_010_000), seed=77)
+        s2.add_plan(plan(TA, "b1", groups=(SCH.Group("all", (T.POD,), 60_000),)))
+        [(r2, j2, c2)] = self.dispatch(s2, fq)
+        self.assertEqual((r2.idempotency_key, j2, c2), (req.idempotency_key, job_id, False))
+        self.assertEqual(len(fq.jobs), 1)
+
+    def test_stale_acknowledgement_does_not_skip_a_slot(self):
+        s = SCH.Scheduler(Clock(1_000_000))
+        s.add_plan(plan(TA, "b1", groups=(SCH.Group("all", (T.POD,), 60_000),)))
+        [req] = s.plan_round()
+        s.acknowledge(req)
+        s.acknowledge(req)  # a repeated acknowledgement of slot 16
+        self.assertEqual(s.slot[("b1", "all")], 17)
+
+    def test_negative_jitter_never_reuses_the_previous_slot_key(self):
+        # Reviewed head: the slot was derived from the jittered due time, so a negative jitter re-planned the
+        # previous slot's key (a duplicate the queue suppressed) and the next scan ran only after the boundary.
+        c = Clock(60_000 * 16)
+        s = SCH.Scheduler(c, seed=4)
+        s.add_plan(plan(TA, "b1", groups=(SCH.Group("all", (T.POD,), 60_000, 12_000),)))
+        keys = []
+        for _ in range(200):
+            keys += [r.idempotency_key for r in emit(s)]
+            c.now += 3_000
+        self.assertEqual(len(keys), len(set(keys)))  # every emitted key names a new slot
+        self.assertEqual(keys[:3], ["scan:b1:all:16", "scan:b1:all:17", "scan:b1:all:18"])
+
+    def test_missed_slots_are_covered_by_one_scan(self):
+        c = Clock(1_000_000)
+        s = SCH.Scheduler(c)
+        s.add_plan(plan(TA, "b1", groups=(SCH.Group("all", (T.POD,), 60_000),)))
+        s.observe(TA, stats(500))
+        c.now += 10 * 60_000                  # ten intervals under backpressure
+        self.assertEqual(emit(s), [])
+        s.observe(TA, stats(0))
+        self.assertEqual([r.idempotency_key for r in emit(s)], ["scan:b1:all:16"])  # deferred, not dropped
+        self.assertEqual(emit(s), [])  # that late scan also covers the slot it ran in (26); 17..25 not replayed
+        c.now = 27 * 60_000
+        self.assertEqual([r.idempotency_key for r in emit(s)], ["scan:b1:all:27"])
+
+
+class TargetedBackpressureTests(unittest.TestCase):
+    """CA5-GPT-002: targeted capacity, backpressure and fairness. In-process limits only (one scheduler)."""
+
+    def test_capacity_rejects_explicitly_and_never_drops_accepted_work(self):
+        c = Clock(1_000_000)
+        s = SCH.Scheduler(c, max_targeted_per_tenant=2, max_pending=3)
+        s.add_plan(plan(TA, "a1"))
+        s.add_plan(plan(TB, "b1"))
+        decisions = [s.request_targeted("a1", [t], ["team-a"]) for t in (T.POD, T.SVC, T.DEP)]
+        self.assertEqual([d.status for d in decisions], ["pending", "pending", "rejected"])
+        self.assertEqual((decisions[2].reason, decisions[2].request), ("targeted_capacity", None))
+        self.assertEqual(decisions[2].retry_after_ms, SCH.COALESCE_WINDOW_MS - 1_000_000 % SCH.COALESCE_WINDOW_MS)
+        self.assertEqual(s.request_targeted("b1", [T.POD], ["team-a"]).status, "pending")  # TB has room
+        self.assertEqual(s.request_targeted("b1", [T.SVC], ["team-a"]).status, "rejected")  # process full
+        self.assertEqual(s.counters.rejected_targeted, 2)
+        accepted = {d.request.idempotency_key for d in decisions[:2]}
+        self.assertTrue(accepted <= set(s.targeted))  # accepted work stays pending until enqueued
+        for _ in range(4):
+            emit(s)
+        self.assertEqual(s.targeted, {})
+        self.assertEqual(s.request_targeted("a1", [T.DEP], ["team-a"]).status, "pending")  # room again
+
+    def test_sustained_targeted_load_does_not_starve_full_scans(self):
+        c = Clock(1_000_000)
+        s = SCH.Scheduler(c, per_tenant_burst=1)
+        groups = tuple(SCH.Group(f"g{n}", (T.POD,), 600_000) for n in range(4))
+        s.add_plan(plan(TA, "a1", groups=groups))
+        kinds = []
+        for n in range(8):
+            s.request_targeted("a1", [T.SVC if n % 2 else T.DEP], ["team-a"])
+            c.now += SCH.COALESCE_WINDOW_MS  # a new window: never coalesced
+            kinds += [r.kind for r in emit(s)]
+        self.assertEqual(kinds[:8], ["targeted", "full_scan"] * 4)  # alternation under sustained demand
+        self.assertEqual(kinds.count("full_scan"), 4)
+
+    def test_queue_saturation_and_recovery_below_the_low_watermark(self):
+        c = Clock(1_000_000)
+        s = SCH.Scheduler(c, high_watermark=10, low_watermark=3, per_tenant_burst=10)
+        s.add_plan(plan(TA, "a1"))
+        for t in (T.POD, T.SVC):
+            s.request_targeted("a1", [t], ["team-a"])
+        for depth, expect_on in ((12, True), (8, True), (4, True), (3, False)):
+            self.assertEqual(s.observe(TA, stats(depth)), expect_on, depth)
+            out = emit(s)
+            self.assertEqual(out == [], expect_on)
+        self.assertEqual(s.targeted, {})
+        self.assertEqual(s.counters.deferred_backpressure, 3 * 4)  # 2 scans + 2 targeted, three rounds
+
+    def test_pressure_on_one_tenant_does_not_hold_another(self):
+        c = Clock(1_000_000)
+        s = SCH.Scheduler(c, high_watermark=5, low_watermark=1)
+        s.add_plan(plan(TA, "a1"))
+        s.add_plan(plan(TB, "b1"))
+        s.request_targeted("a1", [T.POD], ["team-a"])
+        s.request_targeted("b1", [T.POD], ["team-a"])
+        s.observe(TA, stats(50))
+        s.observe(TB, stats(0))
+        served = [r.tenant_id for _ in range(3) for r in emit(s)]
+        self.assertEqual(set(served), {TB})
+        self.assertEqual(len(served), 3)  # all three of TB's requests; TA's three stay pending/due
+
+    def test_token_bucket_exhaustion_keeps_work_pending_and_refunds_failed_enqueues(self):
+        c = Clock(1_000_000)
+        s = SCH.Scheduler(c, per_tenant_burst=5)
+        bucket = SCH.TokenBucket(0.5, 1, c)  # one request per two seconds
+        s.add_plan(plan(TA, "a1"), bucket=bucket)
+        s.request_targeted("a1", [T.POD], ["team-a"])
+        self.assertEqual(len(emit(s)), 1)
+        self.assertEqual(s.counters.throttled, 1)
+        self.assertEqual((len(s.targeted), sum(1 for k in s.next_due if s.next_due[k] <= c.now)), (0, 2))
+        c.now += 2_000
+        [req] = s.plan_round()
+        s.release(req, "OSError")  # not enqueued: the token comes back
+        self.assertEqual(bucket.tokens, 1.0)
+        self.assertEqual(len(s.plan_round()), 1)
 
 
 if __name__ == "__main__":
