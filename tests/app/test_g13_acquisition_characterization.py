@@ -5,7 +5,9 @@ legacy collector (``collector.client.collect_list`` / ``collector.watch._Resourc
 adapter (``k8s_adapter.continuity.Acquirer.list_all`` / ``Acquirer._event``) from the same scripted input and
 pins each side's complete observable result. The extraction of the shared primitives
 (``contracts/k8s_list.py``) must leave every row unchanged; a row may change only through an explicitly
-recorded correction (docs/platform/ca-ms-05/g13-shared-acquisition.md). Offline, synthetic data only.
+recorded correction (docs/platform/ca-ms-05/g13-shared-acquisition.md). Seven adapter rows changed that way, in
+the commit that adopted the shared page-shape and continue-token rules in the adapter; each keeps its baseline
+value in a comment (G13-F1, G13-F2). No collector row changed. Offline, synthetic data only.
 
 The ten parity and divergence tests of ``test_ca_ms05_acquisition_parity`` stay as they are; this suite widens
 the pinned surface to malformed pages, resourceVersion and continue-token edge cases, status codes, restart
@@ -132,27 +134,27 @@ LIST_CASES = {
     "continue_with_space": (
         [P.page(PODS[:1], token="a b"), P.page(PODS[1:])],
         ("consistent", N, 200, 5, 2, 0, "1000", N, [N, "a b"]),
-        ("raises", "RequestRefused", "continue_token_invalid")),
+        ("invalid_response", 0, [N])),   # G13-F1; baseline: raised RequestRefused out of the adapter
     "continue_with_control_character": (
         [P.page(PODS[:1], token="a\nb"), P.page(PODS[1:])],
         ("invalid", "continue_token_invalid", 200, 0, 1, 0, N, N, [N]),
-        ("raises", "RequestRefused", "continue_token_invalid")),
+        ("invalid_response", 0, [N])),   # G13-F1; baseline: raised RequestRefused out of the adapter
     "continue_over_8192_chars": (
         [P.page(PODS[:1], token="t" * 8193), P.page(PODS[1:])],
         ("invalid", "continue_token_invalid", 200, 0, 1, 0, N, N, [N]),
-        ("raises", "RequestRefused", "continue_token_invalid")),
+        ("invalid_response", 0, [N])),   # G13-F1; baseline: raised RequestRefused out of the adapter
     "continue_number_zero": (
         [page_meta({"resourceVersion": "1000", "continue": 0}, PODS[:1]), P.page(PODS[1:])],
         ("invalid", "continue_token_invalid", 200, 0, 1, 0, N, N, [N]),
-        (N, 1, [N])),
+        ("invalid_response", 0, [N])),   # G13-F2; baseline: (None, 1, [None]), one of five items as a complete list
     "continue_number": (
         [page_meta({"resourceVersion": "1000", "continue": 5}, PODS[:1]), P.page(PODS[1:])],
         ("invalid", "continue_token_invalid", 200, 0, 1, 0, N, N, [N]),
-        ("raises", "RequestRefused", "continue_token_invalid")),
+        ("invalid_response", 0, [N])),   # G13-F1; baseline: raised RequestRefused out of the adapter
     "continue_list": (
         [page_meta({"resourceVersion": "1000", "continue": ["x"]}, PODS[:1]), P.page(PODS[1:])],
         ("invalid", "continue_token_invalid", 200, 0, 1, 0, N, N, [N]),
-        ("raises", "TypeError", "unhashable type: 'list'")),
+        ("invalid_response", 0, [N])),   # G13-F2; baseline: raised TypeError (unhashable token)
     "remaining_item_count_on_a_complete_list": (
         [page_meta({"resourceVersion": "1000", "continue": "t1", "remainingItemCount": 3}, PODS[:1]), P.page(PODS[1:])],
         ("consistent", N, 200, 5, 2, 0, "1000", N, [N, "t1"]),
@@ -161,7 +163,7 @@ LIST_CASES = {
         [P.page(PODS[:1], token="t1"), page_meta({"resourceVersion": "2"}, {}), P.page(PODS[:1], rv="3", token="t2"),
          P.page(PODS[1:], rv="3")],
         ("invalid", "list_shape_invalid", 200, 0, 1, 0, N, N, [N, "t1"]),
-        (N, 5, [N, "t1", N, "t2"])),
+        ("invalid_response", 0, [N, "t1"])),   # shared shape check first; baseline: restarted, (None, 5, ...)
     "remaining_item_count_on_a_truncated_list": (
         [page_meta({"resourceVersion": "1000", "continue": "t1", "remainingItemCount": 4}, PODS[:1])],
         ("truncated", N, 200, 1, 1, 0, "1000", 4, [N]),

@@ -176,7 +176,15 @@ class Acquirer:
                     return None, None, "limit_reached"  # G13 divergence 2: never a partial inventory
                 if self._remaining() <= 0:
                     return None, None, "timeout"
-                path = RQ.list_path(self.authz, spec.list_operation, stream.namespace, self.limits.page_limit, token)
+                try:
+                    path = RQ.list_path(self.authz, spec.list_operation, stream.namespace, self.limits.page_limit,
+                                        token)
+                except RQ.RequestRefused as exc:
+                    if token is None or exc.code != "continue_token_invalid":
+                        raise  # a request outside the job or the allowlist is never turned into a gap
+                    # G13-F1: the server's token is outside the adapter's request allowlist (for example it holds
+                    # a space): the list fails as a malformed response instead of raising out of the adapter.
+                    return None, None, "invalid_response"
                 response, reason = self._get(path, stream)
                 if reason:
                     return None, None, reason
@@ -190,11 +198,11 @@ class Acquirer:
                 doc, reason = _decode(body, self.limits.max_page_bytes)
                 if reason:
                     return None, None, reason
-                if not isinstance(doc.get("apiVersion"), str) or not isinstance(doc.get("kind"), str):
-                    return None, None, "invalid_response"
-                if doc["apiVersion"] != spec.api_version or doc["kind"] != spec.list_kind:
+                shape, meta, raw = KA.check_list_page(doc, spec.api_version, spec.list_kind)
+                if shape == KA.PAGE_TYPE_MISMATCH:
                     return None, None, "resource_type_unsupported"  # another API version or kind was served
-                meta = doc.get("metadata") if isinstance(doc.get("metadata"), dict) else {}
+                if shape is not None:
+                    return None, None, "invalid_response"
                 page_rv = meta.get("resourceVersion")
                 if not isinstance(page_rv, str) or not RQ.OPAQUE_RV.fullmatch(page_rv):
                     return None, None, "invalid_response"
@@ -203,9 +211,6 @@ class Acquirer:
                     # (bounded); the collector reports rv_changed.
                     restart = True
                     break
-                raw = doc.get("items")
-                if not isinstance(raw, list):
-                    return None, None, "invalid_response"
                 for obj in raw:
                     projected = _accept_object(spec, stream.namespace, obj, stream.counts)
                     if projected is None:
@@ -216,7 +221,9 @@ class Acquirer:
                     items[uid] = projected
                     if len(items) > max_items:
                         return None, None, "limit_reached"
-                token = meta.get("continue") or None
+                token, token_error = KA.next_continue_token(meta)
+                if token_error is not None:  # G13-F2: e.g. 0 or false no longer ends the list as if complete
+                    return None, None, "invalid_response"
                 if token is None:
                     return items, attempt.collection_rv, None
                 if token in seen_tokens:  # G13 divergence 3: a repeated continue token is a pagination loop
