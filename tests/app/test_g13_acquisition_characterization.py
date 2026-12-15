@@ -157,6 +157,11 @@ LIST_CASES = {
         [page_meta({"resourceVersion": "1000", "continue": "t1", "remainingItemCount": 3}, PODS[:1]), P.page(PODS[1:])],
         ("consistent", N, 200, 5, 2, 0, "1000", N, [N, "t1"]),
         (N, 5, [N, "t1"])),
+    "rv_change_on_a_page_whose_items_are_invalid": (
+        [P.page(PODS[:1], token="t1"), page_meta({"resourceVersion": "2"}, {}), P.page(PODS[:1], rv="3", token="t2"),
+         P.page(PODS[1:], rv="3")],
+        ("invalid", "list_shape_invalid", 200, 0, 1, 0, N, N, [N, "t1"]),
+        (N, 5, [N, "t1", N, "t2"])),
     "remaining_item_count_on_a_truncated_list": (
         [page_meta({"resourceVersion": "1000", "continue": "t1", "remainingItemCount": 4}, PODS[:1])],
         ("truncated", N, 200, 1, 1, 0, "1000", 4, [N]),
@@ -185,6 +190,16 @@ class ListCharacterization(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(collector(script, max_pages), want_collector)
                 self.assertEqual(adapter(script, max_pages), want_adapter)
+
+    def test_uid_that_is_not_hashable(self):
+        """Pre-existing collector defect, recorded (G13-F3) and not changed by G13: a list-valued UID raises
+        ``TypeError`` out of ``collect_list`` (watch mode ends the reader with ``reader_failed``). The adapter
+        refuses the item (``invalid_response``)."""
+        script = [page_meta({"resourceVersion": "1"}, [{"metadata": {"name": "a", "namespace": "team-a",
+                                                                     "uid": ["x"]}}])]
+        with self.assertRaises(TypeError):
+            collector(script)
+        self.assertEqual(adapter(script), ("invalid_response", 0, [N]))
 
     def test_first_page_status_codes(self):
         for code, ((outcome, error), reason) in STATUS_CASES.items():
