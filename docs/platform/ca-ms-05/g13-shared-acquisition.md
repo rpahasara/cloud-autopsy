@@ -197,6 +197,28 @@ No workflow changed and no job was added. The existing jobs whose path filters i
 
 The unresolved transient collector error recorded in [CA-MS-05 §12](README.md#verification) is tracked here: every local collector run during G13 is listed in the draft PR description with its result, and any failure with its full diagnostics. No root cause is claimed.
 
+**Corrections GO investigation (2026-12-15).** A bounded set of 12 full `tests/collector` runs, one after another, with nothing else running on the machine except the CPU load where stated. Each run used `python -I -X faulthandler -m unittest discover -v`. The environment was Windows 11 Pro 10.0.26300, Python 3.13.5, OpenSSL 3.2.4 and 14 logical CPUs; the load was 14 busy-loop processes. No timeout, retry, quarantine or assertion was changed.
+
+| Tree | Condition | Runs | Result | Duration |
+|---|---|---|---|---|
+| corrected head `7d1d145` (212 tests) | isolated | 5 | 4 OK; run 4: 1 failure | 267 to 328 s |
+| corrected head | CPU load | 3 | 2 OK; run 7: 1 failure | 294 to 328 s |
+| baseline `72193a6` (202 tests) | isolated | 2 | OK | 255 to 267 s |
+| baseline | CPU load | 2 | OK | 297 to 307 s |
+
+The intermittent failure **recurred**, both times in `tests/collector/test_pod_log_session.py`, as an assertion failure, not an error:
+
+1. Run 4, `Faults.test_name_reuse_attributes_nothing_to_the_old_pod`: `'name_reused' not found in {'not_collected'}`. The report contains **no log stream at all for the old Pod UID**. That UID is reported `not_collected`, and every stream belongs to the new Pod.
+2. Run 7, `Clean.test_proven_log_coverage_is_a_complete_batch_with_a_log_basis` (line 92): some log line has no `observed` time. The converter adds one only when a line has a protocol lower bound (`lower_ns`, `app/k8s_watch_recording.py`). A line written before the first handshake bound correctly carries only its `event` time.
+
+**Classification (provisional): timing sensitivity in the test harness, not a product defect.** These scenarios are driven by `FW.Mutator(steps, interval=0.3, delay=0.2)`, which applies its steps on a wall-clock schedule regardless of the collector's progress. Each failure is the outcome expected when the collector's threads fall behind that schedule:
+- in run 4 the old Pod is deleted before its log stream opens, so the name-reuse window never exists;
+- in run 7 a line precedes the first handshake bound.
+
+In both cases the product output stayed safe. Nothing was attributed to the old Pod, the missing stream was reported as a gap, and no time was invented.
+
+Neither test file, the fakes, the collector log code nor the converter differs from `72193a6`; G13 changed only `collector/client.py` and `collector/watch.py`. The four baseline runs passed, but four runs are too few to show that the baseline is free of the failure. Unresolved: the earlier observations cannot be identified with these failures. The one recorded in CA-MS-05 §12 was an *error* whose text was never captured. The local run of `760c65b` under concurrent CPU load reported `failures=1` with the failing test not captured; it is consistent with the failures above, but that is not proven. No correction was made (unrelated to G13). Raw logs were kept outside the repository and are summarized here and in the draft PR description.
+
 ## <a id="g13-files"></a>9. Changed files
 
 | File | Change |
