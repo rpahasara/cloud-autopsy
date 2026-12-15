@@ -753,6 +753,12 @@ def _load_response(root, response, resource):
         if not isinstance(item, dict) or item.get("kind", item_kind) != item_kind:
             raise _ItemInvalid("item_kind_mismatch")
         uid = (item.get("metadata") or {}).get("uid") if isinstance(item.get("metadata"), dict) else None
+        if uid is not None and not isinstance(uid, str):
+            # G13-F5: a present UID that is not a string is refused with the code the item conversion already
+            # uses for it. Before: a list or object raised TypeError out of convert(), and 1 and True collided
+            # as item_duplicate. A missing or null UID keeps its previous handling (one is refused later as
+            # uid_invalid; a second is item_duplicate).
+            raise _ItemInvalid("uid_invalid")
         if uid in uids:
             raise _ItemInvalid("item_duplicate")
         uids.add(uid)
