@@ -141,7 +141,7 @@ CA-MS-05 refactors it into the first adapter:
 - new versions only for new capabilities (for example real-cluster server binding instead of loopback-only, and cluster-scoped types);
 - every behaviour exercised by the existing kind jobs stays green throughout.
 
-**CA-MS-05 implementation note (draft PR #60, pending integration, 2026-12-14).** As built in Tier 1 ([record](../platform/ca-ms-05/README.md)):
+**CA-MS-05 implementation note (draft PR #60, pending integration, 2026-12-14; integrated 2026-12-15 by PR #60, merge `72193a6`, [integration record](../platform/ca-ms-05/README.md#integration); G13 follow-up: [G13 record](../platform/ca-ms-05/g13-shared-acquisition.md)).** As built in Tier 1 ([record](../platform/ca-ms-05/README.md)):
 - protocol `ca-adapter-protocol/0.2` is a new, additive exact version (cluster scope by trusted grant, watch mode, changes, relationships, diagnostics); 0.1 is unchanged;
 - the layer rules forbid the worker layer from importing the collector, so the adapter re-implements the collector's verified list, watch, projection and continuity algorithms rather than sharing its code paths; the collector, its recordings and its kind jobs are unchanged;
 - the platform validates every result against a trusted provider profile (field allowlist, edge re-derivation) before persistence;

@@ -2,6 +2,8 @@
 
 **Status: IMPLEMENTED ON DRAFT PR [rpahasara/cloud-autopsy#60](https://github.com/rpahasara/cloud-autopsy/pull/60); TIER 1 ENGINEERING ACCEPTED IN PRINCIPLE BY THE OWNER (2026-12-14), SUBJECT TO THE FINAL RETRY CHECK AND CONTROLLED INTEGRATION ([§17](#closeout)); NOT INTEGRATED.** F-2 Tier 1 internal synthetic engineering for CA-REL-1. This record does not claim production readiness, universal Kubernetes support, independent verification or security acceptance. The four F-2 statuses stay separate and none implies another:
 
+**Update (2026-12-15).** Integrated on `main` by PR #60 (normal merge commit `72193a6`, owner's controlled-integration GO); the status line above is the pre-merge record and is kept as written. Integration facts and the post-merge status are in [§18](#integration). The dedicated G13 follow-up is recorded in [§19](#g13-follow-up) and [its implementation record](g13-shared-acquisition.md).
+
 | F-2 status | State |
 |---|---|
 | Internal engineering completion | Implemented on a draft branch; accepted in principle by the owner subject to the final retry check and controlled integration; not integrated |
@@ -362,3 +364,23 @@ Permanent tests: `test_ca_ms05_retry.RetryAdmissionTests` (8, offline, real work
 ### 17.3 Line endings
 
 Twelve files committed on this branch had CRLF line endings, against the repository's LF convention: `deploy/kind/ca-ms-05/{namespaced,workloads}.yaml`, `app/k8s_agent.py`, `app/platform_worker.py`, `app/scheduler.py`, `db/queue.py`, `worker/runtime.py`, `tests/app/test_ca_ms05_{agent,retry,scheduler}.py`, `tests/kind/ca_ms05_kind.py` and `tools/k8s_fixtures.py`. For `db/queue.py`, `worker/runtime.py` and `app/platform_worker.py`, which existed at the baseline with LF, every line showed as changed. The closeout commit normalizes them to LF; contents are otherwise unchanged. The PR's diff statistics therefore change from those recorded at `e764bbe` (56 files, 11,676 additions, 874 deletions); the final figures are in the PR description.
+
+## <a id="integration"></a>18. Post-merge integration record (2026-12-15)
+
+Recorded after the fact to remove status ambiguity; nothing above is rewritten. Wording such as "draft PR #60", "pending integration" or "not integrated" in this record and in the product documents dated 2026-12-14 describes the state **before** this merge.
+
+| Item | Value |
+|---|---|
+| Authorization | Owner's "GO — Controlled integration of Cloud Autopsy PR #60 (CA-MS-05)", Tier 1 internal synthetic integration only |
+| Method | `gh pr merge 60 --merge --match-head-commit 00223ca2c0c31a851405a62bdf90a67dc5ecdea4` (normal merge commit; no squash, rebase or bypass) |
+| Merge commit | `72193a63e234ca58531b98a130ab9bcb7f96c56b` (2026-12-15), parents `0f877e6` and `00223ca`; tree identical to the approved head `00223ca` |
+| Pre-merge CI on `00223ca` | Pull request run 49354560952 and dispatch run 49354570870: 10 of 10 jobs succeeded, no skipped steps; PostgreSQL 263 tests, RBAC 245, acquisition 109 |
+| Post-merge CI on `72193a6` | Push run 49466761589: success. `offline-checks` 373 tests (7 skipped tests), `db-integration` 263 tests, `advisory-evidence` success; the 7 pull-request-only jobs were skipped by design and are not counted as passed |
+| Protection | Ruleset 27133931 on `main` unchanged: deletion and non-fast-forward rules, required checks `offline-checks` and `db-integration` |
+| Branch and tags | `feat/ca-ms-05-kubernetes-adapter` kept; no tag created |
+
+Post-merge status (classifications unchanged, now on `main`): ING-004 Partially implemented (G13 open); ING-005 Internally verified within the approved fixture and disposable-cluster scope; ING-006 Partially implemented (loopback-only foundation); ING-019 Internally verified within the approved single-process scheduling and PostgreSQL scope. Internal engineering completion: integrated (Tier 1). Formal security acceptance: outstanding. Tier 2 and Tier 3: not authorized. Gates G1 and G3 to G13 unchanged.
+
+## <a id="g13-follow-up"></a>19. G13 follow-up (dedicated GO, 2026-12-15)
+
+Implemented on a separate draft PR, not integrated: [G13 record](g13-shared-acquisition.md). In short: the parity-equal acquisition rules now have one implementation (`contracts/k8s_acquisition.py`, with a test-enforced byte-identical copy in the isolated adapter package), used by the collector and the adapter; the four divergences and the ten parity tests are unchanged; two adapter defects found on the way were corrected (G13-F1, G13-F2). Recordings 0.1 to 0.8 through the adapter are **blocked** within the bounded refactoring by security-boundary, protocol and design constraints listed in that record; G13 stays open and ING-004 stays Partially implemented, pending owner decisions.
