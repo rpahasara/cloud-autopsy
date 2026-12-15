@@ -221,6 +221,8 @@ In both cases the product output stayed safe. Nothing was attributed to the old 
 
 Neither test file, the fakes, the collector log code nor the converter differs from `72193a6`; G13 changed only `collector/client.py` and `collector/watch.py`. The four baseline runs passed, but four runs are too few to show that the baseline is free of the failure. Unresolved: the earlier observations cannot be identified with these failures. The one recorded in CA-MS-05 §12 was an *error* whose text was never captured. The local run of `760c65b` under concurrent CPU load reported `failures=1` with the failing test not captured; it is consistent with the failures above, but that is not proven. No correction was made (unrelated to G13). Raw logs were kept outside the repository and are summarized here and in the draft PR description.
 
+**Update (final corrections GO).** The mechanism of runs 4 and 7 was captured, and the harness was stabilized on transport milestones ([§13.5](#g13-final)). A 50-run bounded campaign then passed with zero failures (§13.6). The provisional classification above is kept as written.
+
 ## <a id="g13-files"></a>9. Changed files
 
 | File | Change |
@@ -428,7 +430,16 @@ No assertion was weakened. No sleep, interval or session timeout changed; nothin
 
 ### 13.6 Bounded reliability campaign
 
-See §13.8 (filled in from the campaign results).
+Run on commit `005ca71` (clean tree), Python 3.13.5, Windows 11 10.0.26300, 14 CPUs. Load: 14 busy-loop processes. Command: `python -I -X faulthandler -m unittest discover -v -s tests/collector -t tests/collector`, with `-p test_pod_log_session.py -k <test>` for the focused runs. Every run with its result, duration and failures is in [g13-reliability-campaign.json](g13-reliability-campaign.json).
+
+| Set | Runs | Passed | Failures or errors | Unmet synchronization (`HarnessTimeout`) | Skipped tests | Duration min / median / max |
+|---|---|---|---|---|---|---|
+| Focused (the two tests), isolated | 20 | 20 | 0 | 0 | 0 | 6.63 / 7.10 / 8.73 s |
+| Focused, under load | 20 | 20 | 0 | 0 | 0 | 6.94 / 7.26 / 8.08 s |
+| Full collector suite (219 tests), isolated | 5 | 5 | 0 | 0 | 0 | 232.1 / 233.6 / 238.3 s |
+| Full collector suite, under load | 5 | 5 | 0 | 0 | 0 | 230.2 / 233.6 / 237.4 s |
+
+There were zero unexplained failures across 50 runs. This is bounded evidence, not proof of absence. The 12-run investigation in §8.6 remains historical evidence. Of the two earlier failures, run 4 (name reuse) and run 7 (log basis), the causal capture in §13.5 explains the mechanism: the precondition was missed. The two earlier uncaptured observations (the *error* recorded in CA-MS-05 §12 and the `failures=1` of the `760c65b` loaded run) remain **unresolved**: no direct evidence of their cause was captured, and they are not attributed to this mechanism.
 
 ### 13.7 Architecture decision and criterion revision
 

@@ -1,0 +1,1058 @@
+{
+ "schema": "ca-g13-reliability-campaign/0.1",
+ "environment": {
+  "commit": "005ca71b3596d2563ce8a0b8932404ff3ac0f34a",
+  "working_tree_clean": true,
+  "python": "3.13.5 (tags/v3.13.5:6cb20a2, Jun 11 2025, 16:15:46) [MSC v.1943 64 bit (AMD64)]",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "cpus": 14,
+  "load": "14 busy-loop processes (multiprocessing) during 'load' runs",
+  "focused_tests": [
+   "test_pod_log_session.Faults.test_name_reuse_attributes_nothing_to_the_old_pod",
+   "test_pod_log_session.Clean.test_proven_log_coverage_is_a_complete_batch_with_a_log_basis"
+  ],
+  "command": "python -I -X faulthandler -m unittest discover -v -s tests/collector -t tests/collector [-p test_pod_log_session.py -k ...]"
+ },
+ "runs": [
+  {
+   "run": 1,
+   "kind": "focused",
+   "condition": "isolated",
+   "exit": 0,
+   "seconds": 8.73,
+   "result": [
+    "Ran 2 tests in 8.402s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 2,
+   "kind": "focused",
+   "condition": "isolated",
+   "exit": 0,
+   "seconds": 7.24,
+   "result": [
+    "Ran 2 tests in 6.975s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 3,
+   "kind": "focused",
+   "condition": "isolated",
+   "exit": 0,
+   "seconds": 7.13,
+   "result": [
+    "Ran 2 tests in 6.873s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 4,
+   "kind": "focused",
+   "condition": "isolated",
+   "exit": 0,
+   "seconds": 7.19,
+   "result": [
+    "Ran 2 tests in 6.886s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 5,
+   "kind": "focused",
+   "condition": "isolated",
+   "exit": 0,
+   "seconds": 6.97,
+   "result": [
+    "Ran 2 tests in 6.712s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 6,
+   "kind": "focused",
+   "condition": "isolated",
+   "exit": 0,
+   "seconds": 7.09,
+   "result": [
+    "Ran 2 tests in 6.832s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 7,
+   "kind": "focused",
+   "condition": "isolated",
+   "exit": 0,
+   "seconds": 7.15,
+   "result": [
+    "Ran 2 tests in 6.906s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 8,
+   "kind": "focused",
+   "condition": "isolated",
+   "exit": 0,
+   "seconds": 7.17,
+   "result": [
+    "Ran 2 tests in 6.928s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 9,
+   "kind": "focused",
+   "condition": "isolated",
+   "exit": 0,
+   "seconds": 7.19,
+   "result": [
+    "Ran 2 tests in 6.900s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 10,
+   "kind": "focused",
+   "condition": "isolated",
+   "exit": 0,
+   "seconds": 7.17,
+   "result": [
+    "Ran 2 tests in 6.925s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 11,
+   "kind": "focused",
+   "condition": "isolated",
+   "exit": 0,
+   "seconds": 6.93,
+   "result": [
+    "Ran 2 tests in 6.664s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 12,
+   "kind": "focused",
+   "condition": "isolated",
+   "exit": 0,
+   "seconds": 6.78,
+   "result": [
+    "Ran 2 tests in 6.487s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 13,
+   "kind": "focused",
+   "condition": "isolated",
+   "exit": 0,
+   "seconds": 6.7,
+   "result": [
+    "Ran 2 tests in 6.410s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 14,
+   "kind": "focused",
+   "condition": "isolated",
+   "exit": 0,
+   "seconds": 6.67,
+   "result": [
+    "Ran 2 tests in 6.411s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 15,
+   "kind": "focused",
+   "condition": "isolated",
+   "exit": 0,
+   "seconds": 6.63,
+   "result": [
+    "Ran 2 tests in 6.385s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 16,
+   "kind": "focused",
+   "condition": "isolated",
+   "exit": 0,
+   "seconds": 6.69,
+   "result": [
+    "Ran 2 tests in 6.383s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 17,
+   "kind": "focused",
+   "condition": "isolated",
+   "exit": 0,
+   "seconds": 6.84,
+   "result": [
+    "Ran 2 tests in 6.592s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 18,
+   "kind": "focused",
+   "condition": "isolated",
+   "exit": 0,
+   "seconds": 7.11,
+   "result": [
+    "Ran 2 tests in 6.758s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 19,
+   "kind": "focused",
+   "condition": "isolated",
+   "exit": 0,
+   "seconds": 6.98,
+   "result": [
+    "Ran 2 tests in 6.717s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 20,
+   "kind": "focused",
+   "condition": "isolated",
+   "exit": 0,
+   "seconds": 7.49,
+   "result": [
+    "Ran 2 tests in 7.208s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 21,
+   "kind": "focused",
+   "condition": "load",
+   "exit": 0,
+   "seconds": 6.98,
+   "result": [
+    "Ran 2 tests in 6.450s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 22,
+   "kind": "focused",
+   "condition": "load",
+   "exit": 0,
+   "seconds": 7.33,
+   "result": [
+    "Ran 2 tests in 6.942s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 23,
+   "kind": "focused",
+   "condition": "load",
+   "exit": 0,
+   "seconds": 7.13,
+   "result": [
+    "Ran 2 tests in 6.681s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 24,
+   "kind": "focused",
+   "condition": "load",
+   "exit": 0,
+   "seconds": 7.26,
+   "result": [
+    "Ran 2 tests in 6.744s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 25,
+   "kind": "focused",
+   "condition": "load",
+   "exit": 0,
+   "seconds": 7.35,
+   "result": [
+    "Ran 2 tests in 6.881s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 26,
+   "kind": "focused",
+   "condition": "load",
+   "exit": 0,
+   "seconds": 7.91,
+   "result": [
+    "Ran 2 tests in 7.374s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 27,
+   "kind": "focused",
+   "condition": "load",
+   "exit": 0,
+   "seconds": 7.08,
+   "result": [
+    "Ran 2 tests in 6.608s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 28,
+   "kind": "focused",
+   "condition": "load",
+   "exit": 0,
+   "seconds": 7.31,
+   "result": [
+    "Ran 2 tests in 6.811s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 29,
+   "kind": "focused",
+   "condition": "load",
+   "exit": 0,
+   "seconds": 6.97,
+   "result": [
+    "Ran 2 tests in 6.450s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 30,
+   "kind": "focused",
+   "condition": "load",
+   "exit": 0,
+   "seconds": 7.36,
+   "result": [
+    "Ran 2 tests in 6.919s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 31,
+   "kind": "focused",
+   "condition": "load",
+   "exit": 0,
+   "seconds": 7.65,
+   "result": [
+    "Ran 2 tests in 7.095s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 32,
+   "kind": "focused",
+   "condition": "load",
+   "exit": 0,
+   "seconds": 7.85,
+   "result": [
+    "Ran 2 tests in 7.328s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 33,
+   "kind": "focused",
+   "condition": "load",
+   "exit": 0,
+   "seconds": 8.08,
+   "result": [
+    "Ran 2 tests in 7.451s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 34,
+   "kind": "focused",
+   "condition": "load",
+   "exit": 0,
+   "seconds": 7.14,
+   "result": [
+    "Ran 2 tests in 6.650s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 35,
+   "kind": "focused",
+   "condition": "load",
+   "exit": 0,
+   "seconds": 7.67,
+   "result": [
+    "Ran 2 tests in 7.102s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 36,
+   "kind": "focused",
+   "condition": "load",
+   "exit": 0,
+   "seconds": 7.26,
+   "result": [
+    "Ran 2 tests in 6.585s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 37,
+   "kind": "focused",
+   "condition": "load",
+   "exit": 0,
+   "seconds": 7.05,
+   "result": [
+    "Ran 2 tests in 6.467s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 38,
+   "kind": "focused",
+   "condition": "load",
+   "exit": 0,
+   "seconds": 6.94,
+   "result": [
+    "Ran 2 tests in 6.436s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 39,
+   "kind": "focused",
+   "condition": "load",
+   "exit": 0,
+   "seconds": 7.01,
+   "result": [
+    "Ran 2 tests in 6.471s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 40,
+   "kind": "focused",
+   "condition": "load",
+   "exit": 0,
+   "seconds": 7.0,
+   "result": [
+    "Ran 2 tests in 6.447s",
+    "OK"
+   ],
+   "failures": [],
+   "focused_results": [
+    [
+     "test_proven_log_coverage_is_a_complete_batch_with_a_log_basis",
+     "ok"
+    ],
+    [
+     "test_name_reuse_attributes_nothing_to_the_old_pod",
+     "ok"
+    ]
+   ],
+   "unmet_sync": []
+  },
+  {
+   "run": 41,
+   "kind": "full",
+   "condition": "isolated",
+   "exit": 0,
+   "seconds": 234.59,
+   "result": [
+    "Ran 219 tests in 234.213s",
+    "OK"
+   ],
+   "failures": []
+  },
+  {
+   "run": 42,
+   "kind": "full",
+   "condition": "isolated",
+   "exit": 0,
+   "seconds": 232.64,
+   "result": [
+    "Ran 219 tests in 232.217s",
+    "OK"
+   ],
+   "failures": []
+  },
+  {
+   "run": 43,
+   "kind": "full",
+   "condition": "isolated",
+   "exit": 0,
+   "seconds": 233.59,
+   "result": [
+    "Ran 219 tests in 233.158s",
+    "OK"
+   ],
+   "failures": []
+  },
+  {
+   "run": 44,
+   "kind": "full",
+   "condition": "isolated",
+   "exit": 0,
+   "seconds": 238.29,
+   "result": [
+    "Ran 219 tests in 237.629s",
+    "OK"
+   ],
+   "failures": []
+  },
+  {
+   "run": 45,
+   "kind": "full",
+   "condition": "isolated",
+   "exit": 0,
+   "seconds": 232.14,
+   "result": [
+    "Ran 219 tests in 231.680s",
+    "OK"
+   ],
+   "failures": []
+  },
+  {
+   "run": 46,
+   "kind": "full",
+   "condition": "load",
+   "exit": 0,
+   "seconds": 233.33,
+   "result": [
+    "Ran 219 tests in 232.762s",
+    "OK"
+   ],
+   "failures": []
+  },
+  {
+   "run": 47,
+   "kind": "full",
+   "condition": "load",
+   "exit": 0,
+   "seconds": 230.2,
+   "result": [
+    "Ran 219 tests in 229.739s",
+    "OK"
+   ],
+   "failures": []
+  },
+  {
+   "run": 48,
+   "kind": "full",
+   "condition": "load",
+   "exit": 0,
+   "seconds": 237.4,
+   "result": [
+    "Ran 219 tests in 236.942s",
+    "OK"
+   ],
+   "failures": []
+  },
+  {
+   "run": 49,
+   "kind": "full",
+   "condition": "load",
+   "exit": 0,
+   "seconds": 237.2,
+   "result": [
+    "Ran 219 tests in 236.672s",
+    "OK"
+   ],
+   "failures": []
+  },
+  {
+   "run": 50,
+   "kind": "full",
+   "condition": "load",
+   "exit": 0,
+   "seconds": 233.57,
+   "result": [
+    "Ran 219 tests in 232.985s",
+    "OK"
+   ],
+   "failures": []
+  }
+ ]
+}
