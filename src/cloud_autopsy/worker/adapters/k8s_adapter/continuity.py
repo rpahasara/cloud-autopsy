@@ -139,6 +139,18 @@ def _rv(obj):
     return value if isinstance(value, str) and RQ.OPAQUE_RV.fullmatch(value) else None
 
 
+@dataclass(frozen=True)
+class _Applied:
+    """The result of applying one watch line (G13-GPT-001). ``control`` is None, "relist" or "end";
+    ``resource_version`` is the opaque resourceVersion to resume from, or None. They are separate fields, so no
+    resourceVersion (for example the legitimate value "end" or "relist") can be read as an instruction."""
+    control: object = None
+    resource_version: object = None
+
+
+_END, _RELIST = _Applied("end"), _Applied("relist")
+
+
 class Acquirer:
     def __init__(self, transport, authorizer, limits, clock, sleep, deadline_ms):
         self.t, self.authz, self.limits = transport, authorizer, limits
@@ -348,50 +360,51 @@ class Acquirer:
                     return "resume", last_rv
                 if line is None:
                     return "resume", last_rv  # clean close by the server: resume from the last delivered RV
-                outcome = self._event(spec, stream, line, deleted, seen)
-                if outcome in ("relist", "end"):
-                    return outcome, last_rv
-                if outcome is not None:
-                    last_rv = outcome
+                applied = self._event(spec, stream, line, deleted, seen)
+                if applied.control is not None:
+                    return applied.control, last_rv
+                if applied.resource_version is not None:
+                    last_rv = applied.resource_version
         finally:
             response.close()
 
     def _event(self, spec, stream, line, deleted, seen):
-        """Apply one watch line. Returns the new last resourceVersion, None, "relist" or "end"."""
+        """Apply one watch line. Returns an ``_Applied``: a control outcome ("relist" or "end") **or** the
+        resourceVersion the watch may resume from, never one value standing for both (G13-GPT-001)."""
         try:
             event = json.loads(bytes(line).decode("utf-8"))
         except (UnicodeDecodeError, ValueError, RecursionError):
             stream.gap("invalid_response")
-            return "end"
+            return _END
         envelope, kind, obj = KA.classify_watch_event(event)
         if envelope == KA.EVENT_INVALID:
             stream.gap("invalid_response")
-            return "end"
+            return _END
         if envelope == KA.EXPIRED:
-            return "relist"
+            return _RELIST
         if envelope is not None:  # any other ERROR event
             stream.gap("permission_denied" if envelope == KA.DENIED else "invalid_response")
-            return "end"
+            return _END
         if kind == "BOOKMARK":
             rv_value = _rv(obj)
             if rv_value is None:
                 stream.gap("invalid_response")
-                return "end"
-            return rv_value
+                return _END
+            return _Applied(None, rv_value)
         projected = _accept_object(spec, stream.namespace, obj, stream.counts)
         rv_value = None if projected is None else _rv(projected)
         if projected is None or rv_value is None:
             stream.gap("invalid_response")
-            return "end"
+            return _END
         uid = projected["metadata"]["uid"]
         if seen.get(uid) == (kind, rv_value) or (kind != "DELETED" and uid in stream.state
                                                  and _rv(stream.state[uid]) == rv_value):
             stream.counts["duplicates"] = stream.counts.get("duplicates", 0) + 1
-            return rv_value
+            return _Applied(None, rv_value)
         known = uid in stream.state
         if uid in deleted or (kind == "ADDED" and known) or (kind in ("MODIFIED", "DELETED") and not known):
             stream.counts["ordering_anomalies"] = stream.counts.get("ordering_anomalies", 0) + 1
-            return "relist"
+            return _RELIST
         seen[uid] = (kind, rv_value)
         if kind == "DELETED":
             del stream.state[uid]
@@ -402,7 +415,7 @@ class Acquirer:
             stream.origin[uid] = spec.watch_operation
             if len(stream.state) > S.SPECS[spec.type_key].max_items:
                 stream.gap("limit_reached")
-                return "end"
+                return _END
         if not self._change(stream, spec, spec.watch_operation, kind.lower(), "observed", projected):
-            return "end"
-        return rv_value
+            return _END
+        return _Applied(None, rv_value)

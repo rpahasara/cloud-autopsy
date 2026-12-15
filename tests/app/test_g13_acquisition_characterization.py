@@ -236,7 +236,10 @@ def adapter_line(line):
     clock = T.F.FakeClock()
     acq = AC.Acquirer(None, RQ.Authorizer(j.document), AC.Limits(), clock, clock.sleep, clock() + 60_000)
     stream = AC.Stream(T.POD, "team-a")
-    return acq._event(T.S.SPECS[T.POD], stream, line, set(), {}), stream.gaps
+    applied = acq._event(T.S.SPECS[T.POD], stream, line, set(), {})
+    # G13-GPT-001: ``_event`` now returns a typed result whose control outcome and resourceVersion are separate
+    # fields. The observable value pinned below is unchanged: the control outcome, else the resourceVersion.
+    return (applied.control if applied.control is not None else applied.resource_version), stream.gaps
 
 
 def event(kind, obj):
