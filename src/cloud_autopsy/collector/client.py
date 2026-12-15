@@ -370,14 +370,23 @@ def collect_list(transport, resource, namespace, page_limit=100, max_pages=20, m
                 result.outcome, result.error = "rv_changed", "collection_rv_changed"
                 break
             result.pages += 1
-            duplicate = False
+            duplicate = uid_invalid = False
             for item in items:
                 uid = item.get("metadata", {}).get("uid") if isinstance(item, dict) and isinstance(item.get("metadata"), dict) else None
+                if uid is not None and not isinstance(uid, str):
+                    # G13-F3: a UID that is present but not a string (list, object, number, boolean) is malformed.
+                    # Before: a list or object raised TypeError out of collect_list; a number or boolean was dropped
+                    # by the projection and the list reported consistent. A missing or null UID is unchanged (PD-3).
+                    uid_invalid = True
+                    break
                 if uid is not None and not attempt.first_sighting(uid):
                     duplicate = True
                 projected = project.project(resource, item, result.counts)  # the raw item is not kept
                 if projected is not None:
                     result.items.append(projected)
+            if uid_invalid:
+                result.outcome, result.error = "invalid", "item_uid_invalid"
+                break
             if duplicate:
                 result.outcome, result.error = "invalid", "item_duplicate"
                 break

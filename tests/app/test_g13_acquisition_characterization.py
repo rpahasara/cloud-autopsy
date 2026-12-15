@@ -194,13 +194,12 @@ class ListCharacterization(unittest.TestCase):
                 self.assertEqual(adapter(script, max_pages), want_adapter)
 
     def test_uid_that_is_not_hashable(self):
-        """Pre-existing collector defect, recorded (G13-F3) and not changed by G13: a list-valued UID raises
-        ``TypeError`` out of ``collect_list`` (watch mode ends the reader with ``reader_failed``). The adapter
-        refuses the item (``invalid_response``)."""
+        """G13-F3, corrected under the owner's G13 corrections GO: a list-valued UID is ``invalid`` /
+        ``item_uid_invalid``. Baseline: ``TypeError`` raised out of ``collect_list``. The adapter row is unchanged:
+        it refuses the item (``invalid_response``). Full coverage: ``tests/collector/test_g13_malformed_uid.py``."""
         script = [page_meta({"resourceVersion": "1"}, [{"metadata": {"name": "a", "namespace": "team-a",
                                                                      "uid": ["x"]}}])]
-        with self.assertRaises(TypeError):
-            collector(script)
+        self.assertEqual(collector(script)[:5], ("invalid", "item_uid_invalid", 200, 0, 1))
         self.assertEqual(adapter(script), ("invalid_response", 0, [N]))
 
     def test_first_page_status_codes(self):
