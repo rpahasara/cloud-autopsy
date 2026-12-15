@@ -8,6 +8,7 @@
 | Findings addressed | CA5-GPT-005 ([CA-MS-05 §16](README.md#gpt-005)); ING-004 criterion "existing kind jobs and recordings 0.1 to 0.8 unchanged and green **through the adapter**" |
 | Outcome | **Part 1 done:** one shared implementation of the parity-equal acquisition rules, used by the collector and the adapter, with no layer exception and no isolation change. **Part 2 stopped:** recordings 0.1 to 0.8 cannot be produced through the adapter within this bounded refactoring; the precise blockers are in [§7](#g13-recordings). G13 stays open; ING-004 stays Partially implemented |
 | Status | Provisional, unreviewed. Not accepted, not integrated, no security acceptance, no production readiness |
+| Corrections | CA-MS-05 G13 Focused Corrections and Architecture Review GO (reviewed head `201def8`): G13-GPT-001, G13-F3 and PD-7 corrected; G13-F5 recorded; copy utility added; recording options in a separate design-only record, [g13-recording-options.md](g13-recording-options.md). See [§12](#g13-corrections) |
 
 ## <a id="g13-baseline"></a>1. Baseline and preservation
 
@@ -22,7 +23,7 @@ Preserved and re-checked on the G13 head (`RESULT` of the preservation script ag
 | Archived evidence 43585433667, 43609551789, 43609551810 | `OK` (byte-identical) |
 | Candidate `ca/pr-50-7796c08` | `7796c08af69be00c264e5a6f945af53eca03d76b`; manifest `d0a291955cac02dfab1987133bd061f87729b9e4289923fb7bad0e0ab7ef354a` |
 | CA-DEC-006 | Proposed |
-| Unchanged trees | `.github`, `deploy`, `examples` (all checked-in recordings), `docs/phase2`, `docs/architecture/adr`, CA-MS-04 review sources, `tools`, `tests/product_kit`, `prototype`, and the `app`, `api`, `core`, `db`, `engine`, `synthetic` packages |
+| Unchanged trees | `.github`, `deploy`, `examples` (all checked-in recordings), `docs/phase2`, `docs/architecture/adr`, CA-MS-04 review sources, `tools` (apart from the developer utility `tools/sync_shared_acquisition.py` added by the corrections GO), `tests/product_kit`, `prototype`, and the `app`, `api`, `core`, `db`, `engine`, `synthetic` packages |
 | Six replay digests | Identical, full values in [§8.4](#g13-digests) |
 
 CA-MS-04 obligations (AC-1/AT-23, AC-2, AC-6, P11, D-01 to D-05, D6, CA-DEC-005), S-03-01 to S-03-12, the D12 lock, PR #14, T1 to T7, S1 to S2, the DeepSeek evidence, every gate other than G13, and G11 and G12 as stated in [CA-MS-05 §17](README.md#closeout) are untouched by this change: none of their files changed and no High or Critical risk is accepted.
@@ -31,7 +32,7 @@ CA-MS-04 obligations (AC-1/AT-23, AC-2, AC-6, P11, D-01 to D-05, D6, CA-DEC-005)
 
 1. **Layer rules** (`tools/supply_chain/supply_chain.py` `LAYER_RULES`): `collector` may import `app` and `contracts`; `worker` may import `contracts` and `core`. The only layer both may import is **`contracts`**. `core` is not importable by the collector without a layer exception, which the GO forbids.
 2. **Isolation.** The adapter runs as `worker/adapters/k8s_core_adapter.py` under Landlock with read access to the interpreter and `worker/adapters` only (`worker/isolation.py`), and imports its sibling package by relative import. It **cannot import `cloud_autopsy.contracts`** (or any product package) at run time. Widening the Landlock read set would change a CA-MS-04 isolation boundary, which the GO forbids.
-3. Therefore no single file can be imported by both callers at run time. The shared module lives in `contracts` (the source) and the adapter carries a **byte-identical copy**, enforced by a test in the required `offline-checks` job. The module imports nothing, so the same bytes behave the same in both places. This is the one design choice the owner is asked to confirm ([§11](#g13-decisions), decision 1).
+3. Therefore no single file can be imported by both callers at run time. The shared module lives in `contracts` (the source) and the adapter carries a **byte-identical copy**, enforced by a test in the required `offline-checks` job. The module imports nothing, so the same bytes behave the same in both places. This is the one design choice the owner is asked to confirm ([§11](#g13-decisions), decision 1). **Owner disposition (corrections GO):** accepted for the extracted primitives only (blob `adc106963195dde230dae4cfb2d874cfa4d514e4` for both files at `201def8`); it does not close G13, and the list loops, watch-line framing and event application remain duplicated, not unified ([§11](#g13-decisions)). `tools/sync_shared_acquisition.py` verifies the copy without modifying it (the default) or synchronizes it with `--write`; it is developer-only and runs in no product path or CI job; the required CI equality test is unchanged.
 
 ## <a id="g13-architecture"></a>3. Architecture before and after
 
@@ -88,11 +89,11 @@ P0 also found pre-existing differences that are not among the four. They are kep
 |---|---|---|---|---|
 | PD-1 | 410 on the first page (no continue token) | restarts | `api_unavailable` | `410_on_first_page` |
 | PD-2 | Collection RV syntax | printable, at most 256 (list mode records it; watch mode then requires the F3 decimal rule) | `[A-Za-z0-9._~-]{1,128}` | `collection_rv_with_space`, `collection_rv_200_chars` |
-| PD-3 | Item without UID, or outside the namespace | kept if the projection accepts it | the list fails | `item_without_uid`, `two_items_without_uid` |
+| PD-3 | Item without UID (missing or null), or outside the namespace | kept if the projection accepts it | the list fails | `item_without_uid`, `two_items_without_uid` |
 | PD-4 | Watch HTTP 5xx, 404, 429 | reconnect (bounded) | 5xx and 404 end the stream; 429 Retry-After then resume | existing CA-MS-05 and collector suites |
 | PD-5 | `ERROR` event other than 410, 401, 403 | `unavailable` with the code | `invalid_response` | `error_500`, `error_without_code` |
 | PD-6 | Event application | F3 decimal order: a regression or a redelivered event ends the segment | opaque RVs: redelivery dropped and counted, ordering anomaly relists | `DesignDifferenceTests` |
-| PD-7 | JSON decoding | strict (`canonical.loads`) | `json.loads` with a size bound | `body_not_json` and collector suites |
+| PD-7 | JSON decoding | strict (`canonical.loads`) | Before the corrections GO: `json.loads` with a size bound. Now: `continuity._strict_loads` (stdlib), refusing duplicate keys, NaN / Infinity and lone surrogates; numbers still decode and the projection bounds them ([§12](#g13-corrections)) | `body_not_json`, collector suites, `test_g13_pd7_strict_decoding` |
 
 ## <a id="g13-findings"></a>6. Findings and corrections
 
@@ -102,7 +103,9 @@ Each was reproduced on the baseline before any change (rows of `test_g13_acquisi
 |---|---|---|---|---|
 | G13-F1 | A server continue token outside the adapter's request allowlist (a space, a control character, over 8192 characters, a number) raised `RequestRefused` out of `Acquirer.list_all`. In the fixture entry point the process fails; in the agent, `step()` catches only `ValueError`, `KeyError`, `TypeError`, so the exception leaves the agent loop | exception | Defect, corrected: only that refusal, and only for a server token, becomes `invalid_response` for the stream; every other `RequestRefused` still raises | `invalid_response`, other streams continue |
 | G13-F2 | The adapter treated any falsy `continue` (`0`, `false`, `[]`, `{}`) as the end of the list, and raised `TypeError` on a list token | `continue: 0` after one page reported **one of five pods as a complete inventory** | Defect, corrected by the shared continue-token rule (the collector's rule) | `invalid_response`, no inventory |
-| G13-F3 | The collector raises `TypeError` out of `collect_list` on a list-valued item UID (watch mode ends the reader `reader_failed`) | exception | **Pre-existing, not changed**: fixing it changes collector-observable behaviour, outside the G13 relaxation. Pinned by `test_uid_that_is_not_hashable`; owner decision 3 | unchanged |
+| G13-F3 | The collector raises `TypeError` out of `collect_list` on a list-valued item UID (watch mode ends the reader `reader_failed`) | exception | Recorded as pre-existing and not changed by the first G13 pass; **corrected under the corrections GO** (owner decision 3 authorized) | `invalid` / `item_uid_invalid` ([§12](#g13-corrections)) |
+| G13-GPT-001 | Adapter `_event()` returned control words (`"end"`, `"relist"`) and resourceVersions in one value, and `RQ.OPAQUE_RV` accepts both words, so a BOOKMARK or object resourceVersion `end` or `relist` was taken as control flow | `end`: watch silently ended, later events never requested; `relist`: spurious relist and gaps | Defect, corrected (typed `_Applied`) | resumes from that resourceVersion; genuine controls unchanged |
+| G13-F5 | App-layer recording reader `_load_response` raises `TypeError` on a list- or object-valued UID in a recording response file (same set membership as F3) | exception | **Recorded, not corrected**: outside the authorized collector correction; collector-written recordings cannot contain one. Pinned by `test_g13_recording_reader_uid`; owner decision 5 | unchanged |
 | G13-F4 | The shared module's first docstring used the word guarded by `test_no_kubeconfig_or_cluster_credentials_are_read`, failing that test at `760c65b` | n/a (introduced in this branch) | Corrected at `2519884` by rewording; the guard is unchanged | passes |
 
 Also changed by adopting the shared page-shape order in the adapter: a page whose `items` is not a list now fails before an RV change could restart the list (`rv_change_on_a_page_whose_items_are_invalid`; before: restarted and listed). Seven adapter characterization rows changed in total, each keeping its baseline value in a comment; **no collector row changed**.
@@ -126,7 +129,7 @@ Blockers, each verified on the G13 head:
 
 | ID | Blocker | Evidence | What removing it requires |
 |---|---|---|---|
-| B-PROJ | Recordings hold collector-projected objects; the adapter's projection is a different allowlist | Collector and adapter projections of the 20 items in `examples/k8s-recordings`: **0 of 20 identical** (for example the collector keeps the revision annotation, `specDigest` and conditions; the adapter keeps `apiVersion` on owner references, `nodeName` and volume names) | The collector's sanitizing projection inside the adapter (a security-relevant allowlist change), or raw objects leaving the adapter (refused by design) |
+| B-PROJ | Recordings hold collector-projected objects; the adapter's projection is a different allowlist | Collector and adapter projections of the 20 items in `examples/k8s-recordings`: none of the 20 compared item projections were identical; all 20 differed (for example the collector keeps the revision annotation, `specDigest` and conditions; the adapter keeps `apiVersion` on owner references, `nodeName` and volume names) | The collector's sanitizing projection inside the adapter (a security-relevant allowlist change), or raw objects leaving the adapter (refused by design) |
 | B-EVENTS | Recordings 0.3 to 0.6 contain an Events stream; the adapter has no Events type (eleven types) | `specs.SPECS` | A new adapter type with its own C1 to C3 evidence, permissions and RBAC |
 | B-LOG | Recordings 0.5 to 0.8 contain pod logs; the adapter's request allowlist forbids the `log` segment | `requests.FORBIDDEN_SEGMENTS` | Widening the adapter request allowlist (a security boundary) |
 | B-CM | Recording 0.8 contains ConfigMap projections; the allowlist forbids `configmaps` | `requests.FORBIDDEN_SEGMENTS` | Widening the adapter request allowlist (a security boundary) |
@@ -147,10 +150,25 @@ Each of these exceeds "bounded refactoring" and several change security boundari
 | `tests/app/test_g13_watch_stream_parity.py` | 9 (7 parity, 2 design differences) | one open watch stream read by both sides: resume after close, bookmarks, ERROR 410 and 403 mid-stream, a truncated last line, a line over the bound, a malformed envelope, RV regression, redelivery; verified identical on `72193a6` |
 | `tests/contracts/test_k8s_acquisition.py` | 18 | every primitive; byte identity of the adapter copy; the module imports nothing; LF line endings |
 | `tests/app/test_ca_ms05_acquisition_parity.py` | 10, **unchanged** | six parity cases and the four divergences |
+| `tests/app/test_g13_rv_control_separation.py` (corrections GO) | 14 | G13-GPT-001: control words as resourceVersions on BOOKMARK, ADDED, MODIFIED, DELETED; genuine ERROR 410, HTTP 410, ordering anomaly, 403, 500, malformed line, window deadline |
+| `tests/collector/test_g13_malformed_uid.py` (corrections GO) | 10 | G13-F3: list, object, integer, boolean, zero, false; malformed after valid items; `1` vs `True`; missing and null unchanged; float still `body_not_strict_json`; end-to-end run without the value in any file; watch mode first list and relist |
+| `tests/app/test_g13_recording_reader_uid.py` (corrections GO) | 2 | G13-F5 pinned as present behaviour |
+| `tests/app/test_g13_pd7_strict_decoding.py` (corrections GO) | 5 | PD-7: list pages and watch lines with duplicate keys, NaN / Infinity, lone surrogate; valid inputs and numbers unchanged |
+| `tests/contracts/test_sync_shared_acquisition.py` (corrections GO) | 7 | the copy utility: verify does not modify, drift exits 1, `--write` synchronizes, missing files, CRLF refused, not imported by product code |
 
 ### 8.2 Collector output compatibility
 
-Collector list mode (recording 0.3, bundle and report) was run at `72193a6` and on the G13 head with the same synthetic `FakeApi`, the same deterministic client clock and 11 scenarios (clean; collection RV change; 410 once with restart; 410 exhausted; 403; 429; 503; duplicate item; body not JSON; page bound; item RV drift). All **147 output files are byte-identical** (listing digest `c42a1aaf3fb8385e74de29d6a67d4f5dfd1b1501b28bb29491bf29d0c8a1489b` on both). Watch-mode recordings (0.4 to 0.8) depend on thread timing, so byte comparison across runs is not meaningful; their compatibility rests on the unchanged collector suites, on replay re-verification (`k8s_watch_recording.verify_bundle`) and on the four collector kind jobs. No normalization was introduced to compare them.
+Five different statements, kept apart:
+
+| What | Statement | Evidence |
+|---|---|---|
+| Historical recordings | The checked-in recordings (`examples/`) are **unchanged** files | preservation check, [§1](#g13-baseline) |
+| Collector-generated deterministic output | Collector list mode on 11 fixed synthetic scenarios is **byte-identical** at `72193a6`, `201def8` and the corrections head | below |
+| Replay digests | The six investigation result digests are **equal** | [§8.4](#g13-digests) |
+| Timing-dependent watch output | Watch-mode recordings (0.4 to 0.8) are **not** byte-comparable across runs; **no byte equivalence is claimed** for them | collector suites, `verify_bundle`, kind jobs |
+| Adapter-generated recordings | **None exist** | [§7](#g13-recordings) |
+
+Collector list mode (recording 0.3, bundle and report) was run at `72193a6` and on the G13 head with the same synthetic `FakeApi`, the same deterministic client clock and 11 scenarios (clean; collection RV change; 410 once with restart; 410 exhausted; 403; 429; 503; duplicate item; body not JSON; page bound; item RV drift). All **147 output files are byte-identical** (listing digest `c42a1aaf3fb8385e74de29d6a67d4f5dfd1b1501b28bb29491bf29d0c8a1489b` on both; recomputed on the corrections head after G13-F3 with the same digest, since none of the 11 scenarios has a malformed UID). Watch-mode recordings (0.4 to 0.8) depend on thread timing, so byte comparison across runs is not meaningful; their compatibility rests on the unchanged collector suites, on replay re-verification (`k8s_watch_recording.verify_bundle`) and on the four collector kind jobs. No normalization was introduced to compare them.
 
 ### 8.3 Suites
 
@@ -158,7 +176,7 @@ Local results (Windows, no Docker; PostgreSQL and kind run only in CI), on the G
 
 ### 8.4 <a id="g13-digests"></a>Replay digests
 
-Recomputed on the G13 head and compared with the baseline values computed the same way on `72193a6` (the CA-MS-05 preservation record):
+Recomputed on the G13 head (and again on the corrections head, all six equal) and compared with the baseline values computed the same way on `72193a6` (the CA-MS-05 preservation record):
 
 | Case | Outcome | Baseline `72193a6` | G13 head | Equal |
 |---|---|---|---|---|
@@ -189,6 +207,10 @@ The unresolved transient collector error recorded in [CA-MS-05 §12](README.md#v
 | `src/cloud_autopsy/collector/watch.py` | Uses the shared watch status table and event envelope |
 | `src/cloud_autopsy/worker/adapters/k8s_adapter/continuity.py` | Uses every primitive; G13-F1 and G13-F2 corrections; divergences marked |
 | Three test files ([§8.1](#g13-verification)) | New |
+| `src/cloud_autopsy/collector/client.py` (corrections GO) | G13-F3: a present non-string UID is `invalid` / `item_uid_invalid` |
+| `src/cloud_autopsy/worker/adapters/k8s_adapter/continuity.py` (corrections GO) | G13-GPT-001 typed `_Applied`; PD-7 `_strict_loads` |
+| `tools/sync_shared_acquisition.py` (corrections GO) | New developer utility (verify by default, `--write` to synchronize) |
+| Five test files, `test_g13_acquisition_characterization.py` (one row: F3), [g13-recording-options.md](g13-recording-options.md) (corrections GO) | New or changed |
 | This record, CA-MS-05 README §18 and §19, FEATURE-CATALOG, CURRENT-STATE, MASTER-ROADMAP, TRACEABILITY, PROVIDER-COVERAGE, PROVIDER-INTEGRATION-ARCHITECTURE, product README | Documentation |
 
 Contract profiles 1 to 5, recording versions, observation kinds, the adapter protocol, projections, request and permission allowlists, RBAC manifests, workflows and migrations are unchanged.
@@ -199,8 +221,11 @@ Contract profiles 1 to 5, recording versions, observation kinds, the adapter pro
 - The adapter's isolation read set, seccomp policy, request allowlist and forbidden segments are unchanged. G13-F1 turns an exception into a typed gap without echoing the token (the gap is a fixed code).
 - G13-F2 removes a path by which a malformed `continue` value made a partial list look like a complete inventory, which could later be read as deletions.
 - Residual: the physical copy could drift. Mitigated by the byte-identity test in the required `offline-checks` job; the copy has no imports, so it cannot reach anything the source cannot.
-- Residual: G13-F3 (collector crash on a list-valued UID) remains; impact is a failed collection run on a hostile or broken API server, not data exposure.
-- Residual: PD-1 to PD-7 remain different between the two sides.
+- G13-F3 corrected: the collector no longer raises on a malformed UID, and no longer reports a list with a numeric or boolean UID as consistent.
+- Residual: G13-F5 (app-layer recording reader raises on a list- or object-valued UID in a hand-made or altered recording file) remains; impact is a failed load, not data exposure.
+- G13-GPT-001 corrected: a resourceVersion can no longer end or relist a watch by its spelling.
+- PD-7 corrected for the listed ambiguities; the adapter's decoder is still not the canonical profile (it cannot import it).
+- Residual: PD-1 to PD-6 remain different between the two sides.
 - Residual (unchanged): G13 is open, so real Kubernetes adapter integration stays blocked.
 - No High or Critical risk is accepted. This is not a security acceptance.
 
@@ -218,5 +243,79 @@ Owner decisions requested:
 2. Decide how the blocked recording half of G13 is to be pursued: a separate GO that authorizes the security-boundary and protocol changes in [§7](#g13-recordings) (Events type, `log` and `configmaps` requests, probes, decimal RV comparison, a collector-compatible projection), or another course the owner sets. The criterion itself is the owner's; it is not reinterpreted here.
 3. Authorize, or not, correcting G13-F3 in the collector (crash to a typed `invalid` outcome), which changes collector-observable behaviour on hostile input.
 4. Keep or converge each of PD-1 to PD-7.
+5. Authorize, or not, correcting G13-F5 in the app-layer recording reader.
+
+Disposition at the corrections GO: decision 1 accepted for the extracted primitives only; decision 3 authorized and done (G13-F3); PD-7 corrected (§12); PD-1 to PD-6 preserved as caller-specific behaviour, not formally accepted, with implications recorded at their receiving gates in §12; decisions 2, 4 (beyond PD-7) and 5 remain open; decision 2 has a design-only options record.
 
 Remaining gates: G1, G3 to G12 unchanged; G13 open as above. G11 (durable assignments, lease-generation fencing, duplicate-result semantics, restart recovery) before non-loopback agent activation and G12 (distributed concurrency limits, durable accepted scheduling requests) before production scheduling are unchanged.
+
+## <a id="g13-corrections"></a>12. Corrections GO (reviewed head `201def8`)
+
+Synthetic only; every reproduction ran on `72193a6` (a separate worktree) and on `201def8` with identical results, then on the corrected head.
+
+### 12.1 G13-GPT-001: resourceVersion versus control flow (adapter)
+
+`continuity.Acquirer._event` returned `"end"`, `"relist"` or a resourceVersion as one value. `_watch_once` tested that value for the two words before treating it as a resourceVersion. `RQ.OPAQUE_RV` (`[A-Za-z0-9._~-]{1,128}`) accepts both words, so a valid opaque resourceVersion could steer the stream. Reproduced through `A.acquire` on both baselines:
+
+| Input | Before | After |
+|---|---|---|
+| BOOKMARK rv `end`, then ADDED | stream ended; the next watch was never requested; coverage `full_scan`; no change | resumes from `end`; `event_continuity`; the ADDED is an observed change |
+| BOOKMARK rv `relist` | spurious relist; `continuity_gap` and `resource_type_unsupported` gaps | no relist, no gap |
+| ADDED rv `end` | change recorded, then the watch ended silently with no gap | change recorded, watch resumes |
+| MODIFIED rv `relist` | spurious relist and gaps | no relist |
+| genuine ERROR 410, HTTP 410, ordering anomaly, 403, 500, malformed line, window deadline | relist / end as designed | unchanged |
+
+Correction: `_event` returns a frozen `_Applied(control, resource_version)`; control outcomes are only ever produced by the genuine conditions. resourceVersion syntax and opaque semantics are unchanged; no valid resourceVersion is restricted. The characterization harness maps `_Applied` back to the pinned value, and no expected row changed. The 14 tests in `test_g13_rv_control_separation.py`: on `72193a6`, 5 fail and 1 errors (the `_Applied` type test); the 8 genuine-control tests pass on both.
+
+### 12.2 G13-F3: malformed collector item UID
+
+`collect_list` passed any non-null UID to `ListAttempt.first_sighting`, a set membership test.
+
+| UID | Before (both baselines) | After |
+|---|---|---|
+| list, object | `TypeError: unhashable type` out of `collect_list` (`first_sighting` ← `collect_list`); in watch mode the first list left **no** list or end entry, and a relist was not recorded | `invalid` / `item_uid_invalid`, no items, no collection resourceVersion |
+| integer, boolean, `0`, `false` | dropped by the projection; list reported `consistent` (a false completeness claim for that item's identity); `1` and `True` collided as `item_duplicate` | `invalid` / `item_uid_invalid` |
+| float | `body_not_strict_json` (canonical decoder) | unchanged |
+| missing, null | `consistent`, item kept (PD-3) | unchanged |
+| valid; valid duplicate | `consistent`; `item_duplicate` | unchanged |
+
+Watch events were not affected (event projection drops non-string UIDs without hashing). Diagnostics carry the fixed code only; `test_recording_and_report_carry_the_code_and_never_the_value` checks that a planted value appears in no output file. The 147-file deterministic collector output is unchanged ([§8.2](#g13-verification)). The characterization row `test_uid_that_is_not_hashable` now pins the corrected value and keeps the baseline in its docstring. On `72193a6` the new suite gives 13 failures and 4 errors; the unchanged-behaviour cases pass on both.
+
+Beyond the recorded reproduction: **G13-F5**. `app/k8s_recording._load_response` has the same unhashable-UID crash for a list- or object-valued UID in a recording response file. Integer, boolean and null load. It is not corrected (app layer, outside the authorized correction) and is pinned by `test_g13_recording_reader_uid.py`.
+
+### 12.3 PD-7: JSON evidence integrity
+
+Each crafted input was sent through the adapter's real path (`A.acquire` with the fixture transport), encoded as the adapter encodes its result, and decoded by the host (`protocol_v2.decode_result`, which uses the canonical decoder).
+
+| Input | Collector (`canonical.loads`) | Adapter before | Adapter after |
+|---|---|---|---|
+| Duplicate key in an item (`uid`, `namespace`, `resourceVersion`, `nodeName`) | rejected | **last value projected and published** and accepted by the host (for example `uid-2` instead of `uid-1`; `999` instead of `1000`; `node-2`), except a later wrong namespace, which the namespace check caught | `invalid_response`, nothing published |
+| Duplicate page `kind`, page `resourceVersion`, `items` | rejected | last value used | `invalid_response` |
+| Duplicate key in a watch line (`type`, object `uid` or `resourceVersion`, BOOKMARK `resourceVersion`, ERROR `code`) | rejected (`invalid_line`) | last value applied (a duplicate ERROR code took the last code) | `invalid_response` for the stream |
+| `NaN`, `Infinity`, `-Infinity` | rejected | accepted; dropped by the projection in integer fields, ignored elsewhere | `invalid_response` |
+| Escaped lone surrogate | rejected | decoded, then `UnicodeEncodeError` out of `encode`: the whole adapter run failed | `invalid_response` for that request |
+| Invalid UTF-8, malformed JSON | rejected | `invalid_response` | unchanged |
+| Nesting | rejected over the profile depth | bounded by `RecursionError` → `invalid_response`; deep nesting in an ignored field is accepted | unchanged |
+| Unexpected arrays or scalars (`metadata` array, `items` object) | `list_shape_invalid` | `invalid_response` (shared page shape) | unchanged |
+| Fractions, oversized integers, booleans in integer fields | floats rejected; integer range bounded | decoded; the projection drops them (`fields_dropped`) | unchanged |
+| Oversized page or watch line | `page_too_large` / line bound | `limit_reached` / line bound | unchanged |
+| Ambiguous UID or resourceVersion values | collector rules | shared and adapter rules (F2, F3 analogues already typed) | unchanged apart from duplicates |
+
+Correction: `continuity._strict_loads` uses stdlib `json` only, with an `object_pairs_hook` that refuses duplicate keys at any depth, a `parse_constant` that refuses `NaN` and `Infinity`, and a check that the decoded value is encodable as UTF-8 (lone surrogates). It is not the canonical profile, which the isolated adapter cannot import, and it adds no dependency. Size bounds, nesting behaviour and typed errors are unchanged. These inputs are not valid JSON, or not unambiguous JSON (RFC 8259 §4: names SHOULD be unique), so valid inputs do not change. The test cases for valid inputs and numbers pass on `72193a6` and on the corrected head, and the ms05 (169), g13, adapter and parity suites pass unchanged. No protocol or security-boundary change was needed. The job document the adapter reads from the host (`k8s_core_adapter.py`) is produced by the host in canonical form and is out of PD-7 scope.
+
+### 12.4 PD-1 to PD-6: preserved, implications at receiving gates
+
+Preserved as caller-specific behaviour, **not** formally accepted; the four intentional divergences and the ten parity tests are unchanged.
+
+| PD | Implication | Receiving gate |
+|---|---|---|
+| PD-1 | A 410 on a first page is a restart for the collector and `api_unavailable` for the adapter; the adapter can under-report a recoverable expiry | G13 closure review; G1 (real clusters, where compaction makes 410 common) |
+| PD-2 | Collection resourceVersions accepted by one side are refused by the other (space, over 128 characters) | G3 (other Kubernetes versions) and G1 |
+| PD-3 | An item without a UID, or outside the namespace, is kept by the collector and fails the adapter's list | G13 closure review; ING-004 recording decision ([options record](g13-recording-options.md)) |
+| PD-4 | Watch 5xx, 404 and 429 reconnect in the collector and end (or wait for Retry-After) in the adapter | G9 (watch scheduling) and G10 (Retry-After transport) |
+| PD-5 | Non-410/401/403 ERROR events are `unavailable` in the collector and `invalid_response` in the adapter | G13 closure review |
+| PD-6 | Decimal order in the collector vs opaque resourceVersions in the adapter | B-RV, owner decision 2 ([options record](g13-recording-options.md)) |
+
+### 12.5 Recording compatibility
+
+Design only: [g13-recording-options.md](g13-recording-options.md). It recommends Option C (historical replay) as a criterion decision for the owner: it is not adopted, and adopting it needs an ING-004 revision. If the criterion is kept as written, Option B is the fallback. The ING-004 criterion is unchanged.
