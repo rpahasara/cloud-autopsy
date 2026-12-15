@@ -3,10 +3,10 @@
 One implementation of the acquisition rules that the legacy collector (``collector/client.py``,
 ``collector/watch.py``) and the CA-MS-05 adapter (``worker/adapters/k8s_adapter/continuity.py``) apply in the
 same way. Every function is deterministic and works on already decoded values; nothing here performs a request,
-reads a clock, a file, the environment, a credential or a kubeconfig, or touches a database. Each function
-returns a neutral code; each caller maps it to its own vocabulary (for example ``denied`` becomes the
-collector's ``denied`` and the adapter's ``permission_denied``), so neither caller's recorded or reported values
-change.
+reads a clock, a file, the environment, a credential or a cluster configuration file, or touches a database.
+Each function returns a neutral code; each caller maps it to its own vocabulary (for example ``denied`` becomes
+the collector's ``denied`` and the adapter's ``permission_denied``), so neither caller's recorded or reported
+values change.
 
 Rules owned here:
 
