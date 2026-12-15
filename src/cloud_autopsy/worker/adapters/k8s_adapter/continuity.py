@@ -104,11 +104,44 @@ def _retry_after_ms(headers, limits):
     return 1000  # absent or an HTTP-date: a bounded default; HTTP-dates are not parsed (no clock trust)
 
 
+class _Ambiguous(ValueError):
+    """JSON text that is not one unambiguous value (PD-7)."""
+
+
+def _unique_pairs(pairs):
+    out = {}
+    for key, value in pairs:
+        if key in out:
+            raise _Ambiguous("duplicate object key")
+        out[key] = value
+    return out
+
+
+def _no_constant(_name):
+    raise _Ambiguous("NaN or Infinity")
+
+
+def _strict_loads(data):
+    """Decode one API response or watch line (PD-7). Refused (``ValueError``): invalid UTF-8, malformed JSON,
+    excessive nesting, a duplicate object key at any depth (the value would otherwise be whichever came last,
+    and another reader may take the first), ``NaN`` / ``Infinity`` (not JSON), and an escaped lone surrogate
+    (not a Unicode scalar value; it made the result unencodable). Numbers, including fractions, are accepted as
+    before; the projection keeps only the scalar types it lists. This is not the contracts package's canonical
+    profile, which the isolated adapter cannot import."""
+    text = bytes(data).decode("utf-8")
+    doc = json.loads(text, object_pairs_hook=_unique_pairs, parse_constant=_no_constant)
+    try:
+        json.dumps(doc, ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError:
+        raise _Ambiguous("lone surrogate") from None
+    return doc
+
+
 def _decode(body, limit):
     if not isinstance(body, (bytes, bytearray)) or len(body) > limit:
         return None, "limit_reached"
     try:
-        doc = json.loads(bytes(body).decode("utf-8"))
+        doc = _strict_loads(body)
     except (UnicodeDecodeError, ValueError, RecursionError):
         return None, "invalid_response"
     return (doc, None) if isinstance(doc, dict) else (None, "invalid_response")
@@ -372,7 +405,7 @@ class Acquirer:
         """Apply one watch line. Returns an ``_Applied``: a control outcome ("relist" or "end") **or** the
         resourceVersion the watch may resume from, never one value standing for both (G13-GPT-001)."""
         try:
-            event = json.loads(bytes(line).decode("utf-8"))
+            event = _strict_loads(line)
         except (UnicodeDecodeError, ValueError, RecursionError):
             stream.gap("invalid_response")
             return _END
