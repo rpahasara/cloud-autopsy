@@ -168,7 +168,10 @@ def _accept_object(spec, namespace, obj, counts):
 
 
 def _rv(obj):
-    value = obj.get("metadata", {}).get("resourceVersion")
+    """The object's opaque resourceVersion, or None. ``metadata`` that is not an object (a BOOKMARK is not
+    projected, so its shape is unchecked until here) is None as well, never an exception (G13-GPT-002)."""
+    meta = obj.get("metadata") if isinstance(obj, dict) else None
+    value = meta.get("resourceVersion") if isinstance(meta, dict) else None
     return value if isinstance(value, str) and RQ.OPAQUE_RV.fullmatch(value) else None
 
 
