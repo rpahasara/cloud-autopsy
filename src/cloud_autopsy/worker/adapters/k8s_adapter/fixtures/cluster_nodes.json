@@ -1,0 +1,80 @@
+{
+ "description": "Cluster-scoped Node inventory under an explicit cluster-scope grant.",
+ "fixture_id": "cluster_nodes",
+ "fixture_version": "ca-k8s-fixture/0.1",
+ "responses": {
+  "/api/v1/nodes?limit=100": [
+   {
+    "body": {
+     "apiVersion": "v1",
+     "items": [
+      {
+       "apiVersion": "v1",
+       "kind": "Node",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "labels": {
+         "kubernetes.io/hostname": "node-1"
+        },
+        "name": "node-1",
+        "resourceVersion": "500",
+        "uid": "uid-node-cluster-node-1"
+       },
+       "spec": {
+        "unschedulable": false
+       },
+       "status": {
+        "conditions": [
+         {
+          "status": "True",
+          "type": "Ready"
+         }
+        ],
+        "nodeInfo": {
+         "architecture": "amd64",
+         "kubeletVersion": "v1.37.0",
+         "operatingSystem": "linux"
+        }
+       }
+      },
+      {
+       "apiVersion": "v1",
+       "kind": "Node",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "labels": {
+         "kubernetes.io/hostname": "node-2"
+        },
+        "name": "node-2",
+        "resourceVersion": "500",
+        "uid": "uid-node-cluster-node-2"
+       },
+       "spec": {
+        "unschedulable": false
+       },
+       "status": {
+        "conditions": [
+         {
+          "status": "True",
+          "type": "Ready"
+         }
+        ],
+        "nodeInfo": {
+         "architecture": "amd64",
+         "kubeletVersion": "v1.37.0",
+         "operatingSystem": "linux"
+        }
+       }
+      }
+     ],
+     "kind": "NodeList",
+     "metadata": {
+      "resourceVersion": "500"
+     }
+    },
+    "status": 200
+   }
+  ]
+ },
+ "synthetic": true
+}

@@ -1,5 +1,7 @@
 # CA-MS-04 Security and supply-chain foundation: implementation record
 
+**Update (2026-12-13): INTEGRATED AND TIER 1 INTERNAL ENGINEERING COMPLETED ([§20](#integration)).** The status lines below are kept as written on the dates they carry; where they say "draft", "not integrated" or "accepted in principle", §20 supersedes them. Formal security acceptance, Tier 2 and Tier 3 remain outstanding.
+
 **Update (2026-12-13): owner dispositions recorded ([owner dispositions](owner-dispositions.md), [§19](#owner-dispositions)). The CA-MS-04 Tier 1 engineering scope is accepted in principle, subject to final controlled integration and post-integration verification. Not integrated; not completed; no security acceptance.**
 
 **Status (kept as written): IMPLEMENTATION IN PROGRESS ON A DRAFT BRANCH; NOT INTEGRATED; NOT ACCEPTED.** Prepared for final controlled integration review: see the [exit matrix](exit-matrix.md). This is synthetic-only internal engineering at F-2 Tier 1. The four statuses are kept apart and none implies another:
@@ -439,3 +441,15 @@ The documentation-only commit that adds this section, and the full manual `workf
 | Statuses | 1. Internal engineering completion: accepted in principle, not completed.<br>2. Formal security acceptance: outstanding.<br>3. Real infrastructure authorization: not authorized.<br>4. External deployment authorization: not authorized ([owner dispositions §1](owner-dispositions.md#statuses)) |
 | Final matrix | [Exit matrix §9](exit-matrix.md#final) |
 | Not done | No High or Critical residual risk accepted; S-03-01 to S-03-12 open; no specialist appointed; X-1 to X-6 not executed; no runtime dependency admitted; no real infrastructure; CA-MS-05 not started; no implementation expansion. This GO changes documentation only. Code, tests, migrations `0001`–`0014`, contracts, rule profiles, engine and workflows are unchanged |
+
+## <a id="integration"></a>20. Controlled integration and Tier 1 completion (GO 2026-12-13)
+
+| Field | Value |
+|---|---|
+| Authorization | Owner's "GO — CA-MS-04 controlled integration and Tier 1 engineering acceptance", 2026-12-13 |
+| Integration | PR #59 integrated on 2026-12-13 (normal merge commit `0f877e6`, parents `b1c6d64` and `321d124`; tags `ca/pr-59-321d124` and `ca/main-before-integration-b1c6d64`; push run 49124447462: offline-checks, db-integration with 233 PostgreSQL tests and advisory-evidence passed; the six PR-only jobs were skipped on push and are not counted as passed); backup bundle `cloud-autopsy-before-pr59-integration-20261213-202512.bundle` |
+| Frozen | Migrations 0012, 0013 and 0014 (SHA-256 `d64d45da…2d40`, `2131ad67…dc15`, `96b443c8…5037`) |
+| Dispositions | The six owner dispositions D1 to D6 of 2026-12-13 ([owner dispositions](owner-dispositions.md)) |
+| Statuses | 1. Internal engineering completion: **completed (Tier 1)**.<br>2. Formal security acceptance: outstanding.<br>3. Real infrastructure authorization: not authorized; D-01 is a mandatory blocker.<br>4. External deployment authorization: not authorized |
+| Retained | AC-1/AT-23 before CA-REL-0 acceptance, AC-2, AC-6, P11, D-01, D-02 to D-05, data classification beyond `synthetic`, CA-DEC-005, S-03-01 to S-03-12. No High or Critical risk accepted |
+| Recorded | 2026-12-14, in the CA-MS-05 documentation update ([CA-MS-05 record](../ca-ms-05/README.md)) |

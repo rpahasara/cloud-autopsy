@@ -1,0 +1,102 @@
+# CA-MS-05 (separately identified fixture manifest; applied only by the k8s-adapter-kind job).
+# Synthetic workloads of every CA-MS-05 namespaced core type in ca-ms05-a (see
+# docs/platform/ca-ms-05/kind-approval-request.md). Digest-pinned pause image already in the inventory.
+# PLANTED-* values are synthetic canaries: the adapter's projections must never carry them (an annotation,
+# an environment variable, a Secret and a ConfigMap value); the kind test fails if any appears in a result.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: web, namespace: ca-ms05-a, labels: {app: web}, annotations: {ca-ms05/planted: PLANTED-ANNOTATION-ms05}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: web}}
+  template:
+    metadata: {labels: {app: web}, annotations: {ca-ms05/planted: PLANTED-ANNOTATION-ms05}}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: pause
+          image: "registry.k8s.io/pause:3.9@sha256:7031c1b283388d2c2e09b57badb803c05ebed362dc88d84b480cc47f72a21097"
+          env: [{name: CA_MS05_PLANTED, value: PLANTED-ENV-VALUE-ms05}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: web, namespace: ca-ms05-a}
+spec:
+  selector: {app: web}
+  ports: [{name: http, port: 80, targetPort: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: web, namespace: ca-ms05-a}
+spec:
+  rules:
+    - host: web.example.invalid
+      http:
+        paths:
+          - {path: /, pathType: Prefix, backend: {service: {name: web, port: {number: 80}}}}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: {name: web, namespace: ca-ms05-a}
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: web}
+  minReplicas: 1
+  maxReplicas: 2
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: cache, namespace: ca-ms05-a}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 16Mi}}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: db, namespace: ca-ms05-a}
+spec:
+  replicas: 1
+  serviceName: db
+  selector: {matchLabels: {app: db}}
+  template:
+    metadata: {labels: {app: db}}
+    spec:
+      automountServiceAccountToken: false
+      volumes: [{name: cache, persistentVolumeClaim: {claimName: cache}}]
+      containers:
+        - name: pause
+          image: "registry.k8s.io/pause:3.9@sha256:7031c1b283388d2c2e09b57badb803c05ebed362dc88d84b480cc47f72a21097"
+          volumeMounts: [{name: cache, mountPath: /cache}]
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: {name: agent, namespace: ca-ms05-a}
+spec:
+  selector: {matchLabels: {app: agent}}
+  template:
+    metadata: {labels: {app: agent}}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - {name: pause, image: "registry.k8s.io/pause:3.9@sha256:7031c1b283388d2c2e09b57badb803c05ebed362dc88d84b480cc47f72a21097"}
+---
+apiVersion: batch/v1
+kind: Job
+metadata: {name: nightly, namespace: ca-ms05-a}
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      containers:
+        - {name: pause, image: "registry.k8s.io/pause:3.9@sha256:7031c1b283388d2c2e09b57badb803c05ebed362dc88d84b480cc47f72a21097", command: ["/pause"], args: []}
+---
+apiVersion: v1
+kind: Secret
+metadata: {name: planted, namespace: ca-ms05-a}
+stringData: {value: PLANTED-SECRET-VALUE-ms05}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: planted, namespace: ca-ms05-a}
+data: {value: PLANTED-CONFIG-VALUE-ms05}

@@ -461,7 +461,9 @@ Evidence for the CA-MS-03 features, integrated by PR #57 (merge commit `b71e41c`
 
 No CA-MS-04 acceptance criterion is met. The proposed mapping of work packages P0 to P12 to the CA-MS-04 features, requirements, risks, decisions and acceptance criteria is in the [CA-MS-04 plan](../platform/ca-ms-04/implementation-plan.md#packages), and the proposed adversarial tests are in its [test plan](../platform/ca-ms-04/implementation-plan.md#test-plan). PSEC-001 ("reviewed by the named security reviewer") is not met by the AI-assisted review CA-AIR-001. Under F-2 (approved with amendments, not yet effective), CA-MS-04 statuses are kept separate: internal engineering completed, security acceptance outstanding, real infrastructure integration authorized, external deployment authorized.
 
-## <a id="ca-ms-04-evidence"></a>8. CA-MS-04 implementation evidence (draft PR #59, not integrated)
+## <a id="ca-ms-04-evidence"></a>8. CA-MS-04 implementation evidence (integrated by PR #59, `0f877e6`, 2026-12-13)
+
+**Update (2026-12-14).** CA-MS-04 was integrated on 2026-12-13 and its Tier 1 internal engineering is completed under the owner dispositions; the mapping below is unchanged. No criterion is specialist-accepted ([record §20](../platform/ca-ms-04/implementation-record.md#integration)).
 
 The work-package-to-test mapping, the 25-finding and CA4-OBS-01 reconciliation and each acceptance-test result are in the [CA-MS-04 implementation record](../platform/ca-ms-04/implementation-record.md). Internal verification only: no CA-MS-04 acceptance criterion is specialist-accepted or owner-accepted. The owner's dispositions of 2026-12-13 and the receiving gate of each unmet criterion are in the [owner dispositions](../platform/ca-ms-04/owner-dispositions.md#dispositions) and the [final acceptance matrix](../platform/ca-ms-04/exit-matrix.md#final). The Tier 1 scope is accepted in principle, subject to final controlled integration; no criterion is marked met by a disposition.
 
@@ -475,3 +477,15 @@ The work-package-to-test mapping, the 25-finding and CA4-OBS-01 reconciliation a
 | CA-FEAT-PSEC-001 | [Threat model](../platform/ca-ms-04/threat-model.md), active for internal use; not reviewed → D3: formal security acceptance |
 | CA-FEAT-PSEC-005 | [Draft process](../platform/ca-ms-04/vulnerability-disclosure-process.md) → D4: X-1 |
 | CA-FEAT-ING-003 (deferred scope) | AT-09 to AT-14, AT-31 (`tests/app/test_ca_ms04_p3_p4.py`, `tests/integration/test_ca_ms04_descriptor_db.py`) → D5: D-01 blocks every Tier 2 and Tier 3 authorization |
+
+## <a id="ca-ms-05-evidence"></a>9. CA-MS-05 implementation evidence (draft PR #60, pending integration)
+
+Internal verification only, synthetic data only. Criteria are those of §2; what Tier 1 cannot complete has a receiving gate in the [CA-MS-05 record](../platform/ca-ms-05/README.md#gates).
+
+| Feature | Evidence | Against the §2 criterion |
+|---|---|---|
+| CA-FEAT-ING-004 | `tests/app/test_ca_ms05_protocol.py`, `test_ca_ms05_k8s_adapter.py`, `test_ca_ms05_runtime_security.py`, `test_ca_ms05_acquisition_parity.py`; `tests/integration/test_ca_ms05_db.py` (job processing, retry budgets); `tests/kind/ca_ms05_kind.py` (adapter path on kind); existing kind jobs on the PR | Partial (Partially implemented): existing kind jobs and recordings 0.1 to 0.8 unchanged, but produced by the unchanged collector, not through the adapter; deferred-scope proposal ([§16](../platform/ca-ms-05/README.md#gpt-005)) |
+| CA-FEAT-ING-005 | `test_ca_ms05_k8s_adapter.py`, `test_ca_ms05_continuity.py`, `test_ca_ms05_relationships.py`; recorded fixtures (`tools/k8s_fixtures.py`); `k8s-adapter-kind` (`tests/kind/ca_ms05_kind.py`: inventory, observed changes, relationships, empty versus missing coverage, Nodes grant, real-token 403s with positive controls) | Internally verified within the approved fixture and disposable-cluster scope (owner, 2026-12-14): core types at C1 to C3 disposable-cluster verified on kind v1.37.0 (G2 satisfied for that scope only); the criterion's "supported versions" beyond v1.37.0 and real clusters outstanding (G1, G3); no Secrets |
+| CA-FEAT-ING-006 | `tests/app/test_ca_ms05_agent.py` (no listener, mTLS, rogue CA, canary, assignment checks, typed refusals, gateway ownership and bounds) | Partial: no listening port verified; mTLS enrolment, signed binary and a durable gateway outstanding (G4, G5, G11) |
+| CA-FEAT-ING-019 | `tests/app/test_ca_ms05_scheduler.py`, `test_ca_ms05_retry.py`; `tests/integration/test_ca_ms05_db.py` (enqueue correctness, targeted backpressure, retry budgets, Retry-After, fairness, crash, concurrency) | Internally verified within the approved single-process scheduling and PostgreSQL scope (owner, 2026-12-14; final retry-admission check done): V1, V2 on synthetic load, in-process limits; production-scale load, distributed limits and durable accepted requests outstanding (G6, G12) |
+| CA-FEAT-URM-003 (contribution) | `test_ca_ms05_continuity.py` (deletion, re-creation with a new UID, gaps never imply deletion) | Contribution only; URM-003 stays with its own milestone |

@@ -1,0 +1,225 @@
+{
+ "contract_version": "ca-adapter-protocol/0.2",
+ "kind": "adapter-manifest",
+ "adapter_id": "k8s-core",
+ "adapter_version": "0.1.0",
+ "provider": "k8s",
+ "partitions": [
+  "fixture-synthetic",
+  "kind-synthetic"
+ ],
+ "registry": {
+  "registry_id": "k8s-core-registry",
+  "registry_digest": "ca-jcs-profile-sha256/0.1-provisional:5233684fde444d663d8fc2679e00619885011e1326d272809ceab58a3903f936"
+ },
+ "resource_types": [
+  "k8s.apps.daemonSet",
+  "k8s.apps.deployment",
+  "k8s.apps.replicaSet",
+  "k8s.apps.statefulSet",
+  "k8s.autoscaling.horizontalPodAutoscaler",
+  "k8s.batch.job",
+  "k8s.core.node",
+  "k8s.core.persistentVolumeClaim",
+  "k8s.core.pod",
+  "k8s.core.service",
+  "k8s.networking.ingress"
+ ],
+ "operations": [
+  "k8s.list_daemonsets",
+  "k8s.list_deployments",
+  "k8s.list_horizontalpodautoscalers",
+  "k8s.list_ingresses",
+  "k8s.list_jobs",
+  "k8s.list_nodes",
+  "k8s.list_persistentvolumeclaims",
+  "k8s.list_pods",
+  "k8s.list_replicasets",
+  "k8s.list_services",
+  "k8s.list_statefulsets",
+  "k8s.watch_daemonsets",
+  "k8s.watch_deployments",
+  "k8s.watch_horizontalpodautoscalers",
+  "k8s.watch_ingresses",
+  "k8s.watch_jobs",
+  "k8s.watch_nodes",
+  "k8s.watch_persistentvolumeclaims",
+  "k8s.watch_pods",
+  "k8s.watch_replicasets",
+  "k8s.watch_services",
+  "k8s.watch_statefulsets"
+ ],
+ "required_permissions": [
+  "k8s:list:daemonsets.apps",
+  "k8s:list:deployments.apps",
+  "k8s:list:horizontalpodautoscalers.autoscaling",
+  "k8s:list:ingresses.networking.k8s.io",
+  "k8s:list:jobs.batch",
+  "k8s:list:nodes",
+  "k8s:list:persistentvolumeclaims",
+  "k8s:list:pods",
+  "k8s:list:replicasets.apps",
+  "k8s:list:services",
+  "k8s:list:statefulsets.apps",
+  "k8s:watch:daemonsets.apps",
+  "k8s:watch:deployments.apps",
+  "k8s:watch:horizontalpodautoscalers.autoscaling",
+  "k8s:watch:ingresses.networking.k8s.io",
+  "k8s:watch:jobs.batch",
+  "k8s:watch:nodes",
+  "k8s:watch:persistentvolumeclaims",
+  "k8s:watch:pods",
+  "k8s:watch:replicasets.apps",
+  "k8s:watch:services",
+  "k8s:watch:statefulsets.apps"
+ ],
+ "event_sources": [
+  "k8s.watch_daemonsets",
+  "k8s.watch_deployments",
+  "k8s.watch_horizontalpodautoscalers",
+  "k8s.watch_ingresses",
+  "k8s.watch_jobs",
+  "k8s.watch_nodes",
+  "k8s.watch_persistentvolumeclaims",
+  "k8s.watch_pods",
+  "k8s.watch_replicasets",
+  "k8s.watch_services",
+  "k8s.watch_statefulsets"
+ ],
+ "limits": {
+  "max_resources": 5000,
+  "max_output_bytes": 1048576,
+  "max_runtime_ms": 120000
+ },
+ "sensitive_fields": [
+  "k8s.apps.daemonSet#metadata.annotations",
+  "k8s.apps.daemonSet#metadata.managedFields",
+  "k8s.apps.daemonSet#spec.template.metadata.annotations",
+  "k8s.apps.daemonSet#spec.template.spec.containers",
+  "k8s.apps.daemonSet#spec.template.spec.initContainers",
+  "k8s.apps.deployment#metadata.annotations",
+  "k8s.apps.deployment#metadata.managedFields",
+  "k8s.apps.deployment#spec.template.metadata.annotations",
+  "k8s.apps.deployment#spec.template.spec.containers",
+  "k8s.apps.deployment#spec.template.spec.initContainers",
+  "k8s.apps.replicaSet#metadata.annotations",
+  "k8s.apps.replicaSet#metadata.managedFields",
+  "k8s.apps.replicaSet#spec.template.metadata.annotations",
+  "k8s.apps.replicaSet#spec.template.spec.containers",
+  "k8s.apps.replicaSet#spec.template.spec.initContainers",
+  "k8s.apps.statefulSet#metadata.annotations",
+  "k8s.apps.statefulSet#metadata.managedFields",
+  "k8s.apps.statefulSet#spec.template.metadata.annotations",
+  "k8s.apps.statefulSet#spec.template.spec.containers",
+  "k8s.apps.statefulSet#spec.template.spec.initContainers",
+  "k8s.autoscaling.horizontalPodAutoscaler#metadata.annotations",
+  "k8s.autoscaling.horizontalPodAutoscaler#metadata.managedFields",
+  "k8s.batch.job#metadata.annotations",
+  "k8s.batch.job#metadata.managedFields",
+  "k8s.batch.job#spec.template.metadata.annotations",
+  "k8s.batch.job#spec.template.spec.containers",
+  "k8s.batch.job#spec.template.spec.initContainers",
+  "k8s.core.node#metadata.annotations",
+  "k8s.core.node#metadata.managedFields",
+  "k8s.core.node#spec.podCIDR",
+  "k8s.core.node#spec.podCIDRs",
+  "k8s.core.node#status.addresses",
+  "k8s.core.node#status.images",
+  "k8s.core.persistentVolumeClaim#metadata.annotations",
+  "k8s.core.persistentVolumeClaim#metadata.managedFields",
+  "k8s.core.pod#metadata.annotations",
+  "k8s.core.pod#metadata.managedFields",
+  "k8s.core.pod#spec.containers",
+  "k8s.core.pod#spec.ephemeralContainers",
+  "k8s.core.pod#spec.initContainers",
+  "k8s.core.pod#status.hostIP",
+  "k8s.core.pod#status.podIP",
+  "k8s.core.pod#status.podIPs",
+  "k8s.core.service#metadata.annotations",
+  "k8s.core.service#metadata.managedFields",
+  "k8s.core.service#spec.clusterIP",
+  "k8s.core.service#spec.clusterIPs",
+  "k8s.core.service#spec.externalIPs",
+  "k8s.core.service#spec.loadBalancerIP",
+  "k8s.core.service#status.loadBalancer",
+  "k8s.networking.ingress#metadata.annotations",
+  "k8s.networking.ingress#metadata.managedFields",
+  "k8s.networking.ingress#spec.tls",
+  "k8s.networking.ingress#status.loadBalancer"
+ ],
+ "dependencies": [
+  "python-stdlib"
+ ],
+ "acquisition_scopes": [
+  "cluster",
+  "namespaced"
+ ],
+ "operation_permissions": {
+  "k8s.list_daemonsets": [
+   "k8s:list:daemonsets.apps"
+  ],
+  "k8s.list_deployments": [
+   "k8s:list:deployments.apps"
+  ],
+  "k8s.list_horizontalpodautoscalers": [
+   "k8s:list:horizontalpodautoscalers.autoscaling"
+  ],
+  "k8s.list_ingresses": [
+   "k8s:list:ingresses.networking.k8s.io"
+  ],
+  "k8s.list_jobs": [
+   "k8s:list:jobs.batch"
+  ],
+  "k8s.list_nodes": [
+   "k8s:list:nodes"
+  ],
+  "k8s.list_persistentvolumeclaims": [
+   "k8s:list:persistentvolumeclaims"
+  ],
+  "k8s.list_pods": [
+   "k8s:list:pods"
+  ],
+  "k8s.list_replicasets": [
+   "k8s:list:replicasets.apps"
+  ],
+  "k8s.list_services": [
+   "k8s:list:services"
+  ],
+  "k8s.list_statefulsets": [
+   "k8s:list:statefulsets.apps"
+  ],
+  "k8s.watch_daemonsets": [
+   "k8s:watch:daemonsets.apps"
+  ],
+  "k8s.watch_deployments": [
+   "k8s:watch:deployments.apps"
+  ],
+  "k8s.watch_horizontalpodautoscalers": [
+   "k8s:watch:horizontalpodautoscalers.autoscaling"
+  ],
+  "k8s.watch_ingresses": [
+   "k8s:watch:ingresses.networking.k8s.io"
+  ],
+  "k8s.watch_jobs": [
+   "k8s:watch:jobs.batch"
+  ],
+  "k8s.watch_nodes": [
+   "k8s:watch:nodes"
+  ],
+  "k8s.watch_persistentvolumeclaims": [
+   "k8s:watch:persistentvolumeclaims"
+  ],
+  "k8s.watch_pods": [
+   "k8s:watch:pods"
+  ],
+  "k8s.watch_replicasets": [
+   "k8s:watch:replicasets.apps"
+  ],
+  "k8s.watch_services": [
+   "k8s:watch:services"
+  ],
+  "k8s.watch_statefulsets": [
+   "k8s:watch:statefulsets.apps"
+  ]
+ }
+}

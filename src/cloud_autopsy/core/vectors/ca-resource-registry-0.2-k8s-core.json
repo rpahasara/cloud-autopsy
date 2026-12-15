@@ -1,0 +1,810 @@
+{
+ "contract_version": "ca-resource-registry/0.2",
+ "registry_id": "k8s-core-registry",
+ "types": [
+  {
+   "type": "k8s.apps.daemonSet",
+   "provider": "k8s",
+   "native_type": "apps/v1/DaemonSet",
+   "category": "workload",
+   "identity": {
+    "native_id": "metadata.uid",
+    "kind": "immutable",
+    "case": "sensitive",
+    "sub_scope": "metadata.namespace",
+    "generation": null
+   },
+   "native_schema": "k8s:apps/v1#DaemonSet",
+   "normalized_attributes": [
+    {
+     "name": "name",
+     "path": "metadata.name",
+     "type": "string"
+    },
+    {
+     "name": "desired",
+     "path": "status.desiredNumberScheduled",
+     "type": "integer"
+    },
+    {
+     "name": "ready",
+     "path": "status.numberReady",
+     "type": "integer"
+    }
+   ],
+   "sensitive_fields": [
+    {
+     "path": "metadata.annotations",
+     "handling": "drop"
+    },
+    {
+     "path": "metadata.managedFields",
+     "handling": "drop"
+    },
+    {
+     "path": "spec.template.spec.containers",
+     "handling": "drop"
+    },
+    {
+     "path": "spec.template.spec.initContainers",
+     "handling": "drop"
+    },
+    {
+     "path": "spec.template.metadata.annotations",
+     "handling": "drop"
+    }
+   ],
+   "relationships": [
+    {
+     "name": "template_claim",
+     "target": "k8s.core.persistentVolumeClaim",
+     "cardinality": "many"
+    }
+   ],
+   "capabilities": {
+    "declared": [
+     "change_events",
+     "inventory"
+    ]
+   },
+   "acquisition": [
+    "k8s.list_daemonsets",
+    "k8s.watch_daemonsets"
+   ]
+  },
+  {
+   "type": "k8s.apps.deployment",
+   "provider": "k8s",
+   "native_type": "apps/v1/Deployment",
+   "category": "workload",
+   "identity": {
+    "native_id": "metadata.uid",
+    "kind": "immutable",
+    "case": "sensitive",
+    "sub_scope": "metadata.namespace",
+    "generation": null
+   },
+   "native_schema": "k8s:apps/v1#Deployment",
+   "normalized_attributes": [
+    {
+     "name": "name",
+     "path": "metadata.name",
+     "type": "string"
+    },
+    {
+     "name": "replicas",
+     "path": "spec.replicas",
+     "type": "integer"
+    },
+    {
+     "name": "ready_replicas",
+     "path": "status.readyReplicas",
+     "type": "integer"
+    },
+    {
+     "name": "observed_generation",
+     "path": "status.observedGeneration",
+     "type": "integer"
+    }
+   ],
+   "sensitive_fields": [
+    {
+     "path": "metadata.annotations",
+     "handling": "drop"
+    },
+    {
+     "path": "metadata.managedFields",
+     "handling": "drop"
+    },
+    {
+     "path": "spec.template.spec.containers",
+     "handling": "drop"
+    },
+    {
+     "path": "spec.template.spec.initContainers",
+     "handling": "drop"
+    },
+    {
+     "path": "spec.template.metadata.annotations",
+     "handling": "drop"
+    }
+   ],
+   "relationships": [
+    {
+     "name": "template_claim",
+     "target": "k8s.core.persistentVolumeClaim",
+     "cardinality": "many"
+    }
+   ],
+   "capabilities": {
+    "declared": [
+     "change_events",
+     "inventory"
+    ]
+   },
+   "acquisition": [
+    "k8s.list_deployments",
+    "k8s.watch_deployments"
+   ]
+  },
+  {
+   "type": "k8s.apps.replicaSet",
+   "provider": "k8s",
+   "native_type": "apps/v1/ReplicaSet",
+   "category": "workload",
+   "identity": {
+    "native_id": "metadata.uid",
+    "kind": "immutable",
+    "case": "sensitive",
+    "sub_scope": "metadata.namespace",
+    "generation": null
+   },
+   "native_schema": "k8s:apps/v1#ReplicaSet",
+   "normalized_attributes": [
+    {
+     "name": "name",
+     "path": "metadata.name",
+     "type": "string"
+    },
+    {
+     "name": "replicas",
+     "path": "spec.replicas",
+     "type": "integer"
+    },
+    {
+     "name": "ready_replicas",
+     "path": "status.readyReplicas",
+     "type": "integer"
+    }
+   ],
+   "sensitive_fields": [
+    {
+     "path": "metadata.annotations",
+     "handling": "drop"
+    },
+    {
+     "path": "metadata.managedFields",
+     "handling": "drop"
+    },
+    {
+     "path": "spec.template.spec.containers",
+     "handling": "drop"
+    },
+    {
+     "path": "spec.template.spec.initContainers",
+     "handling": "drop"
+    },
+    {
+     "path": "spec.template.metadata.annotations",
+     "handling": "drop"
+    }
+   ],
+   "relationships": [
+    {
+     "name": "owned_by_deployment",
+     "target": "k8s.apps.deployment",
+     "cardinality": "one"
+    }
+   ],
+   "capabilities": {
+    "declared": [
+     "change_events",
+     "inventory"
+    ]
+   },
+   "acquisition": [
+    "k8s.list_replicasets",
+    "k8s.watch_replicasets"
+   ]
+  },
+  {
+   "type": "k8s.apps.statefulSet",
+   "provider": "k8s",
+   "native_type": "apps/v1/StatefulSet",
+   "category": "workload",
+   "identity": {
+    "native_id": "metadata.uid",
+    "kind": "immutable",
+    "case": "sensitive",
+    "sub_scope": "metadata.namespace",
+    "generation": null
+   },
+   "native_schema": "k8s:apps/v1#StatefulSet",
+   "normalized_attributes": [
+    {
+     "name": "name",
+     "path": "metadata.name",
+     "type": "string"
+    },
+    {
+     "name": "replicas",
+     "path": "spec.replicas",
+     "type": "integer"
+    },
+    {
+     "name": "ready_replicas",
+     "path": "status.readyReplicas",
+     "type": "integer"
+    },
+    {
+     "name": "update_revision",
+     "path": "status.updateRevision",
+     "type": "string"
+    }
+   ],
+   "sensitive_fields": [
+    {
+     "path": "metadata.annotations",
+     "handling": "drop"
+    },
+    {
+     "path": "metadata.managedFields",
+     "handling": "drop"
+    },
+    {
+     "path": "spec.template.spec.containers",
+     "handling": "drop"
+    },
+    {
+     "path": "spec.template.spec.initContainers",
+     "handling": "drop"
+    },
+    {
+     "path": "spec.template.metadata.annotations",
+     "handling": "drop"
+    }
+   ],
+   "relationships": [
+    {
+     "name": "template_claim",
+     "target": "k8s.core.persistentVolumeClaim",
+     "cardinality": "many"
+    }
+   ],
+   "capabilities": {
+    "declared": [
+     "change_events",
+     "inventory"
+    ]
+   },
+   "acquisition": [
+    "k8s.list_statefulsets",
+    "k8s.watch_statefulsets"
+   ]
+  },
+  {
+   "type": "k8s.autoscaling.horizontalPodAutoscaler",
+   "provider": "k8s",
+   "native_type": "autoscaling/v2/HorizontalPodAutoscaler",
+   "category": "workload",
+   "identity": {
+    "native_id": "metadata.uid",
+    "kind": "immutable",
+    "case": "sensitive",
+    "sub_scope": "metadata.namespace",
+    "generation": null
+   },
+   "native_schema": "k8s:autoscaling/v2#HorizontalPodAutoscaler",
+   "normalized_attributes": [
+    {
+     "name": "name",
+     "path": "metadata.name",
+     "type": "string"
+    },
+    {
+     "name": "min_replicas",
+     "path": "spec.minReplicas",
+     "type": "integer"
+    },
+    {
+     "name": "max_replicas",
+     "path": "spec.maxReplicas",
+     "type": "integer"
+    },
+    {
+     "name": "current_replicas",
+     "path": "status.currentReplicas",
+     "type": "integer"
+    }
+   ],
+   "sensitive_fields": [
+    {
+     "path": "metadata.annotations",
+     "handling": "drop"
+    },
+    {
+     "path": "metadata.managedFields",
+     "handling": "drop"
+    }
+   ],
+   "relationships": [
+    {
+     "name": "scales_deployment",
+     "target": "k8s.apps.deployment",
+     "cardinality": "one"
+    },
+    {
+     "name": "scales_statefulset",
+     "target": "k8s.apps.statefulSet",
+     "cardinality": "one"
+    },
+    {
+     "name": "scales_replicaset",
+     "target": "k8s.apps.replicaSet",
+     "cardinality": "one"
+    }
+   ],
+   "capabilities": {
+    "declared": [
+     "change_events",
+     "inventory"
+    ]
+   },
+   "acquisition": [
+    "k8s.list_horizontalpodautoscalers",
+    "k8s.watch_horizontalpodautoscalers"
+   ]
+  },
+  {
+   "type": "k8s.batch.job",
+   "provider": "k8s",
+   "native_type": "batch/v1/Job",
+   "category": "workload",
+   "identity": {
+    "native_id": "metadata.uid",
+    "kind": "immutable",
+    "case": "sensitive",
+    "sub_scope": "metadata.namespace",
+    "generation": null
+   },
+   "native_schema": "k8s:batch/v1#Job",
+   "normalized_attributes": [
+    {
+     "name": "name",
+     "path": "metadata.name",
+     "type": "string"
+    },
+    {
+     "name": "active",
+     "path": "status.active",
+     "type": "integer"
+    },
+    {
+     "name": "succeeded",
+     "path": "status.succeeded",
+     "type": "integer"
+    },
+    {
+     "name": "failed",
+     "path": "status.failed",
+     "type": "integer"
+    }
+   ],
+   "sensitive_fields": [
+    {
+     "path": "metadata.annotations",
+     "handling": "drop"
+    },
+    {
+     "path": "metadata.managedFields",
+     "handling": "drop"
+    },
+    {
+     "path": "spec.template.spec.containers",
+     "handling": "drop"
+    },
+    {
+     "path": "spec.template.spec.initContainers",
+     "handling": "drop"
+    },
+    {
+     "path": "spec.template.metadata.annotations",
+     "handling": "drop"
+    }
+   ],
+   "relationships": [
+    {
+     "name": "template_claim",
+     "target": "k8s.core.persistentVolumeClaim",
+     "cardinality": "many"
+    }
+   ],
+   "capabilities": {
+    "declared": [
+     "change_events",
+     "inventory"
+    ]
+   },
+   "acquisition": [
+    "k8s.list_jobs",
+    "k8s.watch_jobs"
+   ]
+  },
+  {
+   "type": "k8s.core.node",
+   "provider": "k8s",
+   "native_type": "v1/Node",
+   "category": "compute",
+   "identity": {
+    "native_id": "metadata.uid",
+    "kind": "immutable",
+    "case": "sensitive",
+    "sub_scope": null,
+    "generation": null
+   },
+   "native_schema": "k8s:core/v1#Node",
+   "normalized_attributes": [
+    {
+     "name": "name",
+     "path": "metadata.name",
+     "type": "string"
+    },
+    {
+     "name": "unschedulable",
+     "path": "spec.unschedulable",
+     "type": "boolean"
+    },
+    {
+     "name": "kubelet_version",
+     "path": "status.nodeInfo.kubeletVersion",
+     "type": "string"
+    }
+   ],
+   "sensitive_fields": [
+    {
+     "path": "metadata.annotations",
+     "handling": "drop"
+    },
+    {
+     "path": "metadata.managedFields",
+     "handling": "drop"
+    },
+    {
+     "path": "status.addresses",
+     "handling": "drop"
+    },
+    {
+     "path": "status.images",
+     "handling": "drop"
+    },
+    {
+     "path": "spec.podCIDR",
+     "handling": "drop"
+    },
+    {
+     "path": "spec.podCIDRs",
+     "handling": "drop"
+    }
+   ],
+   "relationships": [],
+   "capabilities": {
+    "declared": [
+     "change_events",
+     "inventory"
+    ]
+   },
+   "acquisition": [
+    "k8s.list_nodes",
+    "k8s.watch_nodes"
+   ]
+  },
+  {
+   "type": "k8s.core.persistentVolumeClaim",
+   "provider": "k8s",
+   "native_type": "v1/PersistentVolumeClaim",
+   "category": "storage",
+   "identity": {
+    "native_id": "metadata.uid",
+    "kind": "immutable",
+    "case": "sensitive",
+    "sub_scope": "metadata.namespace",
+    "generation": null
+   },
+   "native_schema": "k8s:core/v1#PersistentVolumeClaim",
+   "normalized_attributes": [
+    {
+     "name": "name",
+     "path": "metadata.name",
+     "type": "string"
+    },
+    {
+     "name": "phase",
+     "path": "status.phase",
+     "type": "string"
+    },
+    {
+     "name": "storage_class",
+     "path": "spec.storageClassName",
+     "type": "string"
+    },
+    {
+     "name": "volume_name",
+     "path": "spec.volumeName",
+     "type": "string"
+    }
+   ],
+   "sensitive_fields": [
+    {
+     "path": "metadata.annotations",
+     "handling": "drop"
+    },
+    {
+     "path": "metadata.managedFields",
+     "handling": "drop"
+    }
+   ],
+   "relationships": [],
+   "capabilities": {
+    "declared": [
+     "change_events",
+     "inventory"
+    ]
+   },
+   "acquisition": [
+    "k8s.list_persistentvolumeclaims",
+    "k8s.watch_persistentvolumeclaims"
+   ]
+  },
+  {
+   "type": "k8s.core.pod",
+   "provider": "k8s",
+   "native_type": "v1/Pod",
+   "category": "container",
+   "identity": {
+    "native_id": "metadata.uid",
+    "kind": "immutable",
+    "case": "sensitive",
+    "sub_scope": "metadata.namespace",
+    "generation": null
+   },
+   "native_schema": "k8s:core/v1#Pod",
+   "normalized_attributes": [
+    {
+     "name": "name",
+     "path": "metadata.name",
+     "type": "string"
+    },
+    {
+     "name": "phase",
+     "path": "status.phase",
+     "type": "string"
+    },
+    {
+     "name": "node_name",
+     "path": "spec.nodeName",
+     "type": "string"
+    }
+   ],
+   "sensitive_fields": [
+    {
+     "path": "metadata.annotations",
+     "handling": "drop"
+    },
+    {
+     "path": "metadata.managedFields",
+     "handling": "drop"
+    },
+    {
+     "path": "spec.containers",
+     "handling": "drop"
+    },
+    {
+     "path": "spec.initContainers",
+     "handling": "drop"
+    },
+    {
+     "path": "spec.ephemeralContainers",
+     "handling": "drop"
+    },
+    {
+     "path": "status.podIP",
+     "handling": "drop"
+    },
+    {
+     "path": "status.podIPs",
+     "handling": "drop"
+    },
+    {
+     "path": "status.hostIP",
+     "handling": "drop"
+    }
+   ],
+   "relationships": [
+    {
+     "name": "runs_on",
+     "target": "k8s.core.node",
+     "cardinality": "one"
+    },
+    {
+     "name": "owned_by_replicaset",
+     "target": "k8s.apps.replicaSet",
+     "cardinality": "one"
+    },
+    {
+     "name": "owned_by_statefulset",
+     "target": "k8s.apps.statefulSet",
+     "cardinality": "one"
+    },
+    {
+     "name": "owned_by_daemonset",
+     "target": "k8s.apps.daemonSet",
+     "cardinality": "one"
+    },
+    {
+     "name": "owned_by_job",
+     "target": "k8s.batch.job",
+     "cardinality": "one"
+    },
+    {
+     "name": "mounts_claim",
+     "target": "k8s.core.persistentVolumeClaim",
+     "cardinality": "many"
+    }
+   ],
+   "capabilities": {
+    "declared": [
+     "change_events",
+     "inventory"
+    ]
+   },
+   "acquisition": [
+    "k8s.list_pods",
+    "k8s.watch_pods"
+   ]
+  },
+  {
+   "type": "k8s.core.service",
+   "provider": "k8s",
+   "native_type": "v1/Service",
+   "category": "network",
+   "identity": {
+    "native_id": "metadata.uid",
+    "kind": "immutable",
+    "case": "sensitive",
+    "sub_scope": "metadata.namespace",
+    "generation": null
+   },
+   "native_schema": "k8s:core/v1#Service",
+   "normalized_attributes": [
+    {
+     "name": "name",
+     "path": "metadata.name",
+     "type": "string"
+    },
+    {
+     "name": "service_type",
+     "path": "spec.type",
+     "type": "string"
+    }
+   ],
+   "sensitive_fields": [
+    {
+     "path": "metadata.annotations",
+     "handling": "drop"
+    },
+    {
+     "path": "metadata.managedFields",
+     "handling": "drop"
+    },
+    {
+     "path": "spec.clusterIP",
+     "handling": "drop"
+    },
+    {
+     "path": "spec.clusterIPs",
+     "handling": "drop"
+    },
+    {
+     "path": "spec.externalIPs",
+     "handling": "drop"
+    },
+    {
+     "path": "spec.loadBalancerIP",
+     "handling": "drop"
+    },
+    {
+     "path": "status.loadBalancer",
+     "handling": "drop"
+    }
+   ],
+   "relationships": [
+    {
+     "name": "selects_pods",
+     "target": "k8s.core.pod",
+     "cardinality": "many"
+    }
+   ],
+   "capabilities": {
+    "declared": [
+     "change_events",
+     "inventory"
+    ]
+   },
+   "acquisition": [
+    "k8s.list_services",
+    "k8s.watch_services"
+   ]
+  },
+  {
+   "type": "k8s.networking.ingress",
+   "provider": "k8s",
+   "native_type": "networking.k8s.io/v1/Ingress",
+   "category": "network",
+   "identity": {
+    "native_id": "metadata.uid",
+    "kind": "immutable",
+    "case": "sensitive",
+    "sub_scope": "metadata.namespace",
+    "generation": null
+   },
+   "native_schema": "k8s:networking.k8s.io/v1#Ingress",
+   "normalized_attributes": [
+    {
+     "name": "name",
+     "path": "metadata.name",
+     "type": "string"
+    },
+    {
+     "name": "ingress_class",
+     "path": "spec.ingressClassName",
+     "type": "string"
+    }
+   ],
+   "sensitive_fields": [
+    {
+     "path": "metadata.annotations",
+     "handling": "drop"
+    },
+    {
+     "path": "metadata.managedFields",
+     "handling": "drop"
+    },
+    {
+     "path": "spec.tls",
+     "handling": "drop"
+    },
+    {
+     "path": "status.loadBalancer",
+     "handling": "drop"
+    }
+   ],
+   "relationships": [
+    {
+     "name": "routes_to_service",
+     "target": "k8s.core.service",
+     "cardinality": "many"
+    }
+   ],
+   "capabilities": {
+    "declared": [
+     "change_events",
+     "inventory"
+    ]
+   },
+   "acquisition": [
+    "k8s.list_ingresses",
+    "k8s.watch_ingresses"
+   ]
+  }
+ ]
+}

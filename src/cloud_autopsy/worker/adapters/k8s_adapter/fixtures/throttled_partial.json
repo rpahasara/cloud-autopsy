@@ -1,0 +1,218 @@
+{
+ "description": "team-a pods listed; team-a deployments answer 429 with Retry-After: 5.",
+ "fixture_id": "throttled_partial",
+ "fixture_version": "ca-k8s-fixture/0.1",
+ "responses": {
+  "/api/v1/namespaces/team-a/pods?limit=100": [
+   {
+    "body": {
+     "apiVersion": "v1",
+     "items": [
+      {
+       "apiVersion": "v1",
+       "kind": "Pod",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "labels": {
+         "app": "web"
+        },
+        "name": "web-6d4f-a",
+        "namespace": "team-a",
+        "ownerReferences": [
+         {
+          "apiVersion": "apps/v1",
+          "controller": true,
+          "kind": "ReplicaSet",
+          "name": "web-6d4f",
+          "uid": "uid-replicaset-team-a-web-6d4f"
+         }
+        ],
+        "resourceVersion": "1000",
+        "uid": "uid-pod-team-a-web-6d4f-a"
+       },
+       "spec": {
+        "nodeName": "node-1",
+        "volumes": [
+         {
+          "name": "cache",
+          "persistentVolumeClaim": {
+           "claimName": "cache"
+          }
+         }
+        ]
+       },
+       "status": {
+        "phase": "Running"
+       }
+      },
+      {
+       "apiVersion": "v1",
+       "kind": "Pod",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "labels": {
+         "app": "web"
+        },
+        "name": "web-6d4f-b",
+        "namespace": "team-a",
+        "ownerReferences": [
+         {
+          "apiVersion": "apps/v1",
+          "controller": true,
+          "kind": "ReplicaSet",
+          "name": "web-6d4f",
+          "uid": "uid-replicaset-team-a-web-6d4f"
+         }
+        ],
+        "resourceVersion": "1000",
+        "uid": "uid-pod-team-a-web-6d4f-b"
+       },
+       "spec": {
+        "nodeName": "node-2"
+       },
+       "status": {
+        "phase": "Running"
+       }
+      },
+      {
+       "apiVersion": "v1",
+       "kind": "Pod",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "labels": {
+         "app": "db"
+        },
+        "name": "db-0",
+        "namespace": "team-a",
+        "ownerReferences": [
+         {
+          "apiVersion": "apps/v1",
+          "controller": true,
+          "kind": "StatefulSet",
+          "name": "db",
+          "uid": "uid-statefulset-team-a-db"
+         }
+        ],
+        "resourceVersion": "1000",
+        "uid": "uid-pod-team-a-db-0"
+       },
+       "spec": {
+        "nodeName": "node-1",
+        "volumes": [
+         {
+          "name": "data",
+          "persistentVolumeClaim": {
+           "claimName": "data-db-0"
+          }
+         }
+        ]
+       },
+       "status": {
+        "phase": "Running"
+       }
+      },
+      {
+       "apiVersion": "v1",
+       "kind": "Pod",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "labels": {
+         "app": "agent"
+        },
+        "name": "agent-x",
+        "namespace": "team-a",
+        "ownerReferences": [
+         {
+          "apiVersion": "apps/v1",
+          "controller": true,
+          "kind": "DaemonSet",
+          "name": "agent",
+          "uid": "uid-daemonset-team-a-agent"
+         }
+        ],
+        "resourceVersion": "1000",
+        "uid": "uid-pod-team-a-agent-x"
+       },
+       "spec": {
+        "nodeName": "node-2"
+       },
+       "status": {
+        "phase": "Running"
+       }
+      },
+      {
+       "apiVersion": "v1",
+       "kind": "Pod",
+       "metadata": {
+        "creationTimestamp": "2026-01-01T00:00:00Z",
+        "labels": {
+         "app": "nightly"
+        },
+        "name": "nightly-q",
+        "namespace": "team-a",
+        "ownerReferences": [
+         {
+          "apiVersion": "batch/v1",
+          "controller": true,
+          "kind": "Job",
+          "name": "nightly",
+          "uid": "uid-job-team-a-nightly"
+         }
+        ],
+        "resourceVersion": "1000",
+        "uid": "uid-pod-team-a-nightly-q"
+       },
+       "spec": {
+        "nodeName": "node-1"
+       },
+       "status": {
+        "phase": "Succeeded"
+       }
+      }
+     ],
+     "kind": "PodList",
+     "metadata": {
+      "resourceVersion": "1000"
+     }
+    },
+    "status": 200
+   }
+  ],
+  "/apis/apps/v1/namespaces/team-a/deployments?limit=100": [
+   {
+    "body": {
+     "apiVersion": "v1",
+     "code": 429,
+     "kind": "Status"
+    },
+    "headers": {
+     "retry-after": "5"
+    },
+    "status": 429
+   },
+   {
+    "body": {
+     "apiVersion": "v1",
+     "code": 429,
+     "kind": "Status"
+    },
+    "headers": {
+     "retry-after": "5"
+    },
+    "status": 429
+   },
+   {
+    "body": {
+     "apiVersion": "v1",
+     "code": 429,
+     "kind": "Status"
+    },
+    "headers": {
+     "retry-after": "5"
+    },
+    "status": 429
+   }
+  ]
+ },
+ "synthetic": true
+}

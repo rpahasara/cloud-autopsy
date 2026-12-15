@@ -24,7 +24,11 @@ Implemented controls (each exercised by tests/app/test_adapter_runtime.py):
   inherited: no database, cloud or platform credential variable reaches an adapter.
 * **Controlled working directory**: a fresh private temporary directory per run, removed afterwards; a run
   whose directory could not be removed fails with ``cleanup_failed`` and its output is discarded.
-* **Structured failures**: every outcome maps to a typed ``ca-adapter-protocol/0.1`` result.
+* **Structured failures**: every outcome maps to a typed ``ca-adapter-protocol/0.1`` result (or, for a
+  CA-MS-05 ``ca-adapter-protocol/0.2`` job, a typed 0.2 result validated with the trusted provider profile).
+* **CA-MS-05 Kubernetes adapter**: ``k8s-core-fixture-*`` entry points run the first-party Kubernetes adapter
+  (``adapters/k8s_core_adapter.py``) against a named recorded synthetic fixture. It opens no socket, so it
+  runs unchanged under the isolation prototype; live acquisition is never started by this runtime.
 
 CA-MS-04 P3/P4 (evaluation prototype, ``worker/isolation.py``): with ``isolation=`` the child is started
 through the first-party launcher, which applies resource limits, no_new_privs, a Landlock filesystem (and,
@@ -48,11 +52,16 @@ from dataclasses import dataclass
 from ..contracts import canonical
 from ..core import errors as E
 from ..core import protocol as P
+from ..core import protocol_v2 as P2
 from ..core.errors import PlatformError
 from . import isolation as ISO
 
 ADAPTERS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "adapters")
 SYNTHETIC_ADAPTER = os.path.join(ADAPTERS_DIR, "synthetic_adapter.py")
+K8S_CORE_ADAPTER = os.path.join(ADAPTERS_DIR, "k8s_core_adapter.py")
+# CA-MS-05: recorded synthetic fixtures the first-party Kubernetes adapter may replay (no network access).
+K8S_FIXTURES = ("api_unavailable", "cluster_nodes", "continuity_gap", "core_inventory", "permission_denied",
+                "throttled", "throttled_partial", "watch_changes")
 MAX_INPUT_BYTES = canonical.CEILING_BYTES
 RUNTIME_CEILING_MS = 600_000
 TERMINATION_GRACE_S = 2.0
@@ -90,6 +99,8 @@ APPROVED_ENTRY_POINTS = {e.name: e for e in (
     _synthetic("synthetic-fault-stderr-flood", "stderr_flood"),
     _synthetic("synthetic-probe", "probe"),
     _synthetic("synthetic-probe-contain", "contain"),
+    *(EntryPoint("k8s-core-fixture-" + name.replace("_", "-"), "k8s-core", K8S_CORE_ADAPTER, ("fixture", name))
+      for name in K8S_FIXTURES),
 )}
 
 
@@ -352,8 +363,14 @@ class AdapterRuntime:
             _check_entry(entry)
         self._entries = table
 
-    def run(self, entry_name, job, registry, binding):
-        """Run ``job`` with an approved entry point and return a typed, validated ``RunReport``."""
+    def run(self, entry_name, job, registry, binding, profile=None):
+        """Run ``job`` with an approved entry point and return a typed, validated ``RunReport``.
+
+        A ``ca-adapter-protocol/0.2`` job (``protocol_v2.Job``) is validated with ``protocol_v2`` and the trusted
+        provider ``profile``; a 0.1 job exactly as before."""
+        v2 = isinstance(job, P2.Job)
+        proto = P2 if v2 else P
+        extra = (profile,) if v2 else ()
         entry = self._entries.get(entry_name)
         if entry is None:
             raise RuntimeConfigError("entry point is not approved", code="entry_point_unapproved")
@@ -371,11 +388,12 @@ class AdapterRuntime:
             failure = "cleanup_failed"  # the run did not end cleanly: its output is not accepted
         else:
             try:
-                accepted = P.decode_result(outcome.stdout, job, registry, binding)
+                accepted = proto.decode_result(outcome.stdout, job, registry, binding, *extra)
                 return RunReport(accepted, outcome, None, None)
             except PlatformError as exc:
                 failure, code = "rejected", exc.code
-        accepted = P.validate_result(P.failed_result(job, FAILURE_GAPS[failure]), job, registry, binding)
+        accepted = proto.validate_result(proto.failed_result(job, FAILURE_GAPS[failure]), job, registry, binding,
+                                         *extra)
         if code is not None and code not in E.ALL_CODES:  # defensive: codes are always registered
             code = E.RESULT_INVALID
         return RunReport(accepted, outcome, failure, code)

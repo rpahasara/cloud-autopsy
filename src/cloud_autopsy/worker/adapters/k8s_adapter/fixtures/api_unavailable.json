@@ -1,0 +1,37 @@
+{
+ "description": "team-a services answer 503 on every attempt (a persistent failure).",
+ "fixture_id": "api_unavailable",
+ "fixture_version": "ca-k8s-fixture/0.1",
+ "responses": {
+  "/api/v1/namespaces/team-a/services?limit=100": [
+   {
+    "body": {
+     "apiVersion": "v1",
+     "code": 503,
+     "kind": "Status"
+    },
+    "headers": {},
+    "status": 503
+   },
+   {
+    "body": {
+     "apiVersion": "v1",
+     "code": 503,
+     "kind": "Status"
+    },
+    "headers": {},
+    "status": 503
+   },
+   {
+    "body": {
+     "apiVersion": "v1",
+     "code": 503,
+     "kind": "Status"
+    },
+    "headers": {},
+    "status": 503
+   }
+  ]
+ },
+ "synthetic": true
+}
