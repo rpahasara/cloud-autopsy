@@ -219,21 +219,35 @@ class FakeStream:
 
 
 class Mutator:
-    """Applies ``steps`` (callables) every ``interval`` seconds on a thread, then stops."""
+    """Applies ``steps`` (callables) every ``interval`` seconds on a thread, then stops.
+
+    A step that raises (for example a bounded readiness wait that was not met) stops the remaining steps and
+    is kept in ``error`` as ``(step index, message)``, so the test thread can report it instead of the
+    exception vanishing with the thread."""
 
     def __init__(self, steps, interval=0.15, delay=0.3):
         self.steps, self.interval, self.delay = list(steps), interval, delay
+        self.error = None
         self.thread = threading.Thread(target=self._run, daemon=True)
 
     def _run(self):
         time.sleep(self.delay)
-        for step in self.steps:
-            step()
+        for index, step in enumerate(self.steps):
+            try:
+                step()
+            except Exception as exc:  # reported by the test thread through ``error``
+                self.error = (index, f"{type(exc).__name__}: {exc}")
+                return
             time.sleep(self.interval)
 
     def start(self):
         self.thread.start()
         return self
+
+    def join(self, timeout):
+        """True when every step ran (or one failed) within ``timeout`` seconds."""
+        self.thread.join(timeout)
+        return not self.thread.is_alive()
 
 
 class WatchTlsServer:

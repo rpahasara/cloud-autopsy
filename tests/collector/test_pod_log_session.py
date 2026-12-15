@@ -10,6 +10,7 @@ values never reach any written file.
 import json
 import shutil
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -41,13 +42,20 @@ class Base(unittest.TestCase):
     def run_session(self, cluster, steps=(), log_config=LOG, name="out"):
         self.cluster = cluster
         self.addCleanup(cluster.stop_all)
-        FW.Mutator(steps, interval=0.3, delay=0.2).start()
+        self.addCleanup(cluster.log_gate.set)  # never leave a held log request behind
+        mutator = FW.Mutator(steps, interval=0.3, delay=0.2).start()
         cfg = co.CollectorConfig(server="https://127.0.0.1:6443", ca_file=self.tmp / "ca", token_file=self.tmp / "token",
                                  namespace=F.NAMESPACE, cluster_id="ca-kind-synthetic", recording_id="ca-podlogs")
         out = self.tmp / name
         entries, conversion, doc = co.run_watch(cfg, WATCH, out, transport=cluster, rule_profile=2,
                                                 pod_logs=log_config, declared_limits=DECLARED)
         self.out, self.conversion = out, conversion
+        # The scenario must actually have happened: a failed readiness condition is a harness failure with
+        # its diagnostics, never a silently different scenario.
+        finished = mutator.join(5.0)
+        self.assertIsNone(mutator.error, f"scenario step failed: {mutator.error}")
+        self.assertTrue(finished, f"scenario steps still running after the session; milestones: "
+                                  f"{cluster.milestones[-12:]}")
         return conversion.report["pod_logs"]
 
     def written(self):
@@ -57,7 +65,10 @@ class Base(unittest.TestCase):
 class Clean(Base):
     def clean(self):
         cluster = FL.LogCluster()
-        return self.run_session(cluster, [lambda: cluster.spawn("checkout-api-7c9f8-c1", UID_A),
+        # Pod A is created only once the Pod watch is served (after the initial list), so it arrives as an
+        # ADDED event with a creation lower bound; before, a slow start could list it (run 7 of the G13 runs).
+        return self.run_session(cluster, [lambda: (cluster.await_watch_open(),
+                                                   cluster.spawn("checkout-api-7c9f8-c1", UID_A)),
                                           lambda: setattr(cluster.workloads[UID_A], "symptom", True),
                                           lambda: cluster.spawn("checkout-api-7c9f8-c2", UID_B),
                                           lambda: cluster.stop(UID_B)])
@@ -153,8 +164,11 @@ class Faults(Base):
         def steps(cluster):
             # The old pod's object is deleted while its container still writes (its stream stays open),
             # and a new pod takes the same name; the fake stream then follows the name to the new pod.
-            return [lambda: cluster.spawn("checkout-api-7c9f8-c1", UID_A),
-                    lambda: cluster._record("pods", "DELETED", cluster.objects["pods"][UID_A]),
+            # The old pod's log stream must have opened before its object is deleted: that is the situation
+            # this test is about (before, a late open meant no stream for the old UID at all: run 4).
+            return [lambda: (cluster.await_watch_open(), cluster.spawn("checkout-api-7c9f8-c1", UID_A)),
+                    lambda: (cluster.await_log_open("checkout-api-7c9f8-c1", UID_A),
+                             cluster._record("pods", "DELETED", cluster.objects["pods"][UID_A])),
                     lambda: cluster.spawn("checkout-api-7c9f8-c1", UID_C)]
         gaps, report = self.gaps({"swap_on_reuse": True}, steps)
         self.assertIn("name_reused", gaps, report)
@@ -167,6 +181,57 @@ class Faults(Base):
         self.assertTrue(all(o["attributes"]["boot"] in old_boots for o in lines if o["source_uid"] == UID_A))
         new_boots = {k.split("/")[2] for k in report["instances"] if k.startswith(UID_C)}
         self.assertFalse(old_boots & new_boots)
+
+    # Negative scenarios driven by transport milestones, not by wall-clock timing (G13 final corrections GO).
+    NAME = "checkout-api-7c9f8-c1"
+
+    def log_lines(self):
+        return [o for b in self.conversion.batch_records if b["query_id"] == W.LOG_QUERY for o in b["observations"]]
+
+    def test_a_log_stream_that_never_opens_stays_not_collected(self):
+        cluster = FL.LogCluster()
+        cluster.log_gate.clear()  # the log request for pod A is held until A is gone
+        report = self.run_session(cluster, [
+            lambda: (cluster.await_watch_open(), cluster.spawn(self.NAME, UID_A)),
+            lambda: (cluster.await_log_requested(self.NAME),
+                     cluster._record("pods", "DELETED", cluster.objects["pods"][UID_A])),
+            lambda: cluster.log_gate.set()])
+        self.assertIn([UID_A, "checkout-api", "not_collected"], report["gaps"])
+        self.assertFalse(any(s["used"] for s in report["streams"].values() if s["uid"] == UID_A), report)
+        self.assertEqual([o for o in self.log_lines() if o["source_uid"] == UID_A], [])
+        self.assertFalse(report["coverage_proven"])
+
+    def test_a_stream_served_after_name_reuse_attributes_nothing_to_the_old_pod(self):
+        cluster = FL.LogCluster()
+        cluster.log_gate.clear()  # requested while the name meant A, served after it means C
+        report = self.run_session(cluster, [
+            lambda: (cluster.await_watch_open(), cluster.spawn(self.NAME, UID_A)),
+            lambda: (cluster.await_log_requested(self.NAME),
+                     cluster._record("pods", "DELETED", cluster.objects["pods"][UID_A])),
+            lambda: cluster.spawn(self.NAME, UID_C),
+            lambda: cluster.log_gate.set()])
+        gaps = {g[2] for g in report["gaps"] if g[0] == UID_A}
+        self.assertTrue({"name_reused", "not_collected"} <= gaps, report)
+        self.assertFalse(any(s["used"] for s in report["streams"].values() if s["uid"] == UID_A), report)
+        self.assertEqual([o for o in self.log_lines() if o["source_uid"] == UID_A], [])
+        self.assertFalse(report["coverage_proven"])
+
+    def test_lines_without_a_verified_lower_bound_have_no_observed_time(self):
+        cluster = FL.LogCluster()
+        workload = cluster.spawn(self.NAME, UID_A)  # exists before the session: listed, no creation bound
+        workload.symptom = True
+        deadline = time.monotonic() + 5.0
+        with cluster.cond:
+            while workload.seq < 4:
+                remaining = deadline - time.monotonic()
+                self.assertGreater(remaining, 0, "the workload wrote fewer than 4 lines within 5 s")
+                cluster.cond.wait(remaining)
+            before_session = workload.seq
+        self.run_session(cluster, [lambda: cluster.stop(UID_A)])
+        early = [o for o in self.log_lines() if o["source_uid"] == UID_A and o["attributes"]["seq"] <= before_session]
+        self.assertTrue(early, "no pre-session evidence line was recorded")
+        for o in early:
+            self.assertEqual([t["timestamp_kind"] for t in o["times"]], ["event"], o["attributes"]["seq"])
 
     def test_a_partial_line_is_counted_not_assumed(self):
         def steps(cluster):
