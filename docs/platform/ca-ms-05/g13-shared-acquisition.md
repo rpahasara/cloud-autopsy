@@ -105,7 +105,9 @@ Each was reproduced on the baseline before any change (rows of `test_g13_acquisi
 | G13-F2 | The adapter treated any falsy `continue` (`0`, `false`, `[]`, `{}`) as the end of the list, and raised `TypeError` on a list token | `continue: 0` after one page reported **one of five pods as a complete inventory** | Defect, corrected by the shared continue-token rule (the collector's rule) | `invalid_response`, no inventory |
 | G13-F3 | The collector raises `TypeError` out of `collect_list` on a list-valued item UID (watch mode ends the reader `reader_failed`) | exception | Recorded as pre-existing and not changed by the first G13 pass; **corrected under the corrections GO** (owner decision 3 authorized) | `invalid` / `item_uid_invalid` ([§12](#g13-corrections)) |
 | G13-GPT-001 | Adapter `_event()` returned control words (`"end"`, `"relist"`) and resourceVersions in one value, and `RQ.OPAQUE_RV` accepts both words, so a BOOKMARK or object resourceVersion `end` or `relist` was taken as control flow | `end`: watch silently ended, later events never requested; `relist`: spurious relist and gaps | Defect, corrected (typed `_Applied`) | resumes from that resourceVersion; genuine controls unchanged |
-| G13-F5 | App-layer recording reader `_load_response` raises `TypeError` on a list- or object-valued UID in a recording response file (same set membership as F3) | exception | **Recorded, not corrected**: outside the authorized collector correction; collector-written recordings cannot contain one. Pinned by `test_g13_recording_reader_uid`; owner decision 5 | unchanged |
+| G13-F5 | App-layer recording reader `_load_response` raises `TypeError` on a list- or object-valued UID in a recording response file (same set membership as F3) | exception | Recorded, not corrected at the corrections GO; **corrected under the final corrections GO** ([§13](#g13-final)) | `uid_invalid`, acquisition `invalid_response` |
+| G13-F6 | The watch-recording reader (`app/k8s_watch_recording`, 0.4 to 0.8) raises `TypeError` on a list- or object-valued UID in a list item or event object | exception | **Recorded, not corrected** (outside the authorized `_load_response` correction); pinned | unchanged |
+| G13-GPT-002 | Adapter `_rv` assumed a BOOKMARK's `metadata` is an object | `AttributeError` out of `A.acquire` | Defect, corrected ([§13](#g13-final)) | `invalid_response` for that stream |
 | G13-F4 | The shared module's first docstring used the word guarded by `test_no_kubeconfig_or_cluster_credentials_are_read`, failing that test at `760c65b` | n/a (introduced in this branch) | Corrected at `2519884` by rewording; the guard is unchanged | passes |
 
 Also changed by adopting the shared page-shape order in the adapter: a page whose `items` is not a list now fails before an RV change could restart the list (`rv_change_on_a_page_whose_items_are_invalid`; before: restarted and listed). Seven adapter characterization rows changed in total, each keeping its baseline value in a comment; **no collector row changed**.
@@ -341,3 +343,98 @@ Preserved as caller-specific behaviour, **not** formally accepted; the four inte
 ### 12.5 Recording compatibility
 
 Design only: [g13-recording-options.md](g13-recording-options.md). It recommends Option C (historical replay) as a criterion decision for the owner: it is not adopted, and adopting it needs an ING-004 revision. If the criterion is kept as written, Option B is the fallback. The ING-004 criterion is unchanged.
+
+## <a id="g13-final"></a>13. Final corrections GO (reviewed head `95828db`)
+
+Synthetic only. Each reproduction ran on `72193a6` (a separate worktree) and `95828db` with identical results, then on the corrected head. The earlier corrections are accepted in principle within their Tier 1 synthetic scopes; their tests and baseline evidence are unchanged.
+
+### 13.1 G13-F5: malformed UID in the recording reader (0.1 to 0.3), corrected
+
+Reproduced through the public `k8s_recording.convert` on altered copies of `examples/k8s-recordings/rollout-complete` (0.1) and `snapshot-complete` (0.2), and on a collector list-mode recording (0.3):
+
+| UID | Before | After |
+|---|---|---|
+| list, object | `TypeError: unhashable type` at `_load_response` (`k8s_recording.py:756`), out of `convert` | `uid_invalid`; acquisition `failed` / `invalid_response` |
+| integer, boolean, `false` | loaded, then refused by the item conversion: `uid_invalid`, acquisition `invalid_response` | unchanged result, now refused in `_load_response` with the same code |
+| `1` and `True` on two items | `item_duplicate` (set collision) | `uid_invalid` |
+| null, missing | loaded; refused at conversion (`uid_invalid`); a second missing or null is `item_duplicate` | unchanged (legacy semantics kept) |
+| valid; valid duplicate | converted; `item_duplicate` | unchanged |
+
+No completeness is claimed in any case, because the acquisition fails. Diagnostics are fixed codes; a planted value appears in none of them. Bundle hashing, custody and recording verification are untouched. The characterization test that expected `TypeError` is replaced by `tests/app/test_g13_recording_reader_uid.py` (7 tests; on the baseline: 5 failures and 6 errors) and `tests/collector/test_g13_recording_reader_uid.py` (0.3; 2 errors on the baseline).
+
+### 13.2 G13-F6: the same crash in the watch-recording reader (0.4 to 0.8), recorded
+
+Found while assessing F5 across versions. `k8s_watch_recording` keys `state.seen` (`:884`, list items) and the event key (`:640`, event objects) by UID, and `_object` does not check the UID's type. A list- or object-valued UID raises `TypeError` out of `convert`; integer, boolean, null and missing are counted `unconverted: uid_invalid`. Recordings 0.5 to 0.8 read Pods through the same code. This is **not corrected**: the GO authorized `_load_response` only. It is pinned by `WatchRecordingF6` and needs an owner decision.
+
+### 13.3 G13-GPT-002: BOOKMARK metadata (adapter), confirmed and corrected
+
+Reproduced through `A.acquire`, with a Pod watch and an unrelated Deployment watch in the same job:
+
+| BOOKMARK `metadata` | Before | After |
+|---|---|---|
+| null, array, string, integer, boolean | `AttributeError` out of `A.acquire` (`_rv`, `continuity.py:171`): the whole job was lost, including the valid Deployment stream. The agent's `step()` catches only `ValueError`, `KeyError` and `TypeError` | Pod stream `invalid_response`; no Pod coverage; no change; Deployment coverage kept |
+| missing; object without an RV; RV null, integer, with a space, empty, 129 characters | `invalid_response` | unchanged |
+| valid opaque RV (`1005`, `Ab.c_~-9`, `end`, `relist`) | resume (`end` and `relist` only since G13-GPT-001) | unchanged |
+
+`_rv` now returns None for any non-object. A bounded review of the adjacent accesses found no further defect:
+- `_accept_object` checks the type of `metadata`;
+- page `metadata` is checked by the shared `check_list_page` before it is read;
+- `relationships` and `adapter.py` read only projected objects;
+- the collector already guarded this (`collector/watch.py`).
+
+Tests: `tests/app/test_g13_bookmark_metadata.py` (4 tests; on the baseline: 14 errors, plus 2 failures that are G13-GPT-001).
+
+### 13.4 PD-7: exponent overflow
+
+With the stdlib decoder, `1e400` and `-1e400` become ±inf and `1e-400` becomes `0.0`; the canonical decoder refuses every float. Through `A.acquire` and the host's `decode_result`:
+- integer fields drop such values (counted in `fields_dropped`);
+- the UID, page RV and continue token refuse them (`invalid_response`);
+- a BOOKMARK RV refuses them;
+- an ERROR code of ±inf is classified "other", giving `invalid_response`;
+- `remainingItemCount` is ignored.
+
+No output contains `Infinity`, the host accepted every result, and no coverage, continuity or change was affected. The remaining difference is recorded, not corrected: an integer-valued float ERROR code (`410.0`, `4.1e2`, `403.0`) is classified as that code, giving a relist or `permission_denied`, where the collector refuses the line. Every outcome is a gap with no change and no continuity claim. Equivalence with the canonical decoder is **not** claimed.
+
+A pre-existing observation, not float-specific: a list item whose own `resourceVersion` is not a string is published without it (the field is dropped and counted). Not changed.
+
+Pinned by `NumberOverflowTests` in `test_g13_pd7_strict_decoding.py`.
+
+### 13.5 Pod-log test harness: root cause and stabilization
+
+**Captured causal sequence.** Before any change, I instrumented the unchanged harness on the test side only: wrapped fake-transport calls and timestamped Mutator steps, over 15 iterations of each test under CPU load. No failure occurred in those 15, but the timelines show the fixed wall-clock margins the tests relied on:
+
+| Test | Precondition the test needs | Margin in the unchanged harness (15 loaded iterations) | Failure when it is missed (runs 4 and 7, §8.6) |
+|---|---|---|---|
+| `Faults.test_name_reuse_attributes_nothing_to_the_old_pod` | The old Pod's log stream is open before the Pod is deleted | The delete (STEP1) follows the first log open by 0.255 to 0.295 s (the open lands about 35 ms after the spawn; the delete 0.3 s after it) | No stream for the old UID; it is reported `not_collected`, so `name_reused` is absent |
+| `Clean.test_proven_log_coverage_is_a_complete_batch_with_a_log_basis` | The pods arrive as ADDED watch events, which carry a creation lower bound | The first Pod list precedes the spawn (STEP0) by 0.192 to 0.200 s | Pod A is listed, so it has no `created_lower_ns`; its lines before the first handshake bound carry no observed time |
+
+Product behaviour was correct in both cases. The scenarios run were simply not the ones the tests describe.
+
+**Harness design.**
+- **Before:** `Mutator` applied steps every 0.3 s after a 0.2 s delay, regardless of the collector's progress, and an exception in a step vanished with its thread.
+- **After (test-only):**
+  - `LogCluster` records observable milestones under its condition variable: `watch_open`, `log_requested` and `log_open` (with the UID the name meant).
+  - Bounded `await_*` helpers (2 s) raise `HarnessTimeout` with the recent milestones.
+  - A `log_gate` (set by default, bounded at 5 s) can hold log requests.
+  - `Mutator` keeps a failing step's error, and `run_session` asserts that the scenario ran.
+  - The Clean test spawns only after the Pod watch is served. The name-reuse test deletes the old Pod only after its stream opened bound to it.
+
+No assertion was weakened. No sleep, interval or session timeout changed; nothing was retried or quarantined; no product code was touched.
+
+**New negatives** (gate-driven, deterministic):
+1. A log stream that never opens stays `not_collected`, with no lines.
+2. A stream requested for pod A but served after its name was reused by pod C attributes nothing to A (`name_reused`, `not_collected`).
+3. Lines written before any verified lower bound carry only their `event` time.
+
+### 13.6 Bounded reliability campaign
+
+See §13.8 (filled in from the campaign results).
+
+### 13.7 Architecture decision and criterion revision
+
+- [CA-DEC-009](../../architecture/adr/CA-DEC-009.md): Option C adopted as the architectural direction. This is the next free identifier; CA-DEC-001 to 008 are unchanged and CA-DEC-006 stays Proposed.
+- The [criterion revision](g13-criterion-revision.md): the original kept verbatim, replacement criteria R-A to R-F, and the downstream impact.
+- The [compatibility matrix](g13-compatibility-matrix.json), checked by `test_g13_compatibility_matrix.py`. It has 39 entries: 6 equivalent within synthetic-input scopes, 6 intentionally different, 17 unsupported, 3 not comparable and 7 unverified.
+- The [replay plan](g13-replay-plan.md), a plan only.
+
+G13 stays open and ING-004 stays Partially implemented.

@@ -68,7 +68,7 @@ Verification layers V1 to V7 are defined in [VALIDATION-STRATEGY](VALIDATION-STR
 | ING-001 | CA-PRQ-ENB-004, CA-PRQ-ACQ-001 | Exact-version manifests; observations outside declared types or scope rejected | Test (V1, V2) | FND-007 | CA-REL-0 |
 | ING-002 | CA-PRQ-ACQ-002, CA-PRQ-PRN-003 | Credentials minted per job and scope, expire with the job; none stored in the core database | Test (V1, V3) | ING-001, ING-003 | CA-REL-1 |
 | ING-003 | CA-PRQ-ENB-005 | Own OS identity, no inbound network, outbound allowlist; escape tests fail | Test (V1) | ING-001 | CA-REL-0 |
-| ING-004 | CA-PRQ-ACQ-001, CA-PRQ-PRN-007 | Existing kind jobs and recordings 0.1 to 0.8 unchanged and green through the adapter | Test (V1 to V3) | ING-001, ING-003 | CA-REL-1 |
+| ING-004 | CA-PRQ-ACQ-001, CA-PRQ-PRN-007 | Existing kind jobs and recordings 0.1 to 0.8 unchanged and green through the adapter (original, retained). **Revision recorded 2026-12-15 ([CA-DEC-009](../architecture/adr/CA-DEC-009.md), Option C):** replacement criteria R-A to R-F in the [criterion revision](../platform/ca-ms-05/g13-criterion-revision.md); not yet implemented or accepted | Test (V1 to V3) | ING-001, ING-003 | CA-REL-1 |
 | ING-005 | CA-PRQ-ACQ-008, CA-PRQ-ACQ-003 | Core types at C1 to C3 on disposable clusters of supported versions; still no Secrets | V2, V3 | ING-004 | CA-REL-1 |
 | ING-006 | CA-PRQ-ACQ-006 | Agent opens no listening port; mTLS enrolment; signed binary | Test (V3); inspection | ING-004 | CA-REL-1 |
 | ING-007 | CA-PRQ-ACQ-008, CA-PRQ-ACQ-003, CA-PRQ-ACQ-005 | MVP categories at C1 to C3 in sandbox accounts; allowlist excludes secret-returning reads | V2, V3 | ING-001, ING-002, EVL-008 | CA-REL-1 |

@@ -6,6 +6,7 @@
 | Scope | The eight blockers of [G13 §7](g13-shared-acquisition.md#g13-recordings): B-PROJ, B-EVENTS, B-LOG, B-CM, B-PROBE, B-RV, B-POLICY, B-LIVE |
 | Status | Proposal for the owner. **Nothing here is implemented or adopted.** The request allowlist, forbidden segments, adapter types, RBAC, isolation, projections and protocol versions are unchanged; Events, pod logs, ConfigMaps, probes and raw export stay disabled in the adapter |
 | ING-004 | Criterion unchanged; row stays **Partially implemented**. G13 stays **open** |
+| Owner disposition (2026-12-15) | **Option C adopted** as the architectural direction ([CA-DEC-009](../../architecture/adr/CA-DEC-009.md)); Option A rejected; Option B retained only as a possible future, separately authorized capability, not implemented. Revised criteria: [g13-criterion-revision.md](g13-criterion-revision.md). This record is kept as written |
 
 ## 1. What is being decided
 
