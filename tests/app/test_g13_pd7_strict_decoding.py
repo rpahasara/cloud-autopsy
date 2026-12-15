@@ -94,6 +94,51 @@ class ListPageTests(unittest.TestCase):
                 C._strict_loads(text)
 
 
+class NumberOverflowTests(unittest.TestCase):
+    """PD-7 follow-up (final corrections GO). The stdlib decoder turns ``1e400`` / ``-1e400`` into +-inf and
+    ``1e-400`` into 0.0; the canonical decoder refuses every float. Pinned: no such value reaches the published
+    result, the host accepts every result, and identity, RV and token fields refuse them."""
+
+    ITEM = ('{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"web","namespace":"team-a",'
+            '"uid":%s,"resourceVersion":"1000","generation":%s},"spec":{"replicas":%s},"status":{"readyReplicas":%s}}')
+    LIST = '{"apiVersion":"apps/v1","kind":"DeploymentList","metadata":{"resourceVersion":%s%s},"items":[%s]}'
+
+    def page(self, uid='"uid-d"', number="3", page_rv='"1000"', meta_extra=""):
+        return self.LIST % (page_rv, meta_extra, self.ITEM % (uid, number, number, number))
+
+    def test_overflowed_numbers_are_dropped_or_refused_and_never_published(self):
+        for n in ("1e400", "-1e400", "1e-400", "4.1e2"):
+            with self.subTest(n=n):
+                doc, _ = acquire(DEP, self.page(number=n))
+                self.assertEqual(([r["native"]["spec"] for r in doc["resources"]], doc["diagnostics"]["fields_dropped"],
+                                  doc["gaps"]), ([{}], 3, []))
+                self.assertNotIn(b"Infinity", A.encode(doc))
+                for raw in (self.page(uid=n), self.page(page_rv=n), self.page(meta_extra=',"continue":' + n)):
+                    doc, accepted = acquire(DEP, raw)
+                    self.assertEqual(([g["reason"] for g in doc["gaps"]], accepted.resources), (["invalid_response"], ()))
+
+    def test_watch_error_codes_spelled_as_floats(self):
+        """Recorded difference: an integer-valued float code is classified as that code (the collector refuses
+        the line). Each outcome is a gap; none claims continuity or adds a change."""
+        def watch(code):
+            b = F.Builder("pd7e", "PD-7 (synthetic)")
+            items = T.team("team-a", "1000")[POD][:1]
+            b.list(POD, "team-a", items, "1000")
+            b.watch(POD, "team-a", "1000", [{"raw": '{"type":"ERROR","object":{"kind":"Status","code":%s}}' % code}],
+                    end="idle")
+            b.list(POD, "team-a", items, "1600")
+            job = T.job([POD], mode="watch", window=2000)
+            clock = F.FakeClock()
+            doc = A.acquire(job.document, F.FixtureTransport(b.build(), clock), clock, clock.sleep)
+            accepted = P2.decode_result(A.encode(doc), job, T.REGISTRY, T.binding(), T.PROFILE)
+            return sorted({g["reason"] for g in doc["gaps"]}), accepted.changes
+        for code, reasons in (("410", ["continuity_gap"]), ("410.0", ["continuity_gap"]), ("4.1e2", ["continuity_gap"]),
+                              ("403.0", ["permission_denied"]), ("1e400", ["invalid_response"]),
+                              ("-1e400", ["invalid_response"]), ("500.0", ["invalid_response"])):
+            with self.subTest(code=code):
+                self.assertEqual(watch(code), (reasons, ()))
+
+
 class WatchLineTests(unittest.TestCase):
     def watch(self, line):
         b = F.Builder("pd7w", "PD-7 (synthetic)")
