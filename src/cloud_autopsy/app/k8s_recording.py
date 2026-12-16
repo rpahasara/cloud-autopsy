@@ -136,6 +136,7 @@ _ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,47}", re.ASCII)  # leaves room for deri
 _PATH = re.compile(r"responses/[a-z0-9][a-z0-9_-]{0,63}\.json", re.ASCII)
 _HEX64 = re.compile(r"[0-9a-f]{64}", re.ASCII)
 _DIGITS = re.compile(r"[0-9]{1,20}", re.ASCII)
+_UID = re.compile(r"[A-Za-z0-9-]{1,128}")   # the item UID rule of ``_metadata``
 _EVENT_REASON = re.compile(r"[A-Za-z][A-Za-z0-9]{0,127}", re.ASCII)
 _FRACTION = re.compile(r"\.([0-9]{1,9})")
 
@@ -401,11 +402,21 @@ def _metadata(item, namespace, rv_pattern=None):
         # Namespace isolation: a recording binds exactly one namespace.
         raise RecordingError("recording_namespace_mismatch", "a recorded object is outside the recording's namespace")
     return {"name": _text(meta.get("name"), "name_invalid", re.compile(r"[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?")),
-            "uid": _text(meta.get("uid"), "uid_invalid", re.compile(r"[A-Za-z0-9-]{1,128}")),
+            "uid": _text(meta.get("uid"), "uid_invalid", _UID),
             "resource_version": _text(meta.get("resourceVersion"), "resource_version_invalid", rv_pattern or _DIGITS,
                                       max_len=128),
             "created": _text(meta.get("creationTimestamp"), "timestamp_invalid", max_len=64),
             "owners": meta.get("ownerReferences") or [], "annotations": meta.get("annotations") or {}}
+
+
+def valid_uid(meta):
+    """The object's UID when it satisfies the ``_metadata`` UID rule, else None (G13-F6).
+
+    Identity-keyed state (duplicate detection, revision tracking, completeness links, pod facts) uses only
+    this value: a malformed UID (list, object, integer, boolean, null, missing or a string outside the rule) is
+    never hashed, compared or reported; the item conversion refuses it with its usual code."""
+    value = meta.get("uid") if isinstance(meta, dict) else None
+    return value if isinstance(value, str) and _UID.fullmatch(value) else None
 
 
 def _controller(meta, kind):

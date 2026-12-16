@@ -4,12 +4,11 @@ G13-F5 (corrected), recording 0.3: a collector list-mode recording whose pods re
 malformed UID fails the acquisition with ``uid_invalid`` through the public ``convert`` (before: list or object
 raised ``TypeError``).
 
-G13-F6 (found while assessing F5; recorded, **not corrected**): the watch-recording reader
-(``app/k8s_watch_recording``, recordings 0.4 to 0.8) keys ``state.seen`` and ``state.revisions`` by UID, and its
-object check does not check the UID's type, so a list- or object-valued UID in a list item or an event object
-raises ``TypeError`` out of ``convert``. Integer, boolean, null and missing UIDs are already counted as
-``uid_invalid``. The corrections GO authorized ``_load_response`` only; this test pins the present behaviour
-so that a change is deliberate. The collector cannot write either form (G13-F3); it needs an altered file.
+G13-F6 (found while assessing F5; **corrected under the final integration-readiness GO**): the watch-recording
+reader (``app/k8s_watch_recording``, recordings 0.4 to 0.8) used to raise ``TypeError`` for a list- or
+object-valued UID. ``WatchRecordingF6`` below replaces the characterization test that expected it; the full
+regression suite is ``test_g13_watch_recording_uid.py``. The collector cannot write either form (G13-F3); it
+needs an altered file.
 """
 
 import hashlib
@@ -71,12 +70,11 @@ class WatchRecordingF6(unittest.TestCase):
         root = TW.write(Path(tempfile.mkdtemp()) / "rec", entries)
         return K.convert(root, ev.KIND_REGISTRY_VERSION_V3)
 
-    def test_unhashable_uids_raise_type_error_pinned(self):
+    def test_unhashable_uids_are_counted_unconverted_without_a_crash(self):
         for where in ("list", "event"):
             for uid in (["x"], {"k": "v"}):
                 with self.subTest(where=where, uid=type(uid).__name__):
-                    with self.assertRaises(TypeError):
-                        self.convert(where, uid)
+                    self.assertEqual(pods_entry(self.convert(where, uid))["unconverted"], {"uid_invalid": 1})
 
     def test_scalar_and_null_uids_are_counted_unconverted(self):
         for where in ("list", "event"):

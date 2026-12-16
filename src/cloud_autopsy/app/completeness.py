@@ -59,12 +59,17 @@ def classify(resource, steps):
     """``steps``: the segment's observations in delivery order, each a dict with ``uid``, ``rv``, ``event``
     (``LISTED`` / ``ADDED`` / ``MODIFIED`` / ``DELETED``), ``object`` (projected or None), ``reason`` (None when
     converted, else the unconverted code) and ``in_proof``. Returns {index: class} for the unconverted steps
-    that are not withheld; every other unconverted step stays withheld."""
+    that are not withheld; every other unconverted step stays withheld.
+
+    G13-F6: a step whose ``uid`` is None (no valid identity) is never linked to another step and never
+    classified; it stays withheld. Callers pass None for any malformed UID, never the value itself."""
     classes = {}
     if resource == "deployments":
         previous = {}
         for i, step in enumerate(steps):
             obj, uid = step["object"], step["uid"]
+            if uid is None:
+                continue
             if obj is None or step["event"] == "DELETED":
                 previous.pop(uid, None)
                 continue
@@ -91,7 +96,8 @@ def classify(resource, steps):
                     classes[i] = "accounted_by_rollout"
     elif resource == "pods":
         for i, step in enumerate(steps):
-            if step["reason"] not in PENDING_REASONS or not step["in_proof"] or step["object"] is None \
+            if step["uid"] is None or step["reason"] not in PENDING_REASONS or not step["in_proof"] \
+                    or step["object"] is None \
                     or step["event"] == "DELETED" or not _quiet(step["object"]):
                 continue
             for later in steps[i + 1:]:
@@ -106,7 +112,8 @@ def classify(resource, steps):
                     break
     else:
         for i, step in enumerate(steps):
-            if step["event"] == "LISTED" and step["reason"] in BENIGN_LIST_NOTES and step["in_proof"]:
+            if step["uid"] is not None and step["event"] == "LISTED" and step["reason"] in BENIGN_LIST_NOTES \
+                    and step["in_proof"]:
                 classes[i] = "listed_state"
     return classes
 

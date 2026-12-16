@@ -615,11 +615,16 @@ def _convert_object(resource, item, state, change=True):
         return observations
     if resource == "events":
         return K._event_observations([item], ctx)
-    uid = (item.get("metadata") or {}).get("uid")
+    uid = K.valid_uid(item.get("metadata"))
     revision = _revision(item)
-    previous = state.revisions.get(uid)
     if revision is None:
         raise K._ItemInvalid("revision_missing")
+    if uid is None:
+        # G13-F6: an object without a valid identity never reads or updates revision tracking (a shared or
+        # colliding key could otherwise call it already observed); the item check refuses it with its own code.
+        K._deployments([item], {}, ctx)
+        raise K._ItemInvalid("uid_invalid")
+    previous = state.revisions.get(uid)
     state.revisions[uid] = max(revision, previous or 0)
     if previous is not None and revision <= previous:
         raise K._ItemInvalid("no_new_revision" if change else "already_observed")
@@ -636,12 +641,13 @@ def _change_observations(resource, event, observed, state):
         return [], event["withheld"]
     item = event["object"]
     meta = item["metadata"]
-    key = (meta.get("uid"), event["resource_version"])
-    if key in state.seen:
+    uid = K.valid_uid(meta)
+    key = (uid, event["resource_version"]) if uid is not None else None   # G13-F6: no key without an identity
+    if key is not None and key in state.seen:
         return [], None  # already evidence (a relist met a version the watch delivered)
     if event["event"] == "DELETED":
-        name, uid = meta.get("name"), meta.get("uid")
-        if not isinstance(name, str) or not isinstance(uid, str):
+        name = meta.get("name")
+        if not isinstance(name, str) or uid is None:
             return [], "deleted_object_invalid"
         state.seen.add(key)
         return [K._observation("k8s_object_deleted", f"k8s:deleted/{state.ctx['namespace']}/{ENTITY[resource].lower()}/"
@@ -656,7 +662,8 @@ def _change_observations(resource, event, observed, state):
         return [], exc.code
     for observation in observations:
         observation["times"].append(observed)
-    state.seen.add(key)
+    if key is not None:   # a converted object always has a valid identity; never a key without one
+        state.seen.add(key)
     return observations, None
 
 
@@ -880,12 +887,14 @@ def _acquisition(plan, ctx, domain, session_id, query, resource, segments, state
         baseline, withheld = [], listing["withheld"]
         for item in listing["items"]:
             meta = item["metadata"]
-            key = (meta.get("uid"), meta.get("resourceVersion"))
-            if key in state.seen:
+            uid = K.valid_uid(meta)
+            key = (uid, meta.get("resourceVersion")) if uid is not None else None   # G13-F6
+            if key is not None and key in state.seen:
                 continue
             try:
                 baseline += _convert_object(resource, item, state, change=False)
-                state.seen.add(key)
+                if key is not None:
+                    state.seen.add(key)
             except K._ItemInvalid as exc:
                 entry["unconverted"][exc.code] = entry["unconverted"].get(exc.code, 0) + 1
         if withheld:
@@ -1064,16 +1073,20 @@ def _acquisition_v6(plan, ctx, domain, session_id, query, resource, segments, st
         steps = []   # (step for completeness.classify, observations)
         for item in listing["items"]:
             meta = item["metadata"]
-            key = (meta.get("uid"), meta.get("resourceVersion"))
-            if key in state.seen:
+            uid = K.valid_uid(meta)
+            key = (uid, meta.get("resourceVersion")) if uid is not None else None   # G13-F6
+            if key is not None and key in state.seen:
                 continue
             reason, observations = None, []
             try:
                 observations = _convert_object(resource, item, state, change=False)
-                state.seen.add(key)
+                if key is not None:
+                    state.seen.add(key)
             except K._ItemInvalid as exc:
                 reason = exc.code
-            steps.append(({"uid": meta.get("uid"), "rv": meta.get("resourceVersion"), "event": "LISTED",
+            # G13-F6: completeness sees only a valid identity (None otherwise): an object without one is never
+            # linked to another step, never classified and never reported by its UID value.
+            steps.append(({"uid": uid, "rv": meta.get("resourceVersion"), "event": "LISTED",
                            "object": item, "reason": reason, "in_proof": probe is not None}, observations))
         withheld = listing["withheld"]
         if withheld:
@@ -1085,7 +1098,7 @@ def _acquisition_v6(plan, ctx, domain, session_id, query, resource, segments, st
             observations, reason = _change_observations(resource, event, observed, state)
             in_proof = proving is not None and rv.compare(event["resource_version"], proving) <= 0
             obj = event["object"]
-            steps.append(({"uid": (obj or {}).get("metadata", {}).get("uid"), "rv": event["resource_version"],
+            steps.append(({"uid": K.valid_uid((obj or {}).get("metadata")), "rv": event["resource_version"],
                            "event": event["event"], "object": obj, "reason": reason, "in_proof": in_proof,
                            "withheld_object": obj is None}, observations))
         classes = CM.classify(resource, [s for s, _ in steps])
@@ -1148,11 +1161,15 @@ def _acquisition_v6(plan, ctx, domain, session_id, query, resource, segments, st
 def _pod_facts(segments):
     """What the Pod watch says about each pod and name (plan section 5), for the log derivation."""
     pods, names = {}, {}
+    invalid = [0]   # G13-F6: Pod objects without a valid identity; they make log coverage unprovable
 
     def seen(item, at, kind, created_lower=None):
         meta = item.get("metadata") or {}
-        uid, name = meta.get("uid"), meta.get("name")
-        if not isinstance(uid, str) or not isinstance(name, str):
+        uid, name = K.valid_uid(meta), meta.get("name")
+        if uid is None:
+            invalid[0] += 1
+            return
+        if not isinstance(name, str):
             return
         containers = sorted({c.get("name") for c in (item.get("spec") or {}).get("containers") or []
                              if isinstance(c, dict) and isinstance(c.get("name"), str)})
@@ -1186,7 +1203,7 @@ def _pod_facts(segments):
         probe, _ = _proof(segment)
         if probe is not None:
             p_end = probe["sent_ns"] if p_end is None else max(p_end, probe["sent_ns"])
-    return pods, {k: sorted(v) for k, v in names.items()}, p_end
+    return pods, {k: sorted(v) for k, v in names.items()}, p_end, invalid[0]
 
 
 def _log_acquisition(plan, ctx, domain, session_id, pod_segments, log_entries, window):
@@ -1202,7 +1219,7 @@ def _log_acquisition(plan, ctx, domain, session_id, pod_segments, log_entries, w
     batch (``continuity_unproven``), as watch events after the proving probe do. Otherwise every log batch
     is partial / ``continuity_unproven``. Log continuity never makes a Pod or Deployment batch complete."""
     from . import pod_logs as PL
-    pods, names, p_end = _pod_facts(pod_segments)
+    pods, names, p_end, identity_invalid = _pod_facts(pod_segments)
     collected = [s for s in pod_segments if s.listing["outcome"] in ("consistent", "truncated")]
     probe, proving = _proof(collected[0]) if len(collected) == 1 and collected[0].listing["outcome"] == "consistent" \
         else (None, None)
@@ -1234,7 +1251,9 @@ def _log_acquisition(plan, ctx, domain, session_id, pod_segments, log_entries, w
              "container": line["container"], "boot": line["boot"], "seq": line["seq"]})
         (tail if probe is not None and line["upper_ns"] > p_end else observations).append(observation)
     batch_v3 = acq.plan_batch_version(plan) == acq.BATCH_VERSION_V3
-    proven = batch_v3 and probe is not None and not derived.gaps
+    # G13-F6: a Pod the watch reported without a valid identity cannot be attributed, so the set of pods is not
+    # known and log coverage is never proven (its UID value is neither kept nor reported, only counted).
+    proven = batch_v3 and probe is not None and not derived.gaps and not identity_invalid
     verified_ms = 0
     if proven:
         listing = collected[0].listing
@@ -1265,14 +1284,18 @@ def _log_acquisition(plan, ctx, domain, session_id, pod_segments, log_entries, w
              "outcomes": sorted({r["outcome"] for r in records})}
     why = None
     if not proven:
-        why = ("batch_version" if not batch_v3 else "pod_watch_unproven" if probe is None else "log_gaps")
-    report = {"coverage_proven": not derived.gaps, "basis_emitted": proven, "not_emitted_because": why,
+        why = ("batch_version" if not batch_v3 else "pod_watch_unproven" if probe is None
+               else "log_gaps" if derived.gaps else "pod_identity_invalid")
+    report = {"coverage_proven": not derived.gaps and not identity_invalid, "basis_emitted": proven,
+              "not_emitted_because": why,
               "gaps": [list(g) for g in derived.gaps],
               "instances": derived.instances, "streams": {str(k): v for k, v in sorted(derived.streams.items())},
               "counts": derived.counts, "p_end_known": p_end is not None, "tail_lines": len(tail) if proven else 0,
               "note": ("Log batches are complete only with a log_sequence_continuity basis (batch 0.3): one proven Pod "
                        "watch segment and no log gap. That basis covers container logs only; it never makes a Pod "
                        "or Deployment batch complete.")}
+    if identity_invalid:   # only then: recordings without one keep their report unchanged
+        report["pod_objects_identity_invalid"] = identity_invalid
     return entry, records, report
 
 
