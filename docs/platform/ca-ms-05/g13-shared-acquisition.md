@@ -523,6 +523,38 @@ A watch-recording list item with a valid UID and a **list-valued `resourceVersio
 
 This is outside the authorized malformed-UID family, so it is pinned by `SeparateFindingF7` and needs an owner decision. Classification: robustness, synthetic and altered files only. The collector writes string resourceVersions only.
 
+### 14.3a Local verification and focused rerun (commit `20f3efa`)
+
+**Local suites (Windows):**
+
+| Suite | Tests | Skipped |
+|---|---|---|
+| contracts | 326 | 0 |
+| app | 424 | 42 (Linux-only isolation tests) |
+| collector | 233 | 0 |
+| engine | 154 | 0 |
+| api | 60 | 0 |
+| eval | 19 | 0 |
+| product kit | 204 | 6 |
+| D12 lock | 10 | 0 |
+
+**Other checks:**
+- `validate_docs` and the compatibility-matrix test pass.
+- Supply chain: 8 of 8 PASS, layers included.
+- Shared copy identical (blob `adc10696…`).
+- All six replay digests are equal to `72193a6`.
+- The 147 collector output files are byte-identical (`c42a1aaf…`).
+- Preservation checks unchanged (migrations, DeepSeek sources, archived evidence, candidate `7796c08`, CA-DEC-001 to 008).
+
+**Focused rerun.** This GO changed no harness, scheduling or collector code: `collector/`, `contracts/`, the pod-log fakes and `test_pod_log_session.py` are identical to `fbcda6c`. The two previously unstable tests were rerun with the campaign script on `20f3efa` (clean tree), each run in a fresh interpreter:
+
+| Condition | Runs | Passed | Unmet synchronization | Duration min / median / max |
+|---|---|---|---|---|
+| Isolated | 10 | 10 | 0 | 6.68 / 6.81 / 6.92 s |
+| Under load (14 busy loops) | 10 | 10 | 0 | 6.91 / 7.05 / 7.23 s |
+
+The 50-run campaign (§13.6) remains the historical evidence. This rerun is bounded and proves nothing permanent.
+
 ### 14.4 Replay and architecture dispositions
 
 - Option C remains the selected direction, CA-DEC-009 remains Proposed, and criteria R-A to R-F are kept.
