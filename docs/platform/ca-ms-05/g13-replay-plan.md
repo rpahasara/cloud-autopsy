@@ -25,6 +25,12 @@
 
 `tests/app/test_g13_compatibility_matrix.py` enforces the rules. A new rule will make the build fail when the matrix claims `equivalent` for a comparison the replay suite reports as different.
 
+**Evidence kinds (owner disposition, 2026-12-16).** The future matrix validator must keep two kinds of evidence apart:
+- **Existing synthetic parity evidence.** Today's six `equivalent` entries. Both sides receive the same synthetic `derived_test_input`; nothing archived is replayed.
+- **Actual replay of projected historical artifacts.** Entries backed by the replay suite running archived `projected_historical_object` inputs through the adapter path.
+
+Each `equivalent` entry must name its evidence kind. Synthetic parity evidence must never be counted as replay evidence, or move an `unverified` replay entry. This requirement belongs to the follow-up replay PR; it is not implemented under the integration-readiness GO.
+
 ## 3. Expected results and comparison
 
 - **Expected results.** For every input, a versioned expected-outcome file holds the canonical JSON of:
@@ -67,7 +73,8 @@
 ## 6. Remaining architecture work, outside the replay suite
 
 - R-E: extract the watch-line framing rule into the shared module.
-- G13-F6: the watch-recording reader crashes on a list- or object-valued UID. It is recorded and pinned, not corrected; it needs an owner decision.
+- G13-F6 (malformed UIDs in the watch-recording reader) is corrected under the integration-readiness GO ([G13 record §14](g13-shared-acquisition.md#g13-integration-readiness)).
+- G13-F7: a list-valued item resourceVersion in a watch-recording list item still crashes duplicate detection. It is recorded and pinned, not corrected; it needs an owner decision.
 - PD-1 to PD-6 at their receiving gates.
 - Option B: only if a product requirement justifies it.
 

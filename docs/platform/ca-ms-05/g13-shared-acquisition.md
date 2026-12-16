@@ -106,7 +106,7 @@ Each was reproduced on the baseline before any change (rows of `test_g13_acquisi
 | G13-F3 | The collector raises `TypeError` out of `collect_list` on a list-valued item UID (watch mode ends the reader `reader_failed`) | exception | Recorded as pre-existing and not changed by the first G13 pass; **corrected under the corrections GO** (owner decision 3 authorized) | `invalid` / `item_uid_invalid` ([§12](#g13-corrections)) |
 | G13-GPT-001 | Adapter `_event()` returned control words (`"end"`, `"relist"`) and resourceVersions in one value, and `RQ.OPAQUE_RV` accepts both words, so a BOOKMARK or object resourceVersion `end` or `relist` was taken as control flow | `end`: watch silently ended, later events never requested; `relist`: spurious relist and gaps | Defect, corrected (typed `_Applied`) | resumes from that resourceVersion; genuine controls unchanged |
 | G13-F5 | App-layer recording reader `_load_response` raises `TypeError` on a list- or object-valued UID in a recording response file (same set membership as F3) | exception | Recorded, not corrected at the corrections GO; **corrected under the final corrections GO** ([§13](#g13-final)) | `uid_invalid`, acquisition `invalid_response` |
-| G13-F6 | The watch-recording reader (`app/k8s_watch_recording`, 0.4 to 0.8) raises `TypeError` on a list- or object-valued UID in a list item or event object | exception | **Recorded, not corrected** (outside the authorized `_load_response` correction); pinned | unchanged |
+| G13-F6 | The watch-recording reader (`app/k8s_watch_recording`, 0.4 to 0.8) raises `TypeError` on a list- or object-valued UID in a list item or event object | exception | Recorded at the final corrections GO; the defect family is **corrected under the final integration-readiness GO** ([§14](#g13-integration-readiness)) | `uid_invalid` / `deleted_object_invalid`; never complete |
 | G13-GPT-002 | Adapter `_rv` assumed a BOOKMARK's `metadata` is an object | `AttributeError` out of `A.acquire` | Defect, corrected ([§13](#g13-final)) | `invalid_response` for that stream |
 | G13-F4 | The shared module's first docstring used the word guarded by `test_no_kubeconfig_or_cluster_credentials_are_read`, failing that test at `760c65b` | n/a (introduced in this branch) | Corrected at `2519884` by rewording; the guard is unchanged | passes |
 
@@ -388,7 +388,10 @@ Tests: `tests/app/test_g13_bookmark_metadata.py` (4 tests; on the baseline: 14 e
 
 ### 13.4 PD-7: exponent overflow
 
-With the stdlib decoder, `1e400` and `-1e400` become ±inf and `1e-400` becomes `0.0`; the canonical decoder refuses every float. Through `A.acquire` and the host's `decode_result`:
+Two cases are distinct.
+
+- **Literal non-finite constants** (`NaN`, `Infinity`, `-Infinity`) are refused by the adapter's strict decoder (`_strict_loads`, `parse_constant`): the response or watch line is `invalid_response` (the PD-7 correction).
+- **Exponent overflow** is valid JSON number syntax, so the stdlib parser accepts it: `1e400` and `-1e400` become ±inf and `1e-400` becomes `0.0`. These values are handled by projection and field checks, as listed below. The canonical decoder refuses every float. Through `A.acquire` and the host's `decode_result`:
 - integer fields drop such values (counted in `fields_dropped`);
 - the UID, page RV and continue token refuse them (`invalid_response`);
 - a BOOKMARK RV refuses them;
@@ -449,3 +452,114 @@ There were zero unexplained failures across 50 runs. This is bounded evidence, n
 - The [replay plan](g13-replay-plan.md), a plan only.
 
 G13 stays open and ING-004 stays Partially implemented.
+
+## <a id="g13-integration-readiness"></a>14. Final integration-readiness GO (reviewed head `fbcda6c`)
+
+Synthetic only. The owner accepted the following within their demonstrated Tier 1 engineering scopes:
+- G13-F1 to F5, G13-GPT-001 and GPT-002;
+- PD-7 strict decoding and the overflow assessment;
+- the shared primitives and their synchronization mechanism;
+- the pod-log harness stabilization and the 50-run campaign;
+- Option C as the selected direction, CA-DEC-009 as Proposed, and criteria R-A to R-F.
+
+None of this is formal security acceptance. The campaign does not prove that timing failures are permanently absent. The earlier unresolved transient observations stay historical evidence (§8.6).
+
+### 14.1 G13-F6: reproduction on `72193a6` and `fbcda6c`
+
+The results were identical on both commits. They came through the public `k8s_recording.convert`:
+- for recording 0.4, on hand-built recordings holding collector-projected objects;
+- for 0.5 to 0.8, on quiet fake sessions whose Pod or Deployment streams were replaced by deterministic entries (`tests/collector/_g13_identity.py`).
+
+| Path | Malformed UID | Before |
+|---|---|---|
+| Initial list item, relist item (`_acquisition` and `_acquisition_v6` duplicate check) | list, object | `TypeError` out of `convert` |
+| ADDED, MODIFIED and DELETED events, inside or outside the proof (`_change_observations`) | list, object | `TypeError` out of `convert` |
+| Deployment revision tracking (`_convert_object`) | null, missing, integer, boolean, a string outside the rule; `1` then `True` | Two such objects shared one entry. The second was `no_new_revision` (watch) or `already_observed` (relist), a redundant change, instead of `uid_invalid` |
+| Completeness classification (0.6 to 0.8) after a relist | null, missing, integer, boolean, `1`/`True` | The relisted object was classified `listed_state` (harmless). The relist segment reported clean coverage (`empty`). The malformed value (`7`, `true`) was written to `classified_items` |
+| Pod facts for the log derivation (0.5 to 0.8) | integer, boolean, null, missing | The Pod was dropped silently, so the log acquisition was `empty` (clean) although a pod existed |
+| Pod facts | a string outside the rule | Reported verbatim in log `gaps` |
+| DELETED event | a string outside the rule; `""` | Deletion evidence under that UID; with `""`, an uncaught `EvidenceError` |
+
+Integer, boolean, null and missing UIDs on non-Deployment list items and events were already `uid_invalid` and withheld; they are unchanged.
+
+### 14.2 Correction and identity-path inventory
+
+`k8s_recording.valid_uid(meta)` returns the UID only when it satisfies the existing item rule (`_metadata`: `[A-Za-z0-9-]{1,128}`); otherwise it returns None. It never hashes or converts the value.
+
+| Path | Validates before | After |
+|---|---|---|
+| `k8s_recording._load_response` (0.1 to 0.3) | duplicate set | Unchanged since G13-F5: `uid_invalid` |
+| `k8s_recording._metadata` and every item conversion (pods, replicasets, deployments, events) | evidence | Unchanged: the same rule, now the named `_UID` |
+| `k8s_watch_recording` list loop in `_acquisition` (0.4, 0.5) and `_acquisition_v6` (0.6 to 0.8), initial lists and relists | `state.seen` lookup and insert | No key without a valid identity. The item conversion refuses it (`uid_invalid`, or an earlier field code as before) |
+| `_change_observations` (ADDED, MODIFIED, DELETED) | `state.seen`; deletion evidence | No key without a valid identity; DELETED gives `deleted_object_invalid`. A withheld change inside the proof keeps the batch `changes_withheld` |
+| `_convert_object`, Deployment revision tracking | `state.revisions` read and write | An object without a valid identity never reads or updates it. `_deployments` refuses it with its usual code |
+| `_State.learn_replicaset` | `replicasets` map | Unchanged: `_replicasets` validates the item and owner UIDs before keying; failures are ignored |
+| `_acquisition_v6` steps and `completeness.classify` | links between steps; classification; `classified_items` | Steps carry the valid UID or None. A step without one is never linked or classified, so it stays withheld and never appears in `classified_items` |
+| `_pod_facts` and `_log_acquisition` | pod map; name history; log basis | A Pod without a valid identity is counted, not keyed. Log coverage is not proven (`not_emitted_because: pod_identity_invalid`, `pod_objects_identity_invalid: n`). The key is added only when n > 0, so other reports are unchanged |
+| Pod-log stream entries (`pod_logs.check_entries`) | stream identity | Unchanged: a non-string or overlong UID refuses the recording (`recording_stream_invalid`) |
+| ConfigMap projections, 0.8 (`_configmap_object`) | ConfigMap state | Unchanged: a non-string or missing UID in a kept projection refuses the recording (`recording_stream_invalid`). The projection's string-bound rule is not changed |
+
+**Effects.**
+- Missing and null UIDs keep their codes (`uid_invalid`, `deleted_object_invalid`).
+- Valid objects convert as before.
+- Recording verification, bundle hashing and custody are untouched.
+- The fix does not make malformed values hashable and does not convert them to strings.
+
+**Tests.**
+- `tests/collector/test_g13_watch_recording_uid.py` (14 tests). On `72193a6`: 55 subtest failures and 55 errors. On the head: OK. It covers:
+  - list, object, integer, boolean, null, missing, out-of-rule string and valid UIDs;
+  - initial lists, relists, ADDED, MODIFIED and DELETED, inside and outside the proof;
+  - revision tracking and the `1`/`True` collision;
+  - completeness classification on 0.5 to 0.8;
+  - pod-log association on 0.5, 0.6 and 0.8;
+  - ConfigMap projections on 0.8;
+  - an assertion that no planted value reaches any report or evidence.
+- The F6 characterization test that expected `TypeError` (`WatchRecordingF6`) now asserts `uid_invalid`.
+- Recordings 0.1 to 0.3 stay covered by the G13-F5 tests.
+
+### 14.3 G13-F7: outside the UID family, recorded and not corrected
+
+A watch-recording list item with a valid UID and a **list-valued `resourceVersion`** still raises `TypeError` at the same duplicate check. The resourceVersion is the second half of the key, and the item's own resourceVersion is not checked before it.
+
+This is outside the authorized malformed-UID family, so it is pinned by `SeparateFindingF7` and needs an owner decision. Classification: robustness, synthetic and altered files only. The collector writes string resourceVersions only.
+
+### 14.4 Replay and architecture dispositions
+
+- Option C remains the selected direction, CA-DEC-009 remains Proposed, and criteria R-A to R-F are kept.
+- The replay subsystem is deferred to a separate, dedicated PR after this PR is integrated. Explicitly outstanding:
+  - R-B, the deterministic replay harness;
+  - the seven `unverified` matrix entries;
+  - R-E, the watch-line framing extraction;
+  - executable agreement between replay results and matrix classifications;
+  - formal G13 acceptance;
+  - ING-004 reclassification.
+- The [replay plan](g13-replay-plan.md) is the authoritative starting point.
+- Integrating this PR does **not** close G13.
+
+### 14.5 Proposed controlled-integration procedure (prepared, not executed)
+
+This follows the CA-MS-05 integration record ([README §18](README.md#integration)). It needs a separate owner GO.
+
+1. Confirm the proposed integration head matches the reviewed PR head, and that the PR run and the manual dispatch on that head succeeded. Confirm that `main` is still `72193a63e234ca58531b98a130ab9bcb7f96c56b`; if it moved, stop and request review.
+2. Mark PR #61 ready for review only at the owner's instruction. Required checks and branch protection stay unchanged.
+3. Merge with a normal merge commit, as for PR #60: `gh pr merge 61 --merge --match-head-commit <reviewed head>`. No squash, rebase or bypass; the reviewed commits stay addressable. No tag.
+4. After the merge, confirm:
+   - the merge's tree equals the reviewed head's tree;
+   - its parents are `72193a6` and the reviewed head;
+   - the push CI on `main` succeeded (its pull-request-only jobs are skipped by design and are not counted as passed);
+   - the six replay digests and the 147-file evidence are unchanged on `main`.
+5. Record the integration: commit, parents, tree equality, CI run IDs. ING-004 stays Partially implemented and G13 stays open.
+6. Start the follow-up work package (§14.6) only under its own GO.
+
+**Integration scope.** The shared acquisition primitives and their synchronized copy; collector rewiring to the shared rules; G13-F1 to F6, GPT-001 and GPT-002 corrections; PD-7 strict decoding; pod-log harness synchronization; CA-DEC-009 (Proposed); the criterion revision, matrix, replay plan and evidence records.
+
+**Not in scope.** The replay subsystem, Option B, R-E, G13 closure, ING-004 reclassification, real-infrastructure work and CA-MS-06.
+
+### 14.6 Follow-up work package (after integration, separate GO)
+
+1. Option C replay implementation (R-B), following the replay plan.
+2. R-E watch-line framing extraction into the shared module.
+3. R-A to R-F acceptance review against the revised criteria.
+4. G13 closure review: an owner decision on G13 and the ING-004 classification.
+
+G13 remains mandatory before real Kubernetes adapter integration. Separately authorized synthetic AWS or Azure engineering is not blocked by the outstanding replay implementation.

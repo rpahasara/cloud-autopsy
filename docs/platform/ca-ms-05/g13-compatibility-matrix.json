@@ -21,7 +21,8 @@
   "adapter_verified is true only for 'equivalent' entries with a deterministic scope and existing evidence",
   "unsupported, not_comparable, unverified and failed entries never count as verified or equivalent",
   "no entry may use original_api_response unless the input really is an unmodified API response; archived recordings never are",
-  "an 'equivalent' scope must state that it is not a replay of archived recordings or not live acquisition when that is so"
+  "an 'equivalent' scope must state that it is not a replay of archived recordings or not live acquisition when that is so",
+  "future validator (follow-up replay PR): every 'equivalent' entry names its evidence kind, synthetic parity evidence or replay of projected historical artifacts; synthetic parity never counts as replay evidence"
  ],
  "entries": [
   {
