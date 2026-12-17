@@ -2,6 +2,8 @@
 
 **Status: PROPOSED DESIGN, NOT IMPLEMENTED.** This specification elaborates [CA-DEC-010](../adr/CA-DEC-010.md), which stays Proposed. Nothing here changes an executable contract, a vector, a migration or an adapter. Field names, codes and limits are proposals for review; every numeric limit is provisional. Where this text says "MUST", it states what a later implementation would have to do if the design is accepted.
 
+**Amended 2026-12-17** by the [owner dispositions and reconciliation](reconciliation.md) (D-1 to D-14, P3-GPT-001 to 006). Where the two differ, the reconciliation governs.
+
 Sections: [1 Scope](#scope) · [2 Envelope](#envelope) · [3 Events](#events) · [4 Resource-level changes](#changes) · [5 Identity model](#identity) · [6 Temporal evidence](#time) · [7 Actors and the principal channel](#actors) · [8 Lifecycle and host validation](#lifecycle) · [9 Provenance, integrity and replay](#provenance) · [10 Deduplication and conflicts](#dedup) · [11 Diagnostics and refusals](#diagnostics) · [12 Backward compatibility](#compat)
 
 ## <a id="scope"></a>1. Scope and principles
@@ -55,6 +57,7 @@ An event is one provider-recorded occurrence as projected by the adapter. It is 
   "event_key": "e1",
   "operation": "cloudtrail:LookupEvents",
   "provider_event": {"id_scheme": "aws.cloudtrail.event_id", "id": "3f1c…", "status": "present"},
+  "scope": ["111122223333", "eu-west-1"],
   "api": {"service": "ec2.amazonaws.com", "name": "TerminateInstances", "outcome": "accepted"},
   "time": {
     "occurred": {"raw": "2026-01-01T09:00:10Z", "timestamp_kind": "aws.cloudtrail.event_time"},
@@ -73,6 +76,7 @@ An event is one provider-recorded occurrence as projected by the adapter. It is 
 | `event_key` | Result-local handle, `[a-z][a-z0-9]{0,15}`, unique in the result. Not an identity; never persisted as one |
 | `operation` | One of the job's event-source operations, declared in `evidence_sources` |
 | `provider_event` | `{id_scheme, id, status}`. `status` is `present` (then `id` matches the scheme's pattern) or `unavailable` (then `id` is null). The scheme must equal the manifest's scheme for this operation |
+| `scope` | The provider receiving scope as projected; must equal the trusted binding scope ([reconciliation §3](reconciliation.md#gpt-001)) |
 | `api` | `{service, name, outcome}`. `outcome` is `accepted`, `failed`, `in_progress`, `unknown` or `not_applicable` (sources that record state, not requests, such as a Kubernetes watch). `service` and `name` match bounded ASCII patterns from the trusted profile |
 | `time` | §6 |
 | `actor` | §7 |
@@ -104,7 +108,7 @@ Failed requests produce events with `api.outcome: failed` and **no change**.
 
 ## <a id="identity"></a>5. Identity model
 
-Four kinds of identity are kept apart. None is derived from another by truncation or reuse.
+Four kinds of identity are kept apart. None is derived from another by truncation or reuse. Exact algorithm labels, canonical inputs, observation identities and the anchor of every change kind are in [reconciliation §4](reconciliation.md#gpt-002).
 
 | Identity | Purpose | Derived from | Used for deduplication |
 |---|---|---|---|
@@ -165,7 +169,7 @@ A Kubernetes watch event carries no provider event identifier. The object's `met
 
 - Each provider source registers its clock domains in a reviewed clock-domain registry (an additive extension of the source registry). Provider domains have `status: unknown` (no known offset to the reference clock). Whether they may declare `continuity: declared_continuous` is an owner decision (D-3). Without it, the existing contract fails closed and **every** provider-time comparison is `unordered`.
 - With continuity declared, events in the **same** provider domain are ordered only when intervals do not overlap. Events in different domains (CloudTrail versus Azure, provider versus `ca.worker.wall`) stay unordered unless a bounded offset is declared, which the current contract allows only for fixtures.
-- **Skew check.** If an occurrence interval's lower bound exceeds the observation bracket's upper bound by more than a provisional tolerance (D-10), the event is accepted but flagged `time_contradiction`, and `diagnostics.ordering_anomalies` is incremented. Times are never rewritten.
+- **Skew check** *(amended)*. If an occurrence interval's lower bound, read as UTC, exceeds the observation bracket's upper bound by more than 300 s (D-10), the event is accepted and flagged as an **apparent clock discrepancy**. The two domains are not proven comparable, so this is never a contradiction, never chronology and never a rewrite. Proven contradictions, unknown comparability and delayed observation are distinguished in [reconciliation §5](reconciliation.md#gpt-003).
 - **Delayed delivery.** A delay between occurrence and observation is normal (CloudTrail documents typical delivery "within an average of about 5 minutes", not guaranteed; Azure "within 3 to 20 minutes"). Delay never changes an event's time. When the job's query window may miss late events, the stream reports `continuity_gap` (0.2) or a P-2 `changes` outcome of `partial` (§P-2).
 - **Contradictory timestamps.** Within one projected event, contradictory provider times (CloudTrail outer versus embedded record beyond the documented precision difference) are refused as in the AWS-GPT-002 correction. Across events with one PEI, different times make the PEI conflicted (§10).
 
@@ -193,7 +197,7 @@ Bounds below are milliseconds after `2026-01-01T09:00:00Z` for readability; the 
 | Field | Values |
 |---|---|
 | `availability` | `present`, `unavailable` (the source records no actor, for example a Kubernetes watch), `withheld` (an actor exists but policy or projection removed it; always when `actor_policy` is `withhold`), `unknown` (the source records an actor but its type or identity cannot be determined, for example CloudTrail type `Unknown`) |
-| `attribution` | `provider_recorded` only. `inferred` is reserved for later analysis layers with their own cited evidence and is refused from adapters |
+| `attribution` | `provider_recorded`, or null when `availability` is `unavailable`. `inferred` is reserved for later analysis layers with their own cited evidence and is refused from adapters |
 | `kind` | `user_account`, `account_root`, `federated_user`, `role_session`, `service_principal`, `workload_identity`, `provider_managed_identity`, `provider_service`, `anonymous`, `unknown` |
 | `principal` | Key of a principal-channel entry, or null |
 | `issuer` | For `role_session` and `federated_user`: the key of the issuing role or user, or null |
@@ -250,6 +254,8 @@ The channel exists so that principals never travel inside `native`, where the fi
 | A difference between two complete, consistent listings across a gap | none | `inferred` | A change occurred somewhere inside the gap interval |
 | A long-running operation started but no final record was seen | `in_progress` | none | Nothing about outcome; the operation stays open |
 
+State evidence, failed operations and the refusal of inferred changes in the first increment are specified in [reconciliation §8](reconciliation.md#gpt-006).
+
 Persistence and the engine MUST read `change` together with `effect`. Only `transitioned`, `observed_state` and `inferred` may update resource state in later persistence; `requested` and `transition_started` never close a lifecycle. An accepted termination request therefore never establishes deletion (design consideration 6).
 
 ### 8.2 AWS EC2 operations (proposed mapping for the AWS profile)
@@ -303,7 +309,7 @@ Rules are defined on identities and content digests only, so the outcome does no
 | Situation | Within one result (adapter and host) | Across results (persistence ledger) |
 |---|---|---|
 | Same PEI, same content digest | Second copy dropped, `diagnostics.duplicates` incremented | Recorded as another observation of the same event |
-| Same PEI, different content digest | All copies withheld; `refusals.event_conflicting_duplicate` | The PEI becomes **conflicted**: every variant retained in quarantine, none authoritative; changes anchored on it are marked conflicted and not used for state |
+| Same PEI, different content digest | The adapter withholds all copies (`refusals.event_conflicting_duplicate`); copies that reach the host are quarantined, none authoritative ([reconciliation §6](reconciliation.md#gpt-004)) | The PEI becomes **conflicted**: every variant retained in quarantine, none authoritative; changes anchored on it are marked conflicted and not used for state |
 | No PEI | No deduplication | No deduplication; each observation stands alone |
 | Same RCI from different deliveries | Kept once | Recorded as another citation of the same change |
 | Same object state version (`uid`, `resourceVersion`) | Kept once | Recorded as another observation of the same state |
@@ -312,7 +318,7 @@ The final state of the ledger is the same for any delivery order, matching `Evid
 
 ## <a id="diagnostics"></a>11. Diagnostics and refusals
 
-`diagnostics` keeps the six 0.2 counters (values only). `refusals` is a fixed map of refusal codes to counts, never values: for example `event_conflicting_duplicate`, `event_scope_mismatch`, `event_resource_out_of_scope`, `event_record_inconsistent`, `event_time_invalid`, `principal_invalid`, `change_semantics_unsupported`, `event_unresolved`. The set is closed per protocol version; unknown codes refuse the result.
+`diagnostics` keeps the six 0.2 counters (values only). `refusals` is the adapter-reported fixed map of refusal codes to counts, never values: for example `event_conflicting_duplicate`, `event_scope_mismatch`, `event_resource_out_of_scope`, `event_record_inconsistent`, `event_time_invalid`, `principal_invalid`, `change_semantics_unsupported`, `event_unresolved`. The set is closed per protocol version; unknown codes refuse the result.
 
 ## <a id="compat"></a>12. Backward compatibility
 

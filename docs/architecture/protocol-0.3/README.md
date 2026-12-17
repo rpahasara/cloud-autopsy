@@ -6,6 +6,7 @@
 
 | Document | Covers |
 |---|---|
+| [reconciliation.md](reconciliation.md) | **Owner dispositions D-1 to D-14 and resolutions of P3-GPT-001 to 006 (governs where it differs)** |
 | [specification.md](specification.md) | The proposed 0.3 contract: envelope, events, resource-level changes, identity model, temporal evidence, actors and the principal channel, lifecycle and host validation, provenance and replay, deduplication, backward compatibility |
 | [provider-mapping.md](provider-mapping.md) | AWS CloudTrail, Azure Activity Log, Kubernetes watch, Kubernetes audit (gated) and GCP Audit Logs: documented provider behaviour with sources, and proposed behaviour |
 | [p2-coverage.md](p2-coverage.md) | P-2 per-capability coverage, separately approvable |
@@ -27,6 +28,8 @@ The design keeps CA-DEC-010's direction (Option C) and refines it. Where they di
 6. **Host validation.** A `change_semantics` table in the trusted profile closes the limitation that the AWS `admits_change` checks operation and projection only.
 
 ## <a id="decisions"></a>Decisions requiring owner disposition
+
+**Dispositioned on 2026-12-17:** all fourteen are recorded in [reconciliation §1](reconciliation.md#dispositions) (D-7 deferred; the others approved, some with conditions). The recommendations below are kept as the proposal that was reviewed.
 
 | ID | Decision | Recommendation |
 |---|---|---|

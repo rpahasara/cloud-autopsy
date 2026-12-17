@@ -17,6 +17,8 @@
 
 ## <a id="first"></a>Recommended first increment
 
+**Approved (D-13, 2026-12-17)** with the boundaries in [reconciliation §9](reconciliation.md#increment): WP1, bounded WP2 trusted validation, P-2 coverage validation and non-present actor states only. Inferred changes are refused in this increment; WP3 (principals), WP4 (AWS adapter migration), persistence and runtime activation are not authorized.
+
 **WP1 with WP2's lifecycle table, actors limited to non-present availability.** That is: the 0.3 decoder and host validator for events, changes, effects, time source inputs, deduplication within a result and refusals, plus the AWS `change_semantics` table, with conformance vectors. Actor records would accept only `unavailable`, `withheld` and `unknown`, and the principal channel would be required to be empty until WP3 and its privacy review.
 
 Why this is the smallest useful step:

@@ -1,105 +1,148 @@
 # Protocol 0.3: proposed conformance vectors (illustrative)
 
-**Status: DESIGN DOCUMENTATION, NOT EXECUTABLE.** These vectors illustrate expected outcomes derived from the [specification](specification.md) and requirements, not from any implementation. They are fragments: fields not shown are valid and unchanged. When an implementation is authorized, they become reviewed vector files and tests under WP1. Times are milliseconds after `2026-01-01T09:00:00Z`; identifiers are synthetic.
+**Status: DESIGN DOCUMENTATION.** These vectors state expected outcomes derived from the [specification](specification.md) as amended by the [reconciliation](reconciliation.md), not from any implementation. They are fragments: fields not shown are valid. Times are milliseconds after `2026-01-01T09:00:00Z`; identifiers are synthetic. Vectors marked *(amended)* changed in the reconciliation; V41 to V58 were added for findings P3-GPT-001 to 006. Which vectors are executable in the first increment, and which are deferred, is recorded with the implementation.
 
-Outcome notation: **accept**; **accept, flag** (accepted with a stated flag or counter); **refuse event** (the event and the changes citing it are withheld, with the stated refusal counter; the rest of the result is accepted); **refuse result** (the whole result is rejected with the stated protocol code).
+Outcome notation:
+- **accept**;
+- **accept, flag**: accepted with the stated flag or counter;
+- **adapter withholds**: the adapter must not emit the event or change and counts the stated refusal code; if such input reaches the host anyway, the host **refuses the result**;
+- **refuse result (code, reason)**: the host rejects the whole result. The host never repairs or partially accepts a result;
+- **quarantine**: accepted result in which the stated events and their changes are classified as conflicted and none is authoritative.
 
 ## <a id="multi"></a>1. One event, several resources
 
-**V01, positive.** One `RunInstances` event `e1` (PEI present) and three changes `{type: aws.ec2.instance, event_key: e1, change: added, effect: requested}` for instances `i-1`, `i-2`, `i-3`. **Accept.** One PEI, three RCIs. Persistence: one `provider_event`, three `resource_change`, three `event_resource` rows.
+**V01, positive.** One `RunInstances` event `e1` (PEI present) and three changes `{type: aws.ec2.instance, event_key: e1, change: added, effect: requested}` for `i-1`, `i-2`, `i-3`. **Accept.** One PEI, three RCIs.
 
-**V02, negative.** As V01, with two changes for `i-1` that are identical. **Refuse result** (`change_rejected`: duplicate RCI in one result).
+**V02, negative.** As V01 with two identical changes for `i-1` citing `e1`. **Refuse result** (`change_rejected`, `duplicate_change`).
 
-**V03, ambiguous.** An event whose `resources` names one instance in the binding and one in another account. **Accept** with one change; `refusals.event_resource_out_of_scope = 1`; no identity is created for the foreign instance.
+**V03, ambiguous.** The provider record names one instance in the binding and one in another account. **Adapter withholds** the foreign reference (`event_resource_out_of_scope`) and emits one change. If a change for the foreign instance reaches the host: **refuse result** (`result_out_of_scope`).
 
 ## <a id="dup"></a>2. Duplicate and conflicting events
 
-**V04, positive.** The same CloudTrail event delivered on pages 1 and 2 with identical content. **Accept, flag:** kept once; `diagnostics.duplicates = 1`.
+**V04, positive.** The same event delivered on pages 1 and 2 with identical content. **Accept, flag:** kept once; host duplicate count 1.
 
-**V05, negative.** Two events with the same `eventID` whose `api.name` differs (`StopInstances` and `TerminateInstances`). **Refuse event** for both: `refusals.event_conflicting_duplicate = 2`.
+**V05, negative** *(amended)*. Two events with the same provider ID whose `api.name` differs. **Adapter withholds** both (`event_conflicting_duplicate`, 2). If both reach the host: **quarantine** both, with the changes citing them.
 
-**V06, cross-result.** V05's variants arrive in two different results in either order. Persistence outcome: PEI conflicted, both variants quarantined, no change from it used for state, **in both orders**.
+**V06, cross-result** *(deferred to persistence)*. V05's variants in two results in either order: PEI conflicted in both orders.
 
 ## <a id="missing-id"></a>3. Missing event identities
 
-**V07, positive.** Kubernetes watch change with `provider_event.status: unavailable`, `state_version: {scheme: k8s.object_resource_version, value: "1042"}`. **Accept.** No PEI; observation-anchored RCI.
+**V07, positive.** An event with `provider_event.status: unavailable` from a source whose trusted scheme is `unavailable`. **Accept.** No PEI; observation-anchored RCI.
 
-**V08, negative.** A CloudTrail event with `status: unavailable` although the manifest declares `id_scheme: aws.cloudtrail.event_id`. **Refuse event** (`event_record_inconsistent`): the source always records an ID.
+**V08, negative.** An AWS CloudTrail event with `status: unavailable`. **Refuse result** (`result_invalid`, `event_identity_invalid`).
 
-**V09, ambiguous.** Two Kubernetes observations with the same `uid` and `resourceVersion` in one result. **Accept, flag:** kept once as one state observation; `duplicates = 1`. Not treated as one provider event; no ordering derived from `1042`.
+**V09, ambiguous** *(deferred to Kubernetes, which stays on 0.2)*. Repeated state version of one object.
 
 ## <a id="actors"></a>4. Missing, withheld and forged actors
 
-**V10, positive.** `actor: {availability: unavailable, attribution: provider_recorded, kind: unknown, principal: null}` on a watch event. **Accept.**
+**V10, positive.** `actor: {availability: unavailable, attribution: null, kind: unknown, principal: null, issuer: null, via_service: false}` from a source without actors. **Accept.**
 
-**V11, positive.** Job `actor_policy: withhold`; events carry `availability: withheld`, empty `principals`. **Accept.**
+**V11, positive.** Job `actor_policy: withhold`; a source that records actors; events `availability: withheld`. **Accept.**
 
-**V12, negative.** Job `actor_policy: withhold` but `principals` holds one entry. **Refuse result** (`result_invalid`).
+**V12, negative.** `actor_policy: withhold` with a non-empty `principals` array. **Refuse result** (`result_invalid`, `principal_channel_not_empty`).
 
-**V13, negative.** `actor.attribution: inferred`. **Refuse result** (`result_invalid`): adapters may not infer actors.
+**V13, negative.** `actor.attribution: inferred`. **Refuse result** (`result_invalid`, `actor_invalid`).
 
-**V14, negative.** Principal value with a space, a non-ASCII character or 600 bytes. **Refuse event** (`principal_invalid`); the value appears in no message or log.
+**V14, negative** *(amended)*. Any principal-channel entry in the first increment. **Refuse result** (`result_invalid`, `principal_channel_not_empty`). After WP3, a malformed value refuses the result; a value is never echoed.
 
-**V15, positive.** Assumed-role principal `arn:aws:sts::111122223333:assumed-role/ops/alice` (synthetic). Expected stored form: a `ca-principal-ref/0.1:test-0:<hex>` of the canonical role ARN `arn:aws:iam::111122223333:role/ops` under the test key; the session name is not stored (pending D-4). `kind: role_session`; no human asserted.
+**V15** *(deferred to WP3)*. Assumed-role canonicalization and keyed reference.
 
-**V16, negative.** Event `actor.availability: present` with `principal: null`. **Refuse event** (`event_record_inconsistent`).
+**V16, negative** *(amended)*. `availability: present` (with or without a principal). First increment: **refuse result** (`result_invalid`, `actor_present_unsupported`).
 
 ## <a id="tenant"></a>5. Cross-tenant references
 
-**V17, negative.** CloudTrail event with `recipientAccountId` different from the binding account. **Refuse event** (`event_scope_mismatch`).
+**V17, negative.** Event `scope` differs from the binding scope. **Refuse result** (`result_out_of_scope`, `event_scope_mismatch`).
 
-**V18, positive.** Same principal canonical value in tenants A and B (synthetic). Expected: two different references. A query joining references across tenants is refused by design.
+**V18, positive.** One provider event ID under two tenants: two different PEIs. (Principal references across tenants: deferred to WP3.)
 
 ## <a id="time"></a>6. Temporal uncertainty
 
-**V19, positive.** Two events in one domain, `10Z` and `10.500Z`. Derived intervals `[10000, 10999]` and `[10500, 10500]`; comparison **unordered**; not a conflict.
+**V19, positive.** `10Z` and `10.500Z` in one domain: intervals `[10000, 10999]` and `[10500, 10500]`, **unordered**, not a conflict.
 
-**V20, positive.** `10.100Z` and `10.300Z` with the provider domain declared continuous (D-3). **Before.** Without D-3: **unordered** (`continuity_unknown`).
+**V20, positive.** `10.100Z` and `10.300Z`. With a synthetic trusted profile declaring the domain continuous: **before**. With unknown continuity (the default): **unordered** (`continuity_unknown`).
 
-**V21, ambiguous.** Occurrence `09:20:00Z` with observation bracket ending at `09:10:00Z` in the worker clock. **Accept, flag:** `time_contradiction`, `ordering_anomalies = 1`; times unchanged.
+**V21, ambiguous** *(amended)*. Occurrence `09:20:00Z`, observation bracket ending `09:10:00Z` in the worker clock. **Accept, flag:** apparent clock discrepancy (counter 1); comparability unknown; times unchanged; not a contradiction.
 
-**V22, negative.** Occurrence `2026-02-30T00:00:00Z`. **Refuse event** (`event_time_invalid`). A leap second `23:59:60Z` instead: **accept** with raw text and no instant (unordered).
+**V22, negative.** Occurrence `2026-02-30T00:00:00Z`: **refuse result** (`result_invalid`, `event_time_invalid`). A leap second `23:59:60Z` instead: **accept**, raw text kept, no instant, unordered.
 
-**V23, negative.** An adapter sends a derived interval (`lower_ms`) inside `time.occurred`. **Refuse result** (`result_invalid`): only source inputs are accepted.
+**V23, negative.** A derived interval sent inside `time.occurred`. **Refuse result** (`result_invalid`).
 
 ## <a id="effects"></a>7. Requested versus completed transitions
 
-**V24, positive.** `TerminateInstances` event, change `{change: deleted, effect: requested}`. **Accept.** Resource state is unchanged by it.
+**V24, positive.** `TerminateInstances`, change `{deleted, requested}`. **Accept.**
 
-**V25, negative.** Same event, change `{change: deleted, effect: transitioned}`. **Refuse event** (`change_semantics_unsupported`).
+**V25, negative** *(amended)*. Same event, change `{deleted, transitioned}`. **Refuse result** (`change_rejected`, `change_semantics_unsupported`).
 
-**V26, positive.** `DescribeInstances` resource with state `terminated`, change `{change: deleted, effect: observed_state, event_key: null}`. **Accept.**
+**V26, positive.** `DescribeInstances` resource with `State.Name: terminated` and change `{deleted, observed_state, event_key: null}`. **Accept.**
 
-**V27, negative.** Event with `errorCode` (outcome `failed`) and a change citing it. **Refuse event** (`change_semantics_unsupported`): failed calls support no change.
+**V27, negative** *(amended)*. Event with outcome `failed` and a change citing it. **Refuse result** (`change_rejected`, `change_semantics_unsupported`). The failed event alone is accepted.
 
-**V28, ambiguous.** Azure `Started` event only. **Accept** as `in_progress`; no change; the operation stays open.
+**V28** *(deferred to the Azure adapter)*. Azure `Started` only.
 
 ## <a id="coverage"></a>8. Coverage (P-2)
 
-**V29, positive.** EC2 `inventory` `complete` (`full_scan`) and `health` `partial` with a `throttled` gap on `capability: health`. **Accept**; result `status: partial`; inventory coverage retained.
+**V29, positive.** Inventory `complete` (`full_scan`) and health `partial` with a `throttled` gap on health. **Accept**; status `partial`.
 
-**V30, negative.** `changes` `complete` with basis `query_window`. **Refuse result** (`result_invalid`).
+**V30, negative.** `changes` `complete` by `query_window`. **Refuse result**.
 
-**V31, negative.** AWS `changes` `complete` with `event_continuity`. **Refuse result**: not admitted by the AWS profile.
+**V31, negative.** AWS `changes` `complete` by `event_continuity`. **Refuse result** (not admitted by the profile).
 
-**V32, negative.** `health` `complete` while one listed instance has no health observation. **Refuse result**.
+**V32, negative.** Health `complete` while one listed instance has no health observation. **Refuse result**.
 
-**V33, positive.** `health` `unsupported` for a Kubernetes type. **Accept.**
+**V33, positive.** Health `unsupported` where the manifest declares health with no operations. **Accept.**
 
 ## <a id="malformed"></a>9. Invalid Unicode and malformed evidence
 
-**V34, negative.** A lone surrogate in an event's native string. **Refuse result** at decoding (canonical profile).
+**V34, negative.** A lone surrogate in any string. **Refuse result**.
 
-**V35, negative.** A number `1e400` or `1.5` anywhere. **Refuse result** (canonical profile: integers only).
+**V35, negative.** A number `1e400` or `1.5`. **Refuse result** (canonical profile).
 
-**V36, negative.** 257 principal entries. **Refuse result** (`result_limit_exceeded`).
+**V36, negative.** More events than the job allows. **Refuse result** (`result_limit_exceeded`).
 
-**V37, negative.** Unknown refusal code in `refusals`. **Refuse result**.
+**V37, negative.** An unknown refusal code. **Refuse result**.
 
 ## <a id="compat"></a>10. Backward compatibility
 
-**V38, positive.** An existing 0.2 result validated by the 0.2 validator. **Accept**, byte-identical outcome to today; the existing 0.2 vectors are unchanged.
+**V38, positive.** Existing 0.2 results validated by the 0.2 validator: unchanged outcomes; existing vectors unchanged.
 
-**V39, negative.** A 0.2 result presented to the 0.3 validator, or a 0.3 result to the 0.2 validator. **Refuse** (`protocol_version_mismatch`).
+**V39, negative.** A 0.2 result to the 0.3 validator, or a 0.3 result to the 0.2 validator. **Refuse** (`protocol_version_mismatch`).
 
-**V40, positive.** Persisted 0.2 change replayed after 0.3 adoption: `effect` not stated, no actor, `sequence` not converted to time. **Replay digest unchanged.**
+**V40** *(deferred to persistence)*. Persisted 0.2 change replayed after 0.3 adoption.
+
+## <a id="gpt"></a>11. Reconciliation vectors (P3-GPT-001 to 006)
+
+**V41, P3-GPT-001, negative.** Event `scope` with the right account and another region. **Refuse result** (`result_out_of_scope`, `event_scope_mismatch`).
+
+**V42, P3-GPT-001, negative.** An event carrying a `tenant_id` field. **Refuse result** (`result_invalid`): unknown field; tenants come only from the binding.
+
+**V43, P3-GPT-002, positive.** Validating the same result twice yields identical observation identities and RCIs.
+
+**V44, P3-GPT-002, positive.** The same result content under two job IDs yields different observation identities and the same PEIs.
+
+**V45, P3-GPT-002, positive.** Two identical events without provider identity in one result: two observation identities (ordinals 0 and 1), unchanged when their order is swapped.
+
+**V46, P3-GPT-002, positive.** A state change without an event is anchored on the cited resource observation; the RCI changes when the resource's projected content changes.
+
+**V47, P3-GPT-003, positive.** Occurrence 299 s after the observation bracket: no flag. 301 s: flag.
+
+**V48, P3-GPT-003, negative.** A synthetic profile declaring "recording follows occurrence" in a continuous domain, with recording strictly before occurrence. **Refuse result** (`result_invalid`, `time_contradiction`). With unknown continuity, the same input is **accepted** (unordered, not provable).
+
+**V49, P3-GPT-003, negative.** Occurrence entirely after the job's `time_window`. **Refuse result** (`result_out_of_scope`, `event_outside_window`).
+
+**V50, P3-GPT-004, negative.** Two copies of one PEI identical except `actor.availability` (`withheld` versus `unknown`). **Quarantine** both (within a result, policy is fixed).
+
+**V51, P3-GPT-004, positive.** Three or more conflicting copies of one PEI in any delivery order: the same quarantine disposition and the same accepted set.
+
+**V52, P3-GPT-005, negative.** A requested unit missing from `coverage`. **Refuse result** (`result_invalid`, `coverage_unit_missing`).
+
+**V53, P3-GPT-005, negative.** Inventory `complete` with a whole-stream gap. **Refuse result**.
+
+**V54, P3-GPT-005, negative.** Coverage for a capability the job did not request. **Refuse result**.
+
+**V55, P3-GPT-005, negative.** Health `partial` with no covering gap. **Refuse result**.
+
+**V56, P3-GPT-006, negative.** `{deleted, observed_state}` citing an instance whose projected state is `running`. **Refuse result** (`change_rejected`, `state_not_supported`).
+
+**V57, P3-GPT-006, negative.** Any `inferred` change, even with a `continuity_gap` and full inventory. **Refuse result** (`change_rejected`, `inferred_unsupported`).
+
+**V58, P3-GPT-006, negative.** `{added, observed_state}` without an event. **Refuse result** (`change_rejected`, `state_not_supported`).
