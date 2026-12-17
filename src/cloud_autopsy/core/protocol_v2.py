@@ -307,6 +307,14 @@ class ProviderProfile:
     ``conforms(type_key, native)`` is true only when ``native`` holds nothing outside the type's field
     allowlist. ``derive(objects)`` returns every edge the platform itself derives from accepted
     ``(type_key, native)`` pairs, in the result's relationship shape.
+
+    Three optional, provider-specific restrictions may narrow (never widen) what the generic checks accept.
+    Their defaults restrict nothing, so a profile that does not override them (the Kubernetes profile) is
+    validated exactly as before:
+
+    ``admits_resource(type_key, operation, native)``  may this inventory projection come from this operation?
+    ``admits_change(type_key, operation, native)``    may this change projection come from this operation?
+    ``admits_coverage(type_key, basis, mode)``        may this provider claim this coverage basis?
     """
 
     provider = None
@@ -316,6 +324,15 @@ class ProviderProfile:
 
     def derive(self, objects):
         raise NotImplementedError
+
+    def admits_resource(self, type_key, operation, native):
+        return True
+
+    def admits_change(self, type_key, operation, native):
+        return True
+
+    def admits_coverage(self, type_key, basis, mode):
+        return True
 
 
 def _sub_scope_of(entry, ident):
@@ -397,6 +414,8 @@ def validate_result(doc, job, registry, binding, profile):
             raise _err(bad, "resource must have exactly: native, operation, type")
         entry, ident, sub, attributes, native = _accept_native(item, job, registry, binding, profile,
                                                                set(job.operations), "resource")
+        if not profile.admits_resource(item["type"], item["operation"], item["native"]):
+            raise _err(E.RESULT_FIELD_NOT_ALLOWED, "resource projection is not an inventory projection of its operation")
         if ident.key() in keys:
             raise _err(bad, "duplicate resource identity in one result")
         keys.add(ident.key())
@@ -415,6 +434,8 @@ def validate_result(doc, job, registry, binding, profile):
             raise _err(bad, "coverage basis must be full_scan, event_continuity or sampled")
         if item["basis"] == "event_continuity" and job.mode != "watch":
             raise _err(bad, "event_continuity coverage needs a watch job")
+        if not profile.admits_coverage(item["type"], item["basis"], job.mode):
+            raise _err(bad, "coverage basis is not supported by the provider profile")
         if (item["type"], sub) in seen:
             raise _err(bad, "duplicate coverage claim")
         seen.add((item["type"], sub))
@@ -488,6 +509,8 @@ def _changes(items, job, registry, binding, profile, coverage, gaps):
             if exc.code == E.RESULT_INVALID:
                 raise _err(bad, exc.detail) from None
             raise
+        if not profile.admits_change(item["type"], item["operation"], item["native"]):
+            raise _err(bad, "change projection is not supported for its operation by the provider profile")
         stream = (item["type"], sub)
         if item["basis"] == "inferred":
             has_gap = any(g[0] == item["type"] and g[1] == sub and g[2] == "continuity_gap" for g in gaps)

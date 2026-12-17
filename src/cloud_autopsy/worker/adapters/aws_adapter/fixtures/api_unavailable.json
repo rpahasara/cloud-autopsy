@@ -1,0 +1,40 @@
+{
+ "description": "DescribeVpcs answers 503 on every attempt, then the transport times out",
+ "fixture_id": "api_unavailable",
+ "fixture_version": "ca-aws-fixture/0.1",
+ "responses": {
+  "ec2:DescribeSubnets": [
+   {
+    "fail": "timeout"
+   },
+   {
+    "fail": "timeout"
+   },
+   {
+    "fail": "timeout"
+   },
+   {
+    "fail": "timeout"
+   }
+  ],
+  "ec2:DescribeVpcs": [
+   {
+    "error": "Unavailable",
+    "status": 503
+   },
+   {
+    "error": "Unavailable",
+    "status": 503
+   },
+   {
+    "error": "Unavailable",
+    "status": 503
+   },
+   {
+    "error": "Unavailable",
+    "status": 503
+   }
+  ]
+ },
+ "synthetic": true
+}

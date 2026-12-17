@@ -29,6 +29,9 @@ Implemented controls (each exercised by tests/app/test_adapter_runtime.py):
 * **CA-MS-05 Kubernetes adapter**: ``k8s-core-fixture-*`` entry points run the first-party Kubernetes adapter
   (``adapters/k8s_core_adapter.py``) against a named recorded synthetic fixture. It opens no socket, so it
   runs unchanged under the isolation prototype; live acquisition is never started by this runtime.
+* **CA-MS-06 AWS adapter (Tier 1 synthetic stage)**: ``aws-ec2-fixture-*`` entry points run the first-party AWS EC2
+  adapter (``adapters/aws_ec2_adapter.py``) against a named synthetic fixture, in the same way. No AWS SDK,
+  endpoint or credential exists; the isolation mechanisms are unchanged.
 
 CA-MS-04 P3/P4 (evaluation prototype, ``worker/isolation.py``): with ``isolation=`` the child is started
 through the first-party launcher, which applies resource limits, no_new_privs, a Landlock filesystem (and,
@@ -59,9 +62,14 @@ from . import isolation as ISO
 ADAPTERS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "adapters")
 SYNTHETIC_ADAPTER = os.path.join(ADAPTERS_DIR, "synthetic_adapter.py")
 K8S_CORE_ADAPTER = os.path.join(ADAPTERS_DIR, "k8s_core_adapter.py")
+AWS_EC2_ADAPTER = os.path.join(ADAPTERS_DIR, "aws_ec2_adapter.py")
 # CA-MS-05: recorded synthetic fixtures the first-party Kubernetes adapter may replay (no network access).
 K8S_FIXTURES = ("api_unavailable", "cluster_nodes", "continuity_gap", "core_inventory", "permission_denied",
                 "throttled", "throttled_partial", "watch_changes")
+# CA-MS-06 Tier 1 synthetic stage: synthetic fixtures the first-party AWS EC2 adapter may replay. There is no
+# live AWS transport: no SDK, endpoint, signing or credential exists in this stage.
+AWS_FIXTURES = ("health_denied", "inventory", "invalid_items", "oversized_response", "partial_permission",
+                "permission_denied", "throttled", "throttled_recovers", "watch_changes")
 MAX_INPUT_BYTES = canonical.CEILING_BYTES
 RUNTIME_CEILING_MS = 600_000
 TERMINATION_GRACE_S = 2.0
@@ -101,6 +109,8 @@ APPROVED_ENTRY_POINTS = {e.name: e for e in (
     _synthetic("synthetic-probe-contain", "contain"),
     *(EntryPoint("k8s-core-fixture-" + name.replace("_", "-"), "k8s-core", K8S_CORE_ADAPTER, ("fixture", name))
       for name in K8S_FIXTURES),
+    *(EntryPoint("aws-ec2-fixture-" + name.replace("_", "-"), "aws-ec2", AWS_EC2_ADAPTER, ("fixture", name))
+      for name in AWS_FIXTURES),
 )}
 
 

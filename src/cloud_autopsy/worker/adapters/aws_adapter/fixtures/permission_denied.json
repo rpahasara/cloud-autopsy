@@ -1,0 +1,14 @@
+{
+ "description": "DescribeInstances denied (UnauthorizedOperation)",
+ "fixture_id": "permission_denied",
+ "fixture_version": "ca-aws-fixture/0.1",
+ "responses": {
+  "ec2:DescribeInstances": [
+   {
+    "error": "UnauthorizedOperation",
+    "status": 403
+   }
+  ]
+ },
+ "synthetic": true
+}

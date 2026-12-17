@@ -1,0 +1,38 @@
+{
+ "description": "DescribeVpcs throttled on every attempt (retry budget exhausted)",
+ "fixture_id": "throttled",
+ "fixture_version": "ca-aws-fixture/0.1",
+ "responses": {
+  "ec2:DescribeVpcs": [
+   {
+    "error": "RequestLimitExceeded",
+    "headers": {
+     "Retry-After": "1"
+    },
+    "status": 400
+   },
+   {
+    "error": "RequestLimitExceeded",
+    "headers": {
+     "Retry-After": "1"
+    },
+    "status": 400
+   },
+   {
+    "error": "RequestLimitExceeded",
+    "headers": {
+     "Retry-After": "1"
+    },
+    "status": 400
+   },
+   {
+    "error": "RequestLimitExceeded",
+    "headers": {
+     "Retry-After": "1"
+    },
+    "status": 400
+   }
+  ]
+ },
+ "synthetic": true
+}

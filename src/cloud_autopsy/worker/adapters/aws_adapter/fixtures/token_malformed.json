@@ -1,0 +1,35 @@
+{
+ "description": "DescribeVpcs returns a non-string NextToken",
+ "fixture_id": "token_malformed",
+ "fixture_version": "ca-aws-fixture/0.1",
+ "responses": {
+  "ec2:DescribeVpcs": [
+   {
+    "body": {
+     "NextToken": {
+      "n": 1
+     },
+     "Vpcs": [
+      {
+       "CidrBlock": "10.0.0.0/16",
+       "DhcpOptionsId": "dopt-0e000001",
+       "InstanceTenancy": "default",
+       "IsDefault": false,
+       "OwnerId": "000000000000",
+       "State": "available",
+       "Tags": [
+        {
+         "Key": "owner-email",
+         "Value": "PLANTED-owner@example.invalid"
+        }
+       ],
+       "VpcId": "vpc-0a000001"
+      }
+     ]
+    },
+    "status": 200
+   }
+  ]
+ },
+ "synthetic": true
+}

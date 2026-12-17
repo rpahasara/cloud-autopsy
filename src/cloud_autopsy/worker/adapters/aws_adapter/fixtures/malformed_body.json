@@ -1,0 +1,14 @@
+{
+ "description": "DescribeVpcs body with a duplicate key",
+ "fixture_id": "malformed_body",
+ "fixture_version": "ca-aws-fixture/0.1",
+ "responses": {
+  "ec2:DescribeVpcs": [
+   {
+    "raw": "{\"Vpcs\": [], \"Vpcs\": []}",
+    "status": 200
+   }
+  ]
+ },
+ "synthetic": true
+}

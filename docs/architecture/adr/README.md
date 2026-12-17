@@ -15,6 +15,7 @@ CA-DEC identifiers are the canonical decision IDs used by the SRS. The previous 
 | [CA-DEC-007](CA-DEC-007.md) | Performance and capacity budgets | Proposed |
 | [CA-DEC-008](CA-DEC-008.md) | Accountability and approval authorities | Proposed |
 | [CA-DEC-009](CA-DEC-009.md) | Historical recording compatibility through replay (G13 Option C) | Proposed; architectural direction approved by the owner 2026-12-15 (not a formal CA-DEC-008 acceptance) |
+| [CA-DEC-010](CA-DEC-010.md) | Adapter protocol 0.3: actor attribution and temporal change evidence (with P-2 per-capability coverage assessed) | Proposed; architectural direction approved for design by the owner 2026-12-17 (not implemented; not a formal CA-DEC-008 acceptance) |
 
 Use [the template](ADR-000-template.md) for future proposals. Every record requires rationale, alternatives, security implications, decision owner, approval status and review triggers. Merge and issue closure never accept a decision.
 
