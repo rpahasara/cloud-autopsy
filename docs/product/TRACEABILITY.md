@@ -480,7 +480,7 @@ The work-package-to-test mapping, the 25-finding and CA4-OBS-01 reconciliation a
 
 ## <a id="ca-ms-05-evidence"></a>9. CA-MS-05 implementation evidence (draft PR #60, pending integration)
 
-**Update (2026-12-15).** Integrated on `main` by PR #60 (merge `72193a6`, [integration record](../platform/ca-ms-05/README.md#integration)); the heading keeps the pre-merge wording. ING-004's criterion "recordings 0.1 to 0.8 ... through the adapter" remains unmet after the G13 follow-up ([G13 record](../platform/ca-ms-05/g13-shared-acquisition.md)).
+**Update (2026-12-15).** Integrated on `main` by PR #60 (merge `72193a6`, [integration record](../platform/ca-ms-05/README.md#integration)); the heading keeps the pre-merge wording. ING-004's criterion "recordings 0.1 to 0.8 ... through the adapter" remains unmet after the G13 follow-up ([G13 record](../platform/ca-ms-05/g13-shared-acquisition.md)). **Update (2026-12-17).** The G13 follow-up is integrated on `main` by PR #61 (merge `464624d`, [G13 record §15](../platform/ca-ms-05/g13-shared-acquisition.md#g13-integration)); the criterion is still unmet and R-A to R-F are not implemented or accepted.
 
 Internal verification only, synthetic data only. Criteria are those of §2; what Tier 1 cannot complete has a receiving gate in the [CA-MS-05 record](../platform/ca-ms-05/README.md#gates).
 
