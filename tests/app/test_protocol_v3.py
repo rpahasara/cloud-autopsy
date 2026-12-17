@@ -245,14 +245,24 @@ VECTOR_MATRIX = {
     "V56": (IMPLEMENTED, "test_v56_running_state_cannot_support_deleted"),
     "V57": (IMPLEMENTED, "test_v57_inferred_changes_refused"),
     "V58": (IMPLEMENTED, "test_v58_added_observed_state_unsupported"),
+    # Implementation-review findings (2026-12-17): P3-GPT-007 to 009
+    "V59": (IMPLEMENTED, "test_v59_discrepancy_flag_aggregates_every_delivery"),
+    "V60": (IMPLEMENTED, "test_v60_unidentified_observations_bind_to_deliveries_deterministically"),
+    "V61": (IMPLEMENTED, "test_v61_substituted_binding_or_profile_refused"),
 }
+# Host-side-only or partial verification inside IMPLEMENTED (never reported as the full vector):
+PARTIAL = {"V03": "host refusal only; adapter withholding is WP4",
+           "V05": "host quarantine only; adapter withholding is WP4",
+           "V18": "provider event identity separation only; principal-reference separation is WP3"}
 
 
 class VectorMatrixTests(unittest.TestCase):
     def test_every_vector_is_classified_and_implemented_ones_have_tests(self):
-        self.assertEqual(sorted(VECTOR_MATRIX), [f"V{n:02d}" for n in range(1, 59)])
+        self.assertEqual(sorted(VECTOR_MATRIX), [f"V{n:02d}" for n in range(1, 62)])
         names = {n for cls in (EventTests, TimeTests, LifecycleTests, CoverageTests, MalformedTests,
-                               CompatibilityTests, DeterminismTests) for n in dir(cls) if n.startswith("test_")}
+                               CompatibilityTests, DeterminismTests, ReviewFindingTests)
+                 for n in dir(cls) if n.startswith("test_")}
+        self.assertTrue(all(VECTOR_MATRIX[v][0] == IMPLEMENTED for v in PARTIAL))
         for vid, (status, ref) in VECTOR_MATRIX.items():
             self.assertIn(status, (IMPLEMENTED, WP3, PERSISTENCE, MIGRATION, SPECIALIST), vid)
             if status == IMPLEMENTED:
@@ -385,7 +395,7 @@ class EventTests(unittest.TestCase):
         j = job(manifest=NOID_MANIFEST)
         ev = event("e1", "RunInstances", 1, act="unavailable", scheme="unavailable", status="unavailable")
         accepted = validate(result(j, events=[ev], changes=[change(I_A, "added", key="e1")]), j, b,
-                            NoIdSourceProfile(AP.PROFILE.for_binding(b)), NOID_MANIFEST)
+                            NoIdSourceProfile().for_binding(b), NOID_MANIFEST)
         self.assertIsNone(accepted.events[0].provider_event_id)
         self.assertTrue(accepted.changes[0].anchor.startswith(P3.OBSERVATION_ALGORITHM + ":"))
 
@@ -402,7 +412,7 @@ class EventTests(unittest.TestCase):
     def test_v10_unavailable_actor_from_source_without_actors(self):
         b = binding()
         j = job(manifest=NOID_MANIFEST)
-        prof = NoIdSourceProfile(AP.PROFILE.for_binding(b))
+        prof = NoIdSourceProfile().for_binding(b)
         for act, expected in (("unavailable", None), ("withheld", (E.RESULT_INVALID, "actor_invalid"))):
             ev = event("e1", "RunInstances", 1, act=act, scheme="unavailable", status="unavailable")
             doc = result(j, events=[ev], changes=[change(I_A, "added", key="e1")])
@@ -483,7 +493,7 @@ class EventTests(unittest.TestCase):
     def test_v45_identical_unidentified_events_keep_multiplicity(self):
         b = binding()
         j = job(manifest=NOID_MANIFEST)
-        prof = NoIdSourceProfile(AP.PROFILE.for_binding(b))
+        prof = NoIdSourceProfile().for_binding(b)
         evs = [event(k, "RunInstances", 1, act="unavailable", scheme="unavailable", status="unavailable")
                for k in ("e1", "e2")]
         chs = [change(I_A, "added", key="e1", seq=1), change(I_B, "added", key="e2", seq=2)]
@@ -546,7 +556,7 @@ class TimeTests(unittest.TestCase):
         e = sorted((x.occurred for x in default.events), key=lambda t: t.raw)
         self.assertEqual(T.compare(e[0], e[1], AV.PROFILE.clock_domains("aws.cloudtrail")).order, T.UNORDERED)
         b = binding()
-        cont = ContinuousProfile(AP.PROFILE.for_binding(b))
+        cont = ContinuousProfile().for_binding(b)
         self.assertEqual(T.compare(e[0], e[1], cont.clock_domains("aws.cloudtrail")).order, T.BEFORE)
 
     def test_v21_v47_apparent_clock_discrepancy(self):
@@ -588,7 +598,7 @@ class TimeTests(unittest.TestCase):
 
     def test_v48_proven_contradiction_needs_declared_invariant(self):
         b = binding()
-        cont = ContinuousProfile(AP.PROFILE.for_binding(b))
+        cont = ContinuousProfile().for_binding(b)
         args = ("2026-01-01T09:00:10Z",)
         self.assertEqual(outcome(self._events, *args, profile=cont, manifest=CONT_MANIFEST,
                                  recorded=["2026-01-01T09:00:05Z"]), (E.RESULT_INVALID, "time_contradiction"))
@@ -598,7 +608,7 @@ class TimeTests(unittest.TestCase):
         class Unknown(ContinuousProfile):
             def clock_domains(self, source):
                 return {}
-        self.assertIsNone(outcome(self._events, *args, profile=Unknown(AP.PROFILE.for_binding(b)),
+        self.assertIsNone(outcome(self._events, *args, profile=Unknown().for_binding(b),
                                   manifest=CONT_MANIFEST, recorded=["2026-01-01T09:00:05Z"]))
 
     def test_v49_occurrence_outside_job_window(self):
@@ -977,6 +987,115 @@ class DeterminismTests(unittest.TestCase):
         self.assertEqual(len(a.quarantined_events), 2)
         self.assertEqual(len({e.core_digest for e in a.quarantined_events}), 1)  # provider core is equal
         self.assertEqual(len({e.projection_digest for e in a.quarantined_events}), 2)
+
+
+# --------------------------------------------------------------------------------------------- review findings
+
+class ReviewFindingTests(unittest.TestCase):
+    """P3-GPT-007 to 009 (increment-1.md section 7). Expected outcomes follow from the reconciled identity and
+    binding rules (reconciliation sections 3, 4 and 6), not from implementation output."""
+
+    LATE = T0 + 600_000 - 400    # bracket ends 09:10:00.000; an occurrence at 09:20:00 lies 600 s beyond it
+    EARLY = T0 + 1_200_000       # bracket after the occurrence: not flagged
+
+    def _copy(self, key, observed, page, name="StartInstances"):
+        return event(key, name, 1, occurred="2026-01-01T09:20:00Z", observed=observed, page=page)
+
+    def test_v59_discrepancy_flag_aggregates_every_delivery(self):
+        copies = [self._copy("e1", self.LATE, 1), self._copy("e2", self.EARLY, 2), self._copy("e3", self.EARLY, 3),
+                  self._copy("e4", self.LATE, 4)]
+        for size in (2, 3, 4):
+            seen = []
+            for perm in itertools.permutations(copies[:size]):
+                a = validate(result(events=list(perm), changes=[]))
+                e = a.events[0]
+                seen.append(a)
+                self.assertEqual(len(a.events), 1)
+                self.assertTrue(e.apparent_clock_discrepancy)  # any flagged delivery flags the event
+                self.assertEqual([d[4] for d in e.deliveries], [d[1] in (1, 4) for d in sorted(
+                    (c["provenance"]["page"], c["provenance"]["page"]) for c in copies[:size])])
+                self.assertEqual(a.host_counters["apparent_clock_discrepancies"], 1)  # affected events
+                self.assertEqual(a.host_counters["apparent_clock_discrepancy_deliveries"],
+                                 sum(1 for c in copies[:size] if c["provenance"]["page"] in (1, 4)))
+                self.assertEqual(e.occurred.raw, "2026-01-01T09:20:00Z")  # never rewritten
+                self.assertEqual(a.quarantined_events, ())               # never a conflict or contradiction
+            self.assertTrue(all(x == seen[0] for x in seen), size)
+        unflagged = validate(result(events=[self._copy("e2", self.EARLY, 2), self._copy("e3", self.EARLY, 3)],
+                                    changes=[]))
+        self.assertFalse(unflagged.events[0].apparent_clock_discrepancy)
+        self.assertEqual(unflagged.host_counters["apparent_clock_discrepancy_deliveries"], 0)
+
+    def test_v59_conflicting_variants_keep_their_own_flags(self):
+        variants = [self._copy("e1", self.LATE, 1), self._copy("e2", self.EARLY, 2),
+                    self._copy("e3", self.EARLY, 3, "StopInstances"), self._copy("e4", self.EARLY, 4, "StopInstances")]
+        seen = []
+        for perm in itertools.permutations(variants):
+            a = validate(result(events=list(perm), changes=[]))
+            flags = {e.record["api"]["name"]: e.apparent_clock_discrepancy for e in a.quarantined_events}
+            self.assertEqual(flags, {"StartInstances": True, "StopInstances": False})
+            self.assertEqual(a.host_counters["apparent_clock_discrepancies"], 1)
+            seen.append(a)
+        self.assertTrue(all(x == seen[0] for x in seen))
+
+    def _unidentified(self, key, page, pos, observed, name="StartInstances"):
+        return event(key, name, 1, act="unavailable", scheme="unavailable", status="unavailable", page=page,
+                     pos=pos, observed=observed)
+
+    def test_v60_unidentified_observations_bind_to_deliveries_deterministically(self):
+        b = binding()
+        prof = NoIdSourceProfile().for_binding(b)
+        evs = [self._unidentified("e1", 1, 0, T0 + 300_000), self._unidentified("e2", 3, 7, T0 + 900_000),
+               self._unidentified("zz", 1, 5, T0 + 300_000)]
+        reference = None
+        for job_id in (JOB_ID, OTHER_JOB):
+            j = job(manifest=NOID_MANIFEST, job_id=job_id)
+            runs = [validate(result(j, events=list(perm), changes=[]), j, b, prof, NOID_MANIFEST)
+                    for perm in itertools.permutations(evs)]
+            self.assertTrue(all(r == runs[0] for r in runs))      # identity-to-delivery binding is order-free
+            pairs = {e.observation_id: e.deliveries for e in runs[0].events}
+            self.assertEqual(len(pairs), 3)                       # distinct observations stay distinct
+            self.assertTrue(all(e.provider_event_id is None for e in runs[0].events))  # no fabricated PEI
+            if reference is None:
+                reference = pairs
+            else:
+                self.assertTrue(set(pairs).isdisjoint(reference))  # separate acquisitions never merge
+        # Exact duplicates (equal in everything but the result-local handle) keep their multiplicity.
+        j = job(manifest=NOID_MANIFEST)
+        dup = [self._unidentified("e1", 2, 2, T0 + 300_000), self._unidentified("e2", 2, 2, T0 + 300_000)]
+        a = validate(result(j, events=dup, changes=[]), j, b, prof, NOID_MANIFEST)
+        self.assertEqual(len({e.observation_id for e in a.events}), 2)
+        self.assertEqual(a, validate(result(j, events=dup[::-1], changes=[]), j, b, prof, NOID_MANIFEST))
+        # Delivery metadata may change which delivery an ordinal names, never the set of identities.
+        moved = [self._unidentified("e1", 9, 0, T0 + 300_000), self._unidentified("e2", 1, 0, T0 + 300_000)]
+        c = validate(result(j, events=moved, changes=[]), j, b, prof, NOID_MANIFEST)
+        self.assertEqual({e.observation_id for e in a.events}, {e.observation_id for e in c.events})
+        self.assertNotEqual(a, c)
+
+    def test_v61_substituted_binding_or_profile_refused(self):
+        trusted = binding()
+        j = job(b=trusted)
+        doc = result(j)
+
+        def check(b, prof):
+            return outcome(P3.validate_result, json.loads(json.dumps(doc)), j, MANIFEST, REGISTRY, b, prof)
+
+        self.assertIsNone(check(trusted, AV.PROFILE.for_binding(trusted)))
+        for b in (binding(account=OTHER_ACCOUNT), binding(region=OTHER_REGION),
+                  I.Binding(TENANT, BINDING_ID, "aws", "aws-us-gov", (ACCOUNT, REGION), frozenset())):
+            self.assertEqual(check(b, AV.PROFILE.for_binding(b) if b.partition == "aws" else
+                                   AV.PROFILE.for_binding(trusted)),
+                             (E.RESULT_JOB_MISMATCH, "binding_inconsistent"), b.scope + (b.partition,))
+        self.assertEqual(check(trusted, AV.PROFILE.for_binding(binding(region=OTHER_REGION))),
+                         (E.RESULT_INVALID, "binding_inconsistent"))
+        self.assertEqual(check(trusted, AV.PROFILE), (E.RESULT_INVALID, "binding_inconsistent"))
+        # A job decoded under another binding with the same identifiers does not fit the trusted binding.
+        other = binding(account=OTHER_ACCOUNT)
+        j_other = job(b=other)
+        self.assertEqual(outcome(P3.validate_result, result(j_other), j_other, MANIFEST, REGISTRY, trusted,
+                                 AV.PROFILE.for_binding(trusted)), (E.RESULT_JOB_MISMATCH, "binding_inconsistent"))
+        # A manifest other than the job's is refused before any evidence is read.
+        self.assertEqual(outcome(P3.validate_result, doc, j, NOHEALTH_MANIFEST, REGISTRY, trusted,
+                                 AV.PROFILE.for_binding(trusted))[0], E.RESULT_JOB_MISMATCH)
 
 
 # --------------------------------------------------------------------------------------------- compatibility

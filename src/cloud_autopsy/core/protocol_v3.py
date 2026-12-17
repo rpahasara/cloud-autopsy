@@ -98,7 +98,7 @@ REASONS = ("actor_invalid", "actor_policy_unsupported", "actor_present_unsupport
            "coverage_unit_unrequested", "duplicate_change", "event_identity_invalid", "event_invalid",
            "event_outside_window", "event_scope_mismatch", "event_time_invalid", "event_unknown",
            "evidence_source_invalid", "inferred_unsupported", "limit_exceeded", "principal_channel_not_empty",
-           "refusal_code_unknown", "shape_invalid", "state_not_supported", "status_inconsistent",
+           "refusal_code_unknown", "binding_inconsistent", "shape_invalid", "state_not_supported", "status_inconsistent",
            "time_contradiction", "time_window_invalid")
 APPARENT_DISCREPANCY_MS = 300_000   # D-10: provisional synthetic diagnostic threshold, never a contradiction
 MAX_COUNTER = P2.MAX_DIAGNOSTIC
@@ -392,6 +392,8 @@ class ProviderProfileV3:
     ``occurrence_required(source)``, ``occurrence_kinds(source)``, ``recording_kinds(source)``  time inputs
     ``clock_domains(source)``                                    ``{id: ClockDomain}``; empty means unknown (D-3)
     ``time_invariants(source)``                                  ``("recorded_not_before_occurred", ...)``
+    ``bound_scope()``                                            the trusted binding scope this profile was bound
+                                                                 to; ``None`` (unbound) is refused (P3-GPT-009)
     """
 
     provider = None
@@ -447,6 +449,9 @@ class ProviderProfileV3:
     def time_invariants(self, source):
         return ()
 
+    def bound_scope(self):
+        return None
+
 
 # --------------------------------------------------------------------------------------------- result
 
@@ -472,8 +477,9 @@ class AcceptedEvent:
     record: dict                  # the projected event without event_key, provenance and observation bracket
     occurred: object              # SourceTimestamp or None (host-derived)
     recorded: object
-    apparent_clock_discrepancy: bool
-    deliveries: tuple             # sorted (page, position, observed lower, observed upper): delivery metadata
+    apparent_clock_discrepancy: bool  # true when any delivery is flagged (P3-GPT-007); never a contradiction
+    deliveries: tuple             # sorted (page, position, observed lower, observed upper, flagged): delivery
+                                  # metadata, one entry per delivery, each with its own discrepancy flag
 
 
 @dataclass(frozen=True)
@@ -625,7 +631,7 @@ def _event(item, job, manifest, binding, profile):
     except ContractError:
         raise _refuse(bad, "event_invalid", "event is not canonical-profile content") from None
     pei = provider_event_id(binding, source.source, pe["id_scheme"], pe["id"]) if pe["status"] == "present" else None
-    delivery = (prov["page"], prov["position"], obs["lower_ms"], obs["upper_ms"])
+    delivery = (prov["page"], prov["position"], obs["lower_ms"], obs["upper_ms"], discrepancy)
     return dict(key=item["event_key"], pei=pei, source=source, record=record, projection=projection, core=core,
                 occurred=occurred, recorded=recorded, discrepancy=discrepancy, delivery=delivery)
 
@@ -677,7 +683,9 @@ def _group_events(parsed, job, change_sig):
                 quarantined.append(event)
                 for p in same:
                     key_map[p["key"]] = (event, True)
-    ranked = sorted(anonymous, key=lambda p: (p["projection"], change_sig(p["key"])))
+    # P3-GPT-008: ordinals follow projection, cited claims and finally the delivery record, so which delivery an
+    # observation identity names never depends on array order. Items equal in all three are interchangeable.
+    ranked = sorted(anonymous, key=lambda p: (p["projection"], change_sig(p["key"]), p["delivery"]))
     ordinals = {}
     for p in ranked:
         n = ordinals.get(p["projection"], 0)
@@ -695,7 +703,7 @@ def _accepted_event(identity, pei, obs_id, group):
     first = group[0]
     return AcceptedEvent(identity, pei, obs_id, first["source"].source, first["source"].projection,
                          first["projection"], first["core"], first["record"], first["occurred"], first["recorded"],
-                         first["discrepancy"], tuple(sorted(p["delivery"] for p in group)))
+                         any(p["discrepancy"] for p in group), tuple(sorted(p["delivery"] for p in group)))
 
 
 def _resources(items, job, registry, binding, profile):
@@ -941,6 +949,19 @@ def _edge_shapes(items):
             raise _refuse(bad, "shape_invalid", "relationship fields are strings")
 
 
+def _trusted_boundary(job, manifest, binding, profile):
+    """P3-GPT-009: the binding, job, manifest and profile must describe one trusted scope. Identifiers alone are
+    not enough: a binding with the same tenant and binding IDs but another account, region or partition would
+    otherwise form identities and provider event identities under the substituted scope."""
+    if not isinstance(binding, I.Binding) or \
+            (binding.partition, list(binding.scope)) != (job.document["partition"], job.document["scope"]):
+        raise _refuse(E.RESULT_JOB_MISMATCH, "binding_inconsistent", "binding scope differs from the job")
+    if binding.provider != manifest.provider or binding.partition not in manifest.partitions:
+        raise _refuse(E.RESULT_JOB_MISMATCH, "binding_inconsistent", "binding is outside the manifest")
+    if profile.bound_scope() != binding.scope:
+        raise _refuse(E.RESULT_INVALID, "binding_inconsistent", "profile is not bound to the trusted binding")
+
+
 def validate_result(doc, job, manifest, registry, binding, profile):
     """Accept a 0.3 result only inside its job, manifest, registry, binding and the trusted 0.3 profile."""
     bad = E.RESULT_INVALID
@@ -955,6 +976,7 @@ def validate_result(doc, job, manifest, registry, binding, profile):
             raise ProtocolError(E.RESULT_JOB_MISMATCH, f"{name} differs from the originating job")
     if (binding.tenant_id, binding.binding_id) != (job.tenant_id, job.binding_id):
         raise ProtocolError(E.RESULT_JOB_MISMATCH, "binding differs from the originating job")
+    _trusted_boundary(job, manifest, binding, profile)
     if doc["status"] not in STATUSES:
         raise _refuse(bad, "shape_invalid", "status must be complete, partial or failed")
     for name in ("resources", "coverage", "gaps", "changes", "relationships", "events", "principals"):
@@ -1005,8 +1027,12 @@ def validate_result(doc, job, manifest, registry, binding, profile):
             raise _refuse(bad, "status_inconsistent", "a partial result has at least one non-complete unit")
     elif resources or doc["events"] or doc["changes"] or doc["relationships"] or not gaps:
         raise _refuse(bad, "status_inconsistent", "a failed result carries no evidence and at least one gap")
+    # apparent_clock_discrepancies counts affected events (each authoritative event or quarantined variant once);
+    # apparent_clock_discrepancy_deliveries counts flagged deliveries. Neither is a refusal or a contradiction.
     host = {"apparent_clock_discrepancies": sum(1 for e in events + quarantined_events
                                                 if e.apparent_clock_discrepancy),
+            "apparent_clock_discrepancy_deliveries": sum(1 for e in events + quarantined_events
+                                                         for d in e.deliveries if d[4]),
             "changes_collapsed": sum(c.citations - 1 for c in changes + quarantined_changes),
             "events_collapsed": collapsed, "quarantined_changes": len(quarantined_changes),
             "quarantined_events": len(quarantined_events)}
