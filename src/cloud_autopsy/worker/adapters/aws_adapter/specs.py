@@ -18,7 +18,7 @@ denial is verified only in a separately authorized sandbox account (CA-FEAT-PSEC
 
 import re
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 INSTANCE, VPC, SUBNET, SECURITY_GROUP = "aws.ec2.instance", "aws.ec2.vpc", "aws.ec2.subnet", "aws.ec2.securityGroup"
 
@@ -100,14 +100,47 @@ def text(value, pattern):
     return value if isinstance(value, str) and pattern.fullmatch(value) else None
 
 
-def valid_timestamp(value):
+_UNIX_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
+@dataclass(frozen=True)
+class Timestamp:
+    """A provider UTC timestamp at its **stated** precision (AWS-GPT-001).
+
+    ``micros`` is the stated instant in microseconds since the Unix epoch and ``unit`` the width, in
+    microseconds, of its last stated digit (1 s for ``...:05Z``, 1 ms for ``...:05.123Z``). The timestamp
+    denotes the interval ``[micros, micros + unit)``: missing digits are never filled in, so no precision is
+    fabricated. Comparisons are numeric, never lexical, so ``10.5Z`` and ``10.500Z`` are the same instant.
+    """
+    micros: int
+    unit: int
+
+    def overlaps(self, start_us, end_us):
+        """True when the stated interval meets the closed window ``[start_us, end_us]``."""
+        return self.micros <= end_us and self.micros + self.unit > start_us
+
+    def consistent(self, other):
+        """True when two statements of one event's time can denote the same instant (intervals overlap)."""
+        return self.micros < other.micros + other.unit and other.micros < self.micros + self.unit
+
+
+def parse_timestamp(value):
+    """``Timestamp`` for ``YYYY-MM-DDTHH:MM:SS[.f{1,6}]Z`` with a valid calendar date and time, else ``None``.
+
+    Leap seconds (``:60``), hour 24, impossible dates and any offset other than ``Z`` are refused."""
     if not isinstance(value, str) or not TIMESTAMP.fullmatch(value):
-        return False
+        return None
     try:
-        datetime.strptime(value[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
+        whole = datetime.strptime(value[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
     except ValueError:
-        return False
-    return True
+        return None
+    fraction = value[20:-1] if value[19] == "." else ""
+    micros = (whole - _UNIX_EPOCH) // timedelta(microseconds=1) + (int(fraction.ljust(6, "0")) if fraction else 0)
+    return Timestamp(micros, 10 ** (6 - len(fraction)))
+
+
+def valid_timestamp(value):
+    return parse_timestamp(value) is not None
 
 
 def az_in_region(az, region):
@@ -266,3 +299,32 @@ def conforms(type_key, native):
     if spec is None or not _shape(native, ALLOWLIST[type_key]):
         return False
     return spec.id_field in native
+
+
+# Fields every inventory projection carries (AWS-GPT-003): a resource lacking any of them is not an inventory
+# projection. ``SubnetId`` and ``VpcId`` of an instance stay optional, as in the projector (a terminated
+# instance may report neither).
+INVENTORY_FIELDS = {
+    INSTANCE: frozenset({"InstanceId", "InstanceType", "State", "Placement", "LaunchTime", "SecurityGroups",
+                         "StatusChecks"}),
+    VPC: frozenset({"VpcId", "CidrBlock", "State", "IsDefault"}),
+    SUBNET: frozenset({"SubnetId", "VpcId", "CidrBlock", "AvailabilityZone", "State"}),
+    SECURITY_GROUP: frozenset({"GroupId", "GroupName", "VpcId"}),
+}
+# Coverage this adapter can truthfully claim: a consistent complete listing. CloudTrail never proves
+# continuity, and nothing is sampled.
+COVERAGE_BASES = ("full_scan",)
+
+
+def is_inventory(type_key, operation, native):
+    """Host check: a resource of ``type_key`` comes from the type's listing operation and is a full inventory
+    projection (never an identifier-only CloudTrail change projection)."""
+    spec = SPECS.get(type_key)
+    return spec is not None and operation == spec.list_operation and isinstance(native, dict) and \
+        INVENTORY_FIELDS[type_key] <= set(native)
+
+
+def is_change(type_key, operation, native):
+    """Host check: a change is CloudTrail evidence of an instance and names the instance only."""
+    return type_key == INSTANCE and operation == EVENT_SOURCE and isinstance(native, dict) and \
+        set(native) == {"InstanceId"}

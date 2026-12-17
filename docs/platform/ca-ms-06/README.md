@@ -2,6 +2,8 @@
 
 **Status: IMPLEMENTED ON A DRAFT PR, NOT INTEGRATED. Tier 1 internal synthetic engineering only.** Recorded fixtures, deterministic doubles and the existing local disposable PostgreSQL only. No AWS account, sandbox, SDK, endpoint, credential or customer data was used. Nothing here is an IAM, sandbox (V3), independent (V5) or production verification. CA-MS-06 and its five features are **not complete**.
 
+**Update (2026-12-17, Stage 1 review).** The slice was accepted in principle within its synthetic scope, and four review findings were reproduced and corrected on this PR (AWS-GPT-001 to 004). The broker was hardened, PR #62 was integrated (`main` `6d4b6fa`) and merged into this branch, the owner's conditional classifications were prepared, and protocol 0.3 was proposed as [CA-DEC-010](../../architecture/adr/CA-DEC-010.md) (Proposed, design only). Details are in the [Stage 1 corrections](stage1-review-corrections.md). Where this record and that one differ, the Stage 1 record is current; the text below keeps the Stage 0 wording except where marked.
+
 | Item | Value |
 |---|---|
 | GO | CA-MS-06 — AWS Adapter Tier 1 Synthetic Engineering GO (2026-12-17) |
@@ -87,7 +89,7 @@ Planning a category does not implement or verify it. Only the compute row's EC2 
 | Relationships | `in_subnet`, `in_vpc`, `uses_security_group` (instance); `in_vpc` (subnet, security group). Basis `declared`; structural only, never connectivity or causal evidence |
 | Adapter | [`worker/adapters/aws_adapter`](../../../src/cloud_autopsy/worker/adapters/aws_adapter/adapter.py) (standard library only) and entry script `aws_ec2_adapter.py` |
 | Platform profile | [`app/aws_profile.py`](../../../src/cloud_autopsy/app/aws_profile.py): pinned digests, projection allowlist, binding-region check, edge derivation, least-privilege template |
-| Transport | Deterministic fixture transport only; 16 generated fixtures ([`tools/aws_fixtures.py`](../../../tools/aws_fixtures.py)), checked against the generator by a test. Fixture bodies are SDK-shaped JSON, **not** the EC2 Query/XML or CloudTrail wire protocols, and no request is signed |
+| Transport | Deterministic fixture transport only; 16 generated fixtures (17 after Stage 1) ([`tools/aws_fixtures.py`](../../../tools/aws_fixtures.py)), checked against the generator by a test. Fixture bodies are SDK-shaped JSON, **not** the EC2 Query/XML or CloudTrail wire protocols, and no request is signed |
 | Runtime | `aws-ec2-fixture-<name>` entry points for nine fixtures |
 | Persistence | Existing queue, outbox and `resource_identity` contracts through `platform_worker.process_one`; no migration |
 | Credential broker | [`app/credential_broker.py`](../../../src/cloud_autopsy/app/credential_broker.py): contract and synthetic double only |
@@ -107,7 +109,7 @@ Planning a category does not implement or verify it. Only the compute row's EC2 
 1. **Scope.** An AWS binding is one account and one region (`scope = [account, region]`, no sub-scopes). Protocol 0.2 calls a job without sub-scopes a `cluster` job and requires a trusted `ClusterGrant`; the AWS manifest declares only `cluster`. The term is Kubernetes-flavoured but the rule (an explicit trusted grant per binding and types) is what an account-level scope needs. Recorded as a naming limitation, not changed.
 2. **Health.** Status checks come from a second read (`DescribeInstanceStatus`) and are attached to the instance projection. Missing evidence is `unknown`; `unknown` is never treated as healthy. A failed status read is a gap of the instance stream, so the stream loses coverage although the inventory is complete (protocol 0.2 gaps are per type). Conservative by design.
 3. **Change history.** `cloudtrail_lookup_events` is the manifest's event source; changes are `observed` and allowed only in `watch` jobs. Because LookupEvents gives no continuity proof and delivers with a delay, every watch job reports `continuity_gap` for instances and never claims `event_continuity`; a result with no events is still partial.
-4. **Deletion.** No inferred change is ever produced. A `TerminateInstances` event is an observed deletion only when the call did not fail (`errorCode` absent); the listing is kept as listed.
+4. **Deletion.** No inferred change is ever produced. *Stage 0 wording:* a `TerminateInstances` event is an observed deletion only when the call did not fail (`errorCode` absent); the listing is kept as listed. **Corrected in Stage 1 (AWS-GPT-002):** an accepted `TerminateInstances` call is `modified` (termination started), never `deleted` ([Stage 1 corrections](stage1-review-corrections.md) §3).
 5. **Account and region.** Inside the adapter: owner account and availability zone are checked against the job's scope. On the platform: identities come only from the trusted binding, the projection carries no account-bearing field, and the bound profile rejects zones outside the binding's region.
 
 ## <a id="integrity"></a>6. Evidence integrity, failure handling and security controls
@@ -161,6 +163,7 @@ Planning a category does not implement or verify it. Only the compute row's EC2 
 |---|---|---|
 | `worker/runtime.py` | Nine `aws-ec2-fixture-*` entries in the approved table (fixed script, fixed arguments) | None for existing entries; isolation, environment and limits unchanged |
 | `app/platform_worker.py` | If a trusted profile has `for_binding`, the worker binds it to the job's trusted binding before decoding and validating (a misfitting binding is `binding_invalid`, final) | None for Kubernetes (its profile has no such method) |
+| `core/protocol_v2.py` (Stage 1, AWS-GPT-003) | Three optional `ProviderProfile` restriction hooks (`admits_resource`, `admits_change`, `admits_coverage`) that can only narrow the generic checks; the AWS profile admits only full inventory projections from listing operations, identifier-only CloudTrail changes and `full_scan` coverage | None for Kubernetes: the defaults restrict nothing and its profile does not override them; protocol version, documents and error codes unchanged ([Stage 1 corrections](stage1-review-corrections.md) §4) |
 
 ### 6.4 Least-privilege permission template
 
@@ -168,7 +171,7 @@ Planning a category does not implement or verify it. Only the compute row's EC2 
 
 ### 6.5 Credential broker contract (ING-002)
 
-Per job and per adapter; tenant, binding, job, adapter and manifest digest must agree; actions are exactly the manifest permissions of the job's operations (a scan job gets no CloudTrail permission); write, secret-returning and non-Describe/Lookup actions refused; target role must be in the binding's account; external ID held only as an opaque `secretref:` reference; TTL within the STS session range sized from the job runtime; references are opaque, expire, can be revoked and never resolve for another job; `LiveBroker.issue` always refuses (`broker_live_exchange_unavailable`). Not wired into job processing in this stage: the synthetic adapter needs no credential.
+Per job and per adapter; tenant, binding, job, adapter and manifest digest must agree; actions are exactly the manifest permissions of the job's operations (a scan job gets no CloudTrail permission); write, secret-returning and non-Describe/Lookup actions refused; target role must be in the binding's account; external ID held only as an opaque `secretref:` reference; TTL within the STS session range sized from the job runtime; references are opaque, expire, can be revoked and never resolve for another job; `LiveBroker.issue` always refuses (`broker_live_exchange_unavailable`). Not wired into job processing in this stage: the synthetic adapter needs no credential. **Hardened in Stage 1:** exact operation-to-action mapping, a pinned manifest digest and adapter version, account and region scope, a job-authorization lifetime shorter than the STS session, and distinct references per issuance that revoke earlier ones ([Stage 1 corrections](stage1-review-corrections.md) §6).
 
 ## <a id="coverage"></a>7. AWS coverage matrix (staged)
 
@@ -193,8 +196,8 @@ Outstanding for ING-007 and ING-008: C1 to C3 for the seven unimplemented catego
 
 | ID | Limitation | Smallest justified proposal (not implemented) |
 |---|---|---|
-| P-1 | Protocol 0.2 changes carry no actor and no time interval, so ING-008 ("changes with intervals and actors") cannot be met | Additive `ca-adapter-protocol/0.3` change fields: `interval {not_before, not_after}` and `actor {kind, principal_ref, attribution: provider_recorded}` with principal values projected (no access keys, no source IPs) and a review of personal-data handling. Needs a protocol GO; 0.2 stays accepted unchanged |
-| P-2 | Gaps are per type, so a failed health read withholds inventory coverage | Per-capability coverage in a future protocol version; until then the conservative behaviour stays |
+| P-1 | Protocol 0.2 changes carry no actor and no time interval, so ING-008 ("changes with intervals and actors") cannot be met | Additive `ca-adapter-protocol/0.3` change fields: `interval {not_before, not_after}` and `actor {kind, principal_ref, attribution: provider_recorded}` with principal values projected (no access keys, no source IPs) and a review of personal-data handling. Needs a protocol GO; 0.2 stays accepted unchanged. **Stage 1:** direction approved for design; proposal [CA-DEC-010](../../architecture/adr/CA-DEC-010.md) (Proposed, not implemented) |
+| P-2 | Gaps are per type, so a failed health read withholds inventory coverage | Per-capability coverage in a future protocol version; until then the conservative behaviour stays. **Stage 1:** assessed in CA-DEC-010 as a separately approvable section of 0.3 |
 | P-3 | `cluster` scope naming for account-and-region jobs | Documentation alias only; no contract change proposed |
 | P-4 | No live transport: SigV4 signing, EC2 Query/XML parsing, endpoints, retries against real throttling | SDK or stdlib client under CA-PAD-003 (§9) plus an isolation design for outbound HTTPS to allowlisted AWS endpoints only |
 | P-5 | Persistence keeps identities and event summaries only (no resource snapshots, attributes or edges) | Resource snapshots, change records and edges belong to CA-MS-08 (URM-003 to URM-005) |
@@ -202,6 +205,8 @@ Outstanding for ING-007 and ING-008: C1 to C3 for the seven unimplemented catego
 | P-7 | Region-scoped binding versus global services (IAM, S3 listing) | Scope decision before the identity-metadata and storage categories |
 
 ## <a id="sdk"></a>9. SDK dependency assessment (for later approval; nothing admitted)
+
+**Stage 1:** superseded by the focused botocore admission proposal with exact candidate versions, hashes and controls, and by the outbound transport comparison ([Stage 1 corrections](stage1-review-corrections.md) §8). Nothing is admitted.
 
 | Option | Packages (all would be new runtime dependencies of the adapter process only) | Licences | For | Against |
 |---|---|---|---|---|
@@ -226,11 +231,11 @@ Per CA-OD-006 and CA-PRQ-ENB-007, for a future activation GO, which must name th
 
 ## <a id="verification"></a>11. Verification
 
-Local (Windows, Python 3.13; PostgreSQL and kind run only in CI) and CI results for the final head are recorded in the draft PR description, so this record does not change after the last run. New tests: `tests/app/test_ca_ms06_aws_adapter.py` (50 tests; the isolation test is skipped where the host lacks the mechanisms and is not counted as passed) and `tests/integration/test_ca_ms06_aws_db.py` (6 tests, CI PostgreSQL).
+Local (Windows, Python 3.13; PostgreSQL and kind run only in CI) and CI results for the final head are recorded in the draft PR description, so this record does not change after the last run. New tests: `tests/app/test_ca_ms06_aws_adapter.py` (50 tests at Stage 0, 73 after the Stage 1 corrections; the isolation test is skipped where the host lacks the mechanisms and is not counted as passed) and `tests/integration/test_ca_ms06_aws_db.py` (6 tests, CI PostgreSQL).
 
 ## <a id="preservation"></a>12. Preservation
 
-Unchanged: the six historical replay digests, the 147 deterministic collector outputs, the historical recordings (`examples/`), the archived evaluation evidence, migrations 0001 to 0014 (no new migration), contract and rule profiles, `core/protocol.py`, `core/protocol_v2.py`, `core/registry.py`, `core/identity.py` and every existing vector, the Kubernetes adapter package and profile, the collector, the shared acquisition copy, the isolation launcher, workflows and required checks, candidate `7796c08` and its manifest, PR #14, T1 to T7, S1 to S2, the D12 lock, the 160 catalog entries, CA-DEC-001 to 009 (006 and 009 Proposed). G13 stays open (G13-F7, R-B, the seven matrix entries, replay-to-matrix agreement, R-E, the R-A to R-F review, CA-DEC-009 acceptance, G13 closure and the ING-004 review are outstanding and not touched); ING-004 stays Partially implemented. No High or Critical risk is accepted.
+Unchanged: the six historical replay digests, the 147 deterministic collector outputs, the historical recordings (`examples/`), the archived evaluation evidence, migrations 0001 to 0014 (no new migration), contract and rule profiles, `core/protocol.py`, `core/protocol_v2.py` (Stage 1: additive optional hooks only, see §6.3), `core/registry.py`, `core/identity.py` and every existing vector, the Kubernetes adapter package and profile, the collector, the shared acquisition copy, the isolation launcher, workflows and required checks, candidate `7796c08` and its manifest, PR #14, T1 to T7, S1 to S2, the D12 lock, the 160 catalog entries, CA-DEC-001 to 009 (006 and 009 Proposed). G13 stays open (G13-F7, R-B, the seven matrix entries, replay-to-matrix agreement, R-E, the R-A to R-F review, CA-DEC-009 acceptance, G13 closure and the ING-004 review are outstanding and not touched); ING-004 stays Partially implemented. No High or Critical risk is accepted.
 
 ## <a id="next"></a>13. Recommended next AWS stage (separate GO)
 

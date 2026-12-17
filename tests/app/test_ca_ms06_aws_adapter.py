@@ -404,13 +404,15 @@ class ChangeHistoryTests(unittest.TestCase):
         self.assertEqual(acc.status, "partial")
         self.assertEqual(gaps(acc), [(S.INSTANCE, "continuity_gap")])
 
-    def test_successful_terminate_is_an_observed_deletion_only(self):
+    def test_successful_terminate_is_not_a_completed_deletion(self):
+        # AWS-GPT-002: an accepted TerminateInstances call starts shutting-down; it does not prove deletion.
         fx = AF.watch_changes()
         fx["responses"]["cloudtrail:LookupEvents"] = [{"status": 200, "body": {"Events": [
             AF.event(AF.eid(5), "TerminateInstances", "2026-01-01T00:00:08.000Z", [AF.I2])]}}]
         acc, _raw, _tr, _c = run(fx, job(mode="watch", window=20_000))
-        self.assertEqual([(c.change, c.basis) for c in acc.changes], [("deleted", "observed")])
+        self.assertEqual([(c.change, c.basis) for c in acc.changes], [("modified", "observed")])
         self.assertIn(AF.I2, {r.identity.car.rsplit(":", 1)[1] for r in acc.resources})  # listing kept as listed
+        self.assertNotIn("deleted", set(A.EVENT_CHANGES.values()))
 
     def test_invalid_cloudtrail_evidence(self):
         acc, raw, _tr, _c = run("watch_invalid_events", job(mode="watch", window=20_000))
@@ -559,7 +561,7 @@ class RuntimeTests(unittest.TestCase):
                     imported.update(a.name.split(".")[0] for a in node.names)
                 elif isinstance(node, ast.ImportFrom) and node.level == 0:
                     imported.add(node.module.split(".")[0])
-        self.assertLessEqual(imported, {"dataclasses", "datetime", "json", "os", "re", "sys"})
+        self.assertLessEqual(imported, {"dataclasses", "datetime", "json", "math", "os", "re", "sys"})
         src = "\n".join(p.read_text(encoding="utf-8") for p in files)
         for needle in ("os.environ", "getenv", "AWS_ACCESS_KEY", "AWS_SECRET", "AWS_SESSION_TOKEN", ".aws/"):
             self.assertNotIn(needle, src)
@@ -588,18 +590,20 @@ class BrokerTests(unittest.TestCase):
         self.assertRegex(ref.reference, CB.REFERENCE)
         self.assertEqual(ref.actions, CB.job_actions(MANIFEST, j))
         self.assertNotIn("cloudtrail:LookupEvents", ref.actions)  # a scan job gets no CloudTrail permission
-        self.assertEqual(ref.expires_at_ms - 1_000, CB.MIN_TTL_S * 1000)
+        self.assertEqual(ref.session_seconds, CB.MIN_TTL_S)  # the STS session cannot be shorter than 15 min
+        self.assertEqual(ref.authorized_until_ms - 1_000, j.limits["max_runtime_ms"] + CB.JOB_GRACE_MS)
+        self.assertLess(ref.authorized_until_ms - 1_000, ref.session_seconds * 1000)  # job authorization is shorter
         self.assertEqual(repr(ref), f"CredentialReference({ref.reference}, expires_at_ms={ref.expires_at_ms})")
         self.assertIsNone(ref._secret_material)
         self.assertNotIn("ext-id", repr(ref))
-        self.assertIs(self.broker.resolve(ref.reference, j), ref)
+        self.assertIs(self.broker.resolve(ref.reference, j, MANIFEST), ref)
         other_job = job(job_id="44444444-4444-4444-8444-444444444444")
         with self.assertRaises(CB.BrokerError) as cm:
-            self.broker.resolve(ref.reference, other_job)
+            self.broker.resolve(ref.reference, other_job, MANIFEST)
         self.assertEqual(cm.exception.code, "broker_reference_scope_mismatch")
         self.clock.now = ref.expires_at_ms
         with self.assertRaises(CB.BrokerError) as cm:
-            self.broker.resolve(ref.reference, j)
+            self.broker.resolve(ref.reference, j, MANIFEST)
         self.assertEqual(cm.exception.code, "broker_reference_expired")
 
     def test_refusals(self):
@@ -613,7 +617,7 @@ class BrokerTests(unittest.TestCase):
             (lambda: self.broker.issue(I.Binding(TENANT, BINDING_ID, "k8s", "p", ("c",), frozenset()), j, MANIFEST),
              "broker_provider_unsupported"),
             (lambda: CB.LiveBroker().issue(binding(), j, MANIFEST), "broker_live_exchange_unavailable"),
-            (lambda: self.broker.resolve("AKIA-not-a-reference", j), "broker_reference_invalid"),
+            (lambda: self.broker.resolve("AKIA-not-a-reference", j, MANIFEST), "broker_reference_invalid"),
             (lambda: CB.AwsRoleTarget("arn:aws:iam::000000000000:user/u", "secretref:x"), "broker_target_invalid"),
             (lambda: CB.AwsRoleTarget(f"arn:aws:iam::{ACCOUNT}:role/r", "the-external-id-value"),
              "broker_target_invalid"),
@@ -638,8 +642,381 @@ class BrokerTests(unittest.TestCase):
         ref = self.broker.issue(binding(), j, MANIFEST)
         self.broker.revoke(ref.reference)
         with self.assertRaises(CB.BrokerError) as cm:
-            self.broker.resolve(ref.reference, j)
+            self.broker.resolve(ref.reference, j, MANIFEST)
         self.assertEqual(cm.exception.code, "broker_reference_unknown")
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Stage 1 review corrections (AWS-GPT-001 to AWS-GPT-004, broker hardening). Synthetic inputs only.
+# ---------------------------------------------------------------------------------------------------------
+
+def watch_events(events, window=20_000):
+    """A watch job over the standard inventory whose single LookupEvents page holds ``events``."""
+    fx = AF.watch_changes()
+    fx["responses"]["cloudtrail:LookupEvents"] = [{"status": 200, "body": {"Events": events}}]
+    return run(fx, job(mode="watch", window=window))
+
+
+def window_end_ms(window=20_000):
+    """The fake-clock time the adapter passes as the window end (the clock before the LookupEvents call)."""
+    _acc, _raw, _tr, clock = watch_events([], window)
+    return clock() - 1
+
+
+def iso_us(micros_since_synthetic_epoch, digits=6):
+    whole, frac = divmod(micros_since_synthetic_epoch, 1_000_000)
+    base = (A.SYNTHETIC_EPOCH + A.timedelta(seconds=whole)).strftime("%Y-%m-%dT%H:%M:%S")
+    return base + ("." + f"{frac:06d}"[:digits] if digits else "") + "Z"
+
+
+def stop(n, when, iid=None):
+    return AF.event(AF.eid(n), "StopInstances", when, [iid or AF.I3])
+
+
+def event_code(entry):
+    try:
+        out = A._event(entry, ACCOUNT, REGION, A.window_micros(0), A.window_micros(20_000))
+    except S.ItemInvalid as exc:
+        return exc.code
+    return out if out == A._SKIP else "accepted"
+
+
+class TimestampTests(unittest.TestCase):
+    """AWS-GPT-001: timestamps are parsed UTC values compared numerically at their stated precision."""
+
+    def test_parsing_keeps_the_stated_precision_and_refuses_invalid_calendar_values(self):
+        a, b, c = (S.parse_timestamp(v) for v in ("2026-01-01T00:00:10.5Z", "2026-01-01T00:00:10.500Z",
+                                                  "2026-01-01T00:00:10Z"))
+        self.assertEqual(a.micros, b.micros)
+        self.assertEqual(a.micros, c.micros + 500_000)
+        self.assertEqual((a.unit, b.unit, c.unit), (100_000, 1_000, 1_000_000))
+        self.assertTrue(c.consistent(a) and a.consistent(c))
+        self.assertFalse(S.parse_timestamp("2026-01-01T00:00:11Z").consistent(a))
+        self.assertEqual(S.parse_timestamp("2026-01-01T00:00:00.000001Z").unit, 1)
+        for bad in ("2026-02-30T00:00:00Z", "2026-02-29T00:00:00Z", "2026-13-01T00:00:00Z", "2026-01-01T24:00:00Z",
+                    "2026-01-01T00:60:00Z", "2026-01-01T00:00:60Z", "2026-01-01T00:00:00.1234567Z",
+                    "2026-01-01T00:00:00+00:00", "2026-01-01T00:00:00.Z", "2026-01-01 00:00:00Z", "", None, 0,
+                    ["2026-01-01T00:00:00Z"]):
+            with self.subTest(bad=bad):
+                self.assertIsNone(S.parse_timestamp(bad))
+                self.assertFalse(S.valid_timestamp(bad))
+        self.assertTrue(S.valid_timestamp("2028-02-29T23:59:59.999999Z"))
+
+    def test_exact_window_boundaries_and_events_just_outside_through_acquisition(self):
+        end = window_end_ms()
+        end_us = end * 1000
+        cases = [
+            (iso_us(end_us, 3), True),                     # exactly the end, millisecond precision
+            (iso_us(end_us, 6), True),                     # exactly the end, microsecond precision
+            (iso_us(end_us - end_us % 1_000_000, 0), True),  # the whole second that contains the end
+            (iso_us(end_us + 1, 6), False),                # one microsecond after the end
+            (iso_us(end_us + 1000, 3), False),             # one millisecond after the end
+            (iso_us(0, 3), True),                          # exactly the start
+            ("2025-12-31T23:59:59.999999Z", False),        # one microsecond before the start
+            ("2025-12-31T23:59:59Z", False),               # the whole second that ends at the start
+        ]
+        for when, inside in cases:
+            with self.subTest(when=when):
+                acc, raw, _tr, _c = watch_events([stop(1, when)])
+                if inside:
+                    self.assertEqual([c.change for c in acc.changes], ["modified"])
+                    self.assertEqual(gaps(acc), [(S.INSTANCE, "continuity_gap")])
+                else:
+                    self.assertEqual(acc.changes, ())
+                    self.assertEqual(gaps(acc), [(S.INSTANCE, "continuity_gap"), (S.INSTANCE, "invalid_response")])
+                self.assertNotIn(MARKER, raw)
+
+    def test_equal_instants_with_different_precision_are_duplicates_not_conflicts(self):
+        acc, _raw, _tr, _c = watch_events([stop(1, "2026-01-01T00:00:10.5Z"), stop(1, "2026-01-01T00:00:10.500Z")])
+        self.assertEqual([c.change for c in acc.changes], ["modified"])
+        self.assertEqual(acc.diagnostics["duplicates"], 1)
+        self.assertEqual(gaps(acc), [(S.INSTANCE, "continuity_gap")])
+        acc, _raw, _tr, _c = watch_events([stop(1, "2026-01-01T00:00:10.5Z"), stop(1, "2026-01-01T00:00:10.6Z")])
+        self.assertEqual(acc.changes, ())  # same event ID, different instants: conflicting evidence withheld
+        self.assertIn((S.INSTANCE, "invalid_response"), gaps(acc))
+
+    def test_ordering_is_numeric_and_equal_instants_are_not_anomalies(self):
+        # Newest first, as LookupEvents returns them; 10.10 and 10.1 are one instant, 10.05 is earlier.
+        events = [stop(3, "2026-01-01T00:00:10.10Z", AF.I1), stop(2, "2026-01-01T00:00:10.1Z", AF.I2),
+                  stop(1, "2026-01-01T00:00:10.05Z", AF.I3)]
+        acc, _raw, _tr, _c = watch_events(events)
+        self.assertEqual(acc.diagnostics["ordering_anomalies"], 0)
+        ids = [c.identity.car.rsplit(":", 1)[1] for c in acc.changes]
+        self.assertEqual(ids, [AF.I3, AF.I2, AF.I1])  # earliest first; equal instants by event ID (not causal)
+        acc, _raw, _tr, _c = watch_events(list(reversed(events)))
+        self.assertEqual(acc.diagnostics["ordering_anomalies"], 1)  # 10.05 -> 10.1 only; 10.1 -> 10.10 is equal
+        self.assertEqual([c.identity.car.rsplit(":", 1)[1] for c in acc.changes], ids)
+
+    def test_synthetic_clock_and_existing_fixture_behaviour_are_unchanged(self):
+        self.assertEqual(A.iso(20_007), "2026-01-01T00:00:20.007Z")
+        self.assertEqual(A.window_micros(0), S.parse_timestamp("2026-01-01T00:00:00Z").micros)
+        acc, _raw, _tr, clock = run("watch_changes", job(mode="watch", window=20_000))
+        self.assertEqual([(c.change, c.sequence) for c in acc.changes], [("modified", 1), ("added", 2)])
+        self.assertGreaterEqual(clock(), 20_000)
+
+
+class CloudTrailConsistencyTests(unittest.TestCase):
+    """AWS-GPT-002: outer LookupEvents fields and the embedded record must agree; API calls are not
+    completed lifecycle transitions."""
+
+    def test_the_inconsistent_fixture_keeps_only_the_consistent_event(self):
+        acc, raw, _tr, _c = run("watch_inconsistent_events", job(mode="watch", window=20_000))
+        self.assertEqual([(c.change, c.identity.car.rsplit(":", 1)[1]) for c in acc.changes], [("modified", AF.I3)])
+        self.assertEqual(gaps(acc), [(S.INSTANCE, "continuity_gap"), (S.INSTANCE, "invalid_response")])
+        self.assertNotIn(S.INSTANCE, {t for t, _s, _b in acc.coverage})
+        self.assertNotIn(MARKER, raw)
+
+    def test_each_contradiction_has_a_fixed_refusal_code(self):
+        ev = AF.SCENARIOS["watch_inconsistent_events"]()["responses"]["cloudtrail:LookupEvents"][0]["body"]["Events"]
+        self.assertEqual([event_code(e) for e in ev],
+                         ["accepted", "event_id_mismatch", "event_name_mismatch", "event_time_mismatch",
+                          "event_source_mismatch", "event_read_only_mismatch", "event_region_mismatch",
+                          "event_error_invalid"])
+        base = stop(1, "2026-01-01T00:00:05.000Z")
+        outer = [({"EventSource": "s3.amazonaws.com"}, "event_source_mismatch"),
+                 ({"ReadOnly": "true"}, "event_read_only_mismatch"), ({"ReadOnly": True}, "event_read_only_invalid"),
+                 ({"EventTime": "2026-01-01T00:00:06.000Z"}, "event_time_mismatch"),
+                 ({"EventName": ["x"]}, "event_name_invalid"), ({"CloudTrailEvent": None}, "event_record_missing"),
+                 ({"CloudTrailEvent": "{\"a\": 1, \"a\": 2}"}, "event_record_malformed")]
+        for change, expected in outer:
+            with self.subTest(change=change):
+                self.assertEqual(event_code(dict(base, **change)), expected)
+        inner = [({"recipientAccountId": OTHER_ACCOUNT}, "event_account_mismatch"),
+                 ({"eventTime": "2026-01-01T00:00:04Z"}, "event_time_mismatch"),
+                 ({"eventTime": None}, "event_time_mismatch"), ({"readOnly": "false"}, "event_read_only_mismatch"),
+                 ({"eventType": None}, "event_type_invalid"), ({"errorCode": ""}, "event_error_invalid")]
+        for change, expected in inner:
+            with self.subTest(change=change):
+                self.assertEqual(event_code(AF._with_record(base, **change)), expected)
+
+    def test_legitimate_representation_differences_are_accepted(self):
+        base = stop(1, "2026-01-01T00:00:05.999Z")  # the record states whole second 5
+        self.assertEqual(event_code(base), "accepted")
+        self.assertEqual(event_code(AF._with_record(base, eventTime="2026-01-01T00:00:05.999Z")), "accepted")
+        self.assertEqual(event_code(AF._with_record(base, eventType="AwsServiceEvent")), A._SKIP)
+        failed = AF.event(AF.eid(2), "StopInstances", "2026-01-01T00:00:05.000Z", [AF.I3], error="Client.Unauthorized")
+        self.assertEqual(event_code(failed), A._SKIP)
+        read = AF.event(AF.eid(3), "DescribeInstances", "2026-01-01T00:00:05.000Z", [AF.I3], read_only=True)
+        self.assertEqual(event_code(read), A._SKIP)
+        mutating_read_only = AF.event(AF.eid(4), "StopInstances", "2026-01-01T00:00:05.000Z", [AF.I3], read_only=True)
+        self.assertEqual(event_code(mutating_read_only), "event_read_only_mismatch")
+
+    def test_api_calls_map_only_to_the_change_they_support(self):
+        self.assertEqual(A.EVENT_CHANGES, {"RunInstances": "added", "TerminateInstances": "modified",
+                                           "StartInstances": "modified", "StopInstances": "modified",
+                                           "ModifyInstanceAttribute": "modified"})
+
+
+class HostCoverageTests(unittest.TestCase):
+    """AWS-GPT-003: the trusted host refuses AWS coverage claims and projections the adapter cannot support."""
+
+    def setUp(self):
+        self.j = job(mode="watch", window=20_000)
+
+    def _doc(self):
+        return doc_of("watch_changes", self.j)
+
+    def test_event_continuity_is_refused_with_or_without_gaps(self):
+        doc = self._doc()
+        doc["gaps"] = [g for g in doc["gaps"] if g["reason"] != "continuity_gap"]
+        doc["coverage"] = [dict(c, basis="event_continuity") if c["type"] == S.INSTANCE else c for c in doc["coverage"]]
+        doc["status"] = "complete"
+        self.assertEqual(code(validate, doc, self.j), E.RESULT_INVALID)
+        doc = self._doc()
+        doc["gaps"] = [{"type": S.VPC, "sub_scope": None, "reason": "throttled"}]
+        doc["coverage"] = [dict(c, basis="event_continuity") if c["type"] == S.INSTANCE else c
+                           for c in doc["coverage"] if c["type"] != S.VPC]
+        self.assertEqual(code(validate, doc, self.j), E.RESULT_INVALID)
+
+    def test_unsupported_bases_on_other_types_are_refused(self):
+        for type_key in (S.VPC, S.SUBNET, S.SECURITY_GROUP):
+            for basis in ("event_continuity", "sampled"):
+                with self.subTest(type_key=type_key, basis=basis):
+                    doc = self._doc()
+                    doc["coverage"] = [dict(c, basis=basis) if c["type"] == type_key else c for c in doc["coverage"]]
+                    self.assertEqual(code(validate, doc, self.j), E.RESULT_INVALID)
+
+    def test_normal_full_scan_coverage_is_accepted(self):
+        acc, _raw, _tr, _c = run("inventory", job())
+        self.assertEqual(acc.status, "complete")
+        self.assertEqual({b for _t, _s, b in acc.coverage}, {"full_scan"})
+        acc, _raw, _tr, _c = run("watch_changes", self.j)
+        self.assertEqual(acc.status, "partial")
+
+    def test_kubernetes_profile_keeps_the_generic_checks(self):
+        for name in ("admits_resource", "admits_change", "admits_coverage"):
+            self.assertIs(getattr(KP.KubernetesProfile, name), getattr(P2.ProviderProfile, name))
+        self.assertTrue(KP.PROFILE.admits_coverage("k8s.core.pod", "event_continuity", "watch"))
+        self.assertTrue(KP.PROFILE.admits_resource("k8s.core.pod", "k8s.watch_pods", {}))
+
+    def test_change_projections_cannot_masquerade_as_inventory(self):
+        doc = self._doc()
+        instances = [r for r in doc["resources"] if r["type"] == S.INSTANCE]
+        doc["resources"] = [r for r in doc["resources"] if r["type"] != S.INSTANCE] + \
+            [{"type": S.INSTANCE, "operation": S.EVENT_SOURCE, "native": {"InstanceId": r["native"]["InstanceId"]}}
+             for r in instances]
+        doc["relationships"] = [e for e in doc["relationships"] if e["source"]["type"] != S.INSTANCE]
+        self.assertEqual(code(validate, doc, self.j), E.RESULT_FIELD_NOT_ALLOWED)
+        for operation in (S.EVENT_SOURCE, S.STATUS_OPERATION):
+            with self.subTest(operation=operation):
+                doc = self._doc()
+                for r in doc["resources"]:
+                    if r["type"] == S.INSTANCE:
+                        r["operation"] = operation  # a full projection, but not from the listing operation
+                self.assertEqual(code(validate, doc, self.j), E.RESULT_FIELD_NOT_ALLOWED)
+        doc = self._doc()
+        for r in doc["resources"]:
+            if r["type"] == S.INSTANCE:
+                del r["native"]["StatusChecks"]  # an incomplete inventory projection
+        self.assertEqual(code(validate, doc, self.j), E.RESULT_FIELD_NOT_ALLOWED)
+
+    def test_changes_must_be_identifier_only_cloudtrail_projections(self):
+        doc = self._doc()
+        inventory = next(r for r in doc["resources"] if r["type"] == S.INSTANCE)["native"]
+        doc["changes"][0]["native"] = dict(inventory)
+        self.assertEqual(code(validate, doc, self.j), E.CHANGE_REJECTED)
+
+
+class DecodingTests(unittest.TestCase):
+    """AWS-GPT-004: malformed Unicode and non-finite numbers fail as typed invalid responses."""
+
+    def test_strict_loads_refuses_lone_surrogates_and_non_finite_numbers(self):
+        for raw in ('{"a": "\\ud800"}', '{"a": "x\\udfffy"}', '{"\\ud800": 1}', '{"a": ["\\udc00"]}',
+                    '{"a": {"b": "\\ud83d"}}', '{"a": 1e400}', '{"a": -1e400}', '{"a": 1' + '0' * 5000 + '}'):
+            with self.subTest(raw=raw[:30]):
+                with self.assertRaises(T.BodyInvalid):
+                    T.strict_loads(raw.encode("ascii"))
+                with self.assertRaises(T.BodyInvalid):
+                    T.strict_loads(raw)
+        self.assertEqual(T.strict_loads(b'{"a": "\\ud83d\\ude00"}')["a"], "\U0001F600")  # a valid pair
+        self.assertEqual(T.strict_loads(b'{"a": 1e-400}')["a"], 0.0)  # underflow: numbers are never projected
+        with self.assertRaises(T.BodyInvalid):
+            T.strict_loads("{\"a\": \"\ud800\"}")  # an unencodable str is refused, not raised as UnicodeError
+        with self.assertRaises(T.BodyInvalid):
+            T.strict_loads(("[" * 200 + "]" * 200).join(['{"a": ', '}']).encode())
+
+    def test_nested_cloudtrail_record_with_a_lone_surrogate_is_refused_safely(self):
+        # An escape inside the embedded record: only that event is refused; the other event is kept.
+        ev = stop(1, "2026-01-01T00:00:05.000Z")
+        ev["CloudTrailEvent"] = ev["CloudTrailEvent"][:-1] + ', "x": "\\ud800"}'
+        acc, raw, _tr, _c = watch_events([ev, stop(2, "2026-01-01T00:00:04.000Z", AF.I1)])
+        self.assertEqual(gaps(acc), [(S.INSTANCE, "continuity_gap"), (S.INSTANCE, "invalid_response")])
+        self.assertEqual([c.identity.car.rsplit(":", 1)[1] for c in acc.changes], [AF.I1])
+        self.assertEqual({t for t, _s, _b in acc.coverage}, {S.VPC, S.SUBNET, S.SECURITY_GROUP})
+        self.assertNotIn(b"ud800", raw)
+        # A lone surrogate in the outer response body (it held an unencodable character and crashed the reviewed
+        # head with UnicodeEncodeError): the whole LookupEvents page is an invalid response; nothing escapes,
+        # and the inventory streams are unaffected.
+        ev = stop(1, "2026-01-01T00:00:05.000Z")
+        ev["CloudTrailEvent"] = ev["CloudTrailEvent"][:-1] + ', "x": "\ud800"}'
+        acc, raw, _tr, _c = watch_events([ev, stop(2, "2026-01-01T00:00:04.000Z", AF.I1)])
+        self.assertEqual(gaps(acc), [(S.INSTANCE, "continuity_gap"), (S.INSTANCE, "invalid_response")])
+        self.assertEqual(acc.changes, ())
+        self.assertEqual({t for t, _s, _b in acc.coverage}, {S.VPC, S.SUBNET, S.SECURITY_GROUP})
+        self.assertEqual(len([r for r in acc.resources if r.type_key == S.INSTANCE]), 3)
+        self.assertNotIn(b"ud800", raw)
+
+    def test_a_malformed_body_affects_only_its_own_stream(self):
+        fx = AF.inventory()
+        fx["responses"]["ec2:DescribeVpcs"] = [{"status": 200, "raw": '{"Vpcs": [], "Note": "\\ud800"}'}]
+        acc, raw, _tr, _c = run(fx, job())
+        self.assertEqual(gaps(acc), [(S.VPC, "invalid_response")])
+        self.assertEqual({t for t, _s, _b in acc.coverage}, {S.INSTANCE, S.SUBNET, S.SECURITY_GROUP})
+        self.assertNotIn(b"ud800", raw)
+        fx = AF.inventory()
+        fx["responses"]["ec2:DescribeSubnets"] = [{"status": 200, "raw": '{"Subnets": [], "Size": 1e999}'}]
+        acc, _raw, _tr, _c = run(fx, job())
+        self.assertEqual(gaps(acc), [(S.SUBNET, "invalid_response")])
+
+
+class BrokerHardeningTests(unittest.TestCase):
+    """Synthetic broker: exact operation-to-action mapping, manifest and scope binding, two lifetimes."""
+
+    def setUp(self):
+        self.clock = T.FakeClock(1_000)
+        self.broker = CB.SyntheticBroker(self.clock, {BINDING_ID: CB.AwsRoleTarget(
+            f"arn:aws:iam::{ACCOUNT}:role/cloud-autopsy-read", "secretref:ext-id-1")})
+
+    def _forged(self, **changes):
+        forged = copy.copy(MANIFEST)
+        for key, value in changes.items():
+            object.__setattr__(forged, key, value)
+        return forged
+
+    def _code(self, fn):
+        try:
+            fn()
+        except CB.BrokerError as exc:
+            return exc.code
+        return None
+
+    def test_only_the_approved_action_of_each_operation_is_authorized(self):
+        cases = {"substituted read": ["ec2:DescribeVolumes"], "extra read": ["ec2:DescribeVpcs", "ec2:DescribeVolumes"],
+                 "no action": [], "pattern-shaped but other service": ["cloudtrail:DescribeTrails"]}
+        for label, granted in cases.items():
+            with self.subTest(label=label):
+                forged = self._forged(operation_permissions=dict(MANIFEST.operation_permissions,
+                                                                 **{"aws.ec2_describe_vpcs": granted}))
+                self.assertEqual(self._code(lambda: self.broker.issue(binding(), job(), forged)),
+                                 "broker_permission_mismatch")
+        ref = self.broker.issue(binding(), job(mode="watch", window=1000), MANIFEST)
+        self.assertEqual(set(ref.actions), {S.permission(op) for op in S.READ_OPERATIONS})
+
+    def test_manifest_digest_adapter_version_and_scope_are_bound(self):
+        j = job()
+        self.assertEqual(self._code(lambda: self.broker.issue(binding(), j, self._forged(digest="x"))),
+                         "broker_manifest_unapproved")
+        moved = copy.copy(j)
+        object.__setattr__(moved, "document", dict(j.document, adapter_version="9.9.9"))
+        self.assertEqual(self._code(lambda: self.broker.issue(binding(), moved, MANIFEST)), "broker_manifest_mismatch")
+        other_region = binding(region="eu-west-1")
+        self.assertEqual(self._code(lambda: self.broker.issue(other_region, j, MANIFEST)), "broker_scope_mismatch")
+
+    def test_resolution_is_bound_to_job_manifest_operations_and_lifetime(self):
+        j = job()
+        ref = self.broker.issue(binding(), j, MANIFEST)
+        self.assertEqual(ref.account, ACCOUNT)
+        self.assertEqual(ref.region, REGION)
+        self.assertIs(self.broker.resolve(ref.reference, j, MANIFEST), ref)
+        same_id_other_ops = job(mode="watch", window=1000)  # same job ID, different operations
+        self.assertEqual(self._code(lambda: self.broker.resolve(ref.reference, same_id_other_ops, MANIFEST)),
+                         "broker_reference_scope_mismatch")
+        forged = self._forged(digest="ca-jcs-profile-sha256/0.1-provisional:" + "0" * 64)
+        self.assertEqual(self._code(lambda: self.broker.resolve(ref.reference, j, forged)),
+                         "broker_reference_scope_mismatch")
+        widened = self._forged(operation_permissions=dict(MANIFEST.operation_permissions,
+                                                          **{"aws.ec2_describe_vpcs": ["ec2:DescribeVpcs", "ec2:DescribeVolumes"]}))
+        self.assertEqual(self._code(lambda: self.broker.resolve(ref.reference, j, widened)),
+                         "broker_reference_scope_mismatch")
+        self.clock.now = ref.authorized_until_ms - 1
+        self.assertIs(self.broker.resolve(ref.reference, j, MANIFEST), ref)
+        self.clock.now = ref.authorized_until_ms  # job authorization over; the STS session would still run
+        self.assertLess(self.clock.now, 1_000 + ref.session_seconds * 1000)
+        self.assertEqual(self._code(lambda: self.broker.resolve(ref.reference, j, MANIFEST)), "broker_reference_expired")
+
+    def test_repeated_issuance_gives_a_new_reference_and_revokes_the_old(self):
+        j = job()
+        first = self.broker.issue(binding(), j, MANIFEST)
+        second = self.broker.issue(binding(), j, MANIFEST)
+        self.assertNotEqual(first.reference, second.reference)
+        self.assertEqual(self._code(lambda: self.broker.resolve(first.reference, j, MANIFEST)), "broker_reference_unknown")
+        self.assertIs(self.broker.resolve(second.reference, j, MANIFEST), second)
+        other = self.broker.issue(binding(), job(job_id="44444444-4444-4444-8444-444444444444"), MANIFEST)
+        self.assertIs(self.broker.resolve(second.reference, j, MANIFEST), second)  # other jobs are unaffected
+        self.assertEqual(self._code(lambda: self.broker.resolve(other.reference, j, MANIFEST)),
+                         "broker_reference_scope_mismatch")
+        self.broker.revoke(second.reference)
+        self.assertEqual(self._code(lambda: self.broker.resolve(second.reference, j, MANIFEST)), "broker_reference_unknown")
+
+    def test_no_secret_material_and_the_live_broker_still_refuses(self):
+        ref = self.broker.issue(binding(), job(), MANIFEST)
+        text = repr(ref) + str(ref.__dict__.get("_secret_material"))
+        for needle in ("ext-id", "AKIA", "ASIA", "secret"):
+            self.assertNotIn(needle, repr(ref))
+        self.assertIsNone(ref._secret_material)
+        self.assertIn(ref.reference, text)
+        self.assertEqual(self._code(lambda: CB.LiveBroker().issue(binding(), job(), MANIFEST)),
+                         "broker_live_exchange_unavailable")
 
 
 if __name__ == "__main__":

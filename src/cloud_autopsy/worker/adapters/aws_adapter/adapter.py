@@ -27,9 +27,12 @@ of one AWS account and region (the trusted binding's scope), in the fixed order 
   provider sequence). CloudTrail gives no continuity proof and delivers events with a delay, so a watch job
   **always** reports ``continuity_gap`` for the instance stream: a missing event is never evidence that
   nothing changed, and no ``event_continuity`` coverage is ever claimed. Failed calls (``errorCode``),
-  read-only events and events of another account or region are not changes. **Actors are not represented**:
-  protocol 0.2 changes carry no actor and no time interval, so ``userIdentity`` is dropped (counted in
-  ``fields_dropped``) and the event time is used only for ordering.
+  read-only calls and other event types are not changes; events of another account or region, events outside
+  the window and events whose outer fields contradict the embedded record are refused (``invalid_response``).
+  Event times are compared numerically at their stated precision (``specs.Timestamp``), never lexically.
+  ``TerminateInstances`` is ``modified`` (termination started), never ``deleted``. **Actors are not
+  represented**: protocol 0.2 changes carry no actor and no time interval, so ``userIdentity`` is dropped
+  (counted in ``fields_dropped``) and the event time is used only for ordering.
 * **No deletion is inferred**: this adapter never emits ``inferred`` changes; an incomplete scan only
   produces gaps.
 
@@ -61,7 +64,11 @@ EVENT_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 THROTTLE_CODES = frozenset({"Throttling", "ThrottlingException", "RequestLimitExceeded", "TooManyRequestsException"})
 DENIED_CODES = frozenset({"UnauthorizedOperation", "AccessDenied", "AccessDeniedException", "UnauthorizedAccess"})
 EXPIRED_TOKEN_CODES = frozenset({"InvalidNextToken", "InvalidNextTokenException", "InvalidPaginationToken"})
-EVENT_CHANGES = {"RunInstances": "added", "TerminateInstances": "deleted", "StartInstances": "modified",
+# Successful API calls and the change they support (AWS-GPT-002). An accepted call does not prove that a
+# lifecycle transition completed: RunInstances creates the instance record (``pending``), so ``added`` is
+# supported; TerminateInstances only starts ``shutting-down``, so it is ``modified``, never ``deleted`` (a
+# completed termination is not observable from the API call); Start/Stop start a transition (``modified``).
+EVENT_CHANGES = {"RunInstances": "added", "TerminateInstances": "modified", "StartInstances": "modified",
                  "StopInstances": "modified", "ModifyInstanceAttribute": "modified"}
 SYNTHETIC_EPOCH = datetime(2026, 1, 1, tzinfo=timezone.utc)  # fake-clock millisecond 0 (synthetic time)
 _EXPIRED = object()
@@ -103,13 +110,17 @@ class Stream:
         self.retry_after_ms = 0
         self.counts = {"duplicates": 0, "fields_dropped": 0, "list_restarts": 0, "ordering_anomalies": 0,
                        "refused": 0}
+        self.refusals = {}
 
     def gap(self, reason):
         if reason not in self.gaps:
             self.gaps.append(reason)
 
-    def refuse(self, _code):
+    def refuse(self, code):
+        """Refuse one provider item or event. ``code`` is a fixed identifier (kept for tests and review; protocol
+        0.2 has no diagnostic slot for it, so the result reports only the ``invalid_response`` gap)."""
         self.counts["refused"] += 1
+        self.refusals[code] = self.refusals.get(code, 0) + 1
         self.gap("invalid_response")
 
     def accept(self, item_id, native):
@@ -302,41 +313,95 @@ def _health(caller, stream):
             native["StatusChecks"] = {"InstanceStatus": pair[0], "SystemStatus": pair[1]}
 
 
-def _event(entry, account, region, start, end):
-    """``(event_id, time, change, [instance ids])`` for one CloudTrail event, ``"skip"`` for an event that is
-    not a change (failed or read-only call), or ``None`` for invalid provider evidence."""
+EVENT_SOURCE_NAME = "ec2.amazonaws.com"
+EVENT_NAME = re.compile(r"[A-Za-z][A-Za-z0-9]{0,127}", re.ASCII)
+_SKIP = "skip"
+
+
+def _reject(code):
+    raise S.ItemInvalid(code)
+
+
+def _event(entry, account, region, start_us, end_us):
+    """``(event_id, micros, change, [instance ids], has_actor)`` for one CloudTrail event, ``_SKIP`` for an
+    event that is not a change, or ``S.ItemInvalid(code)`` for invalid or contradictory provider evidence.
+
+    The outer ``LookupEvents`` fields and the embedded ``CloudTrailEvent`` record must agree (AWS-GPT-002):
+    event ID, event name, event source, event time (the outer time may carry more fractional digits than the
+    record's whole seconds: the two intervals must overlap), read-only flag, and the record's account and
+    region must be the job's. An error message without an error code is contradictory. Timestamps are
+    compared numerically at their stated precision (AWS-GPT-001)."""
     if not isinstance(entry, dict):
-        return None
-    event_id, name, when = entry.get("EventId"), entry.get("EventName"), entry.get("EventTime")
-    if S.text(event_id, EVENT_ID) is None or not isinstance(name, str) or not S.valid_timestamp(when):
-        return None
-    if entry.get("EventSource") != "ec2.amazonaws.com" or not start <= when <= end:
-        return None
+        _reject("event_not_object")
+    event_id, name, when = entry.get("EventId"), entry.get("EventName"), S.parse_timestamp(entry.get("EventTime"))
+    if S.text(event_id, EVENT_ID) is None:
+        _reject("event_id_invalid")
+    if S.text(name, EVENT_NAME) is None:
+        _reject("event_name_invalid")
+    if when is None:
+        _reject("event_time_invalid")
+    if entry.get("EventSource") != EVENT_SOURCE_NAME:
+        _reject("event_source_mismatch")
+    read_only = entry.get("ReadOnly")
+    if read_only not in ("true", "false"):
+        _reject("event_read_only_invalid")
+    if not when.overlaps(start_us, end_us):
+        _reject("event_outside_window")
     raw = entry.get("CloudTrailEvent")
     if not isinstance(raw, str):
-        return None
+        _reject("event_record_missing")
     try:
-        record = T.strict_loads(raw.encode("utf-8"))
+        record = T.strict_loads(raw)
     except T.BodyInvalid:
-        return None
-    if record.get("recipientAccountId") != account or record.get("awsRegion") != region:
-        return None
-    if "errorCode" in record or record.get("readOnly") is True or name not in EVENT_CHANGES:
-        return "skip"
+        _reject("event_record_malformed")
+    if record.get("eventID") != event_id:
+        _reject("event_id_mismatch")
+    if record.get("eventName") != name:
+        _reject("event_name_mismatch")
+    if record.get("eventSource") != EVENT_SOURCE_NAME:
+        _reject("event_source_mismatch")
+    recorded = S.parse_timestamp(record.get("eventTime"))
+    if recorded is None or not recorded.consistent(when):
+        _reject("event_time_mismatch")
+    if record.get("recipientAccountId") != account:
+        _reject("event_account_mismatch")
+    if record.get("awsRegion") != region:
+        _reject("event_region_mismatch")
+    if not isinstance(record.get("readOnly"), bool) or record["readOnly"] != (read_only == "true"):
+        _reject("event_read_only_mismatch")
+    event_type = record.get("eventType")
+    if not isinstance(event_type, str):
+        _reject("event_type_invalid")
+    error = record.get("errorCode")
+    if error is not None and (not isinstance(error, str) or not error):
+        _reject("event_error_invalid")
+    if error is None and "errorMessage" in record:
+        _reject("event_error_invalid")
+    if name in EVENT_CHANGES and record["readOnly"]:
+        _reject("event_read_only_mismatch")  # a mutating API call recorded as read-only is contradictory
+    if error is not None or record["readOnly"] or event_type != "AwsApiCall" or name not in EVENT_CHANGES:
+        return _SKIP  # failed call, read-only call, other event type or unmapped name: not a change
     resources = entry.get("Resources")
     if not isinstance(resources, list):
-        return None
+        _reject("event_resources_invalid")
     ids = []
     for res in resources:
-        if not isinstance(res, dict) or res.get("ResourceType") != "AWS::EC2::Instance":
+        if not isinstance(res, dict):
+            _reject("event_resources_invalid")
+        if res.get("ResourceType") != "AWS::EC2::Instance":
             continue
         iid = S.text(res.get("ResourceName"), S.IDS[S.INSTANCE])
         if iid is None:
-            return None
+            _reject("event_instance_id_invalid")
         ids.append(iid)
     if not ids:
-        return None
-    return event_id, when, EVENT_CHANGES[name], sorted(set(ids)), "userIdentity" in record
+        _reject("event_resources_invalid")
+    return event_id, when.micros, EVENT_CHANGES[name], tuple(sorted(set(ids))), "userIdentity" in record
+
+
+def window_micros(ms):
+    """Fake-clock milliseconds as microseconds since the Unix epoch (synthetic time)."""
+    return (SYNTHETIC_EPOCH - S._UNIX_EPOCH) // timedelta(microseconds=1) + ms * 1000
 
 
 def _changes(caller, stream, account, region, start_ms, end_ms):
@@ -344,28 +409,31 @@ def _changes(caller, stream, account, region, start_ms, end_ms):
     pages = caller.pages(S.EVENT_SOURCE, stream, "Events")
     if pages is None:
         return
-    start, end = iso(start_ms), iso(end_ms)
+    start_us, end_us = window_micros(start_ms), window_micros(end_ms)
     events, previous = {}, None
     for page in pages:
         for entry in page:
-            parsed = _event(entry, account, region, start, end)
-            if parsed is None:
-                stream.refuse("event_invalid")
+            try:
+                parsed = _event(entry, account, region, start_us, end_us)
+            except S.ItemInvalid as exc:
+                stream.refuse(exc.code)
                 continue
-            if parsed == "skip":
+            if parsed == _SKIP:
                 continue
             event_id, when = parsed[0], parsed[1]
             if previous is not None and when > previous:
-                stream.counts["ordering_anomalies"] += 1  # LookupEvents returns newest first
+                stream.counts["ordering_anomalies"] += 1  # LookupEvents returns newest first; equal is not one
             previous = when
             if event_id in events:
                 if events[event_id] != parsed:
-                    stream.gap("invalid_response")
+                    stream.refuse("event_conflicting_duplicate")
                     events[event_id] = None
                 else:
                     stream.counts["duplicates"] += 1
                 continue
             events[event_id] = parsed
+    # Recorded time, then event ID: a deterministic presentation order. It is not a provider sequence and
+    # not a causal order; events at the same recorded instant are not ordered relative to each other.
     accepted = sorted((e for e in events.values() if e is not None), key=lambda e: (e[1], e[0]))
     if len(accepted) > MAX_EVENTS:
         accepted = accepted[:MAX_EVENTS]

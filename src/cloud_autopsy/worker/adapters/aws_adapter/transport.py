@@ -23,6 +23,7 @@ synthetic values, never real accounts.
 """
 
 import json
+import math
 import os
 import re
 
@@ -31,6 +32,7 @@ FIXTURE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures
 FIXTURE_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
 MAX_FIXTURE_BYTES = 4 * 1024 * 1024
 MAX_RESPONSE_BYTES = 262_144  # PROVISIONAL: one page of one response
+_SURROGATE = re.compile("[\ud800-\udfff]")
 
 
 class TransportFailure(Exception):
@@ -72,18 +74,54 @@ def _no_constant(name):
     raise BodyInvalid("non-finite number")
 
 
+def _finite(text):
+    value = float(text)
+    if not math.isfinite(value):
+        raise BodyInvalid("non-finite number")  # an exponent overflow such as 1e400 (AWS-GPT-004)
+    return value
+
+
+def _no_surrogates(value, depth=0):
+    """Refuse strings (keys and values) holding a lone surrogate: an escaped ``\\ud800`` decodes to text that
+    cannot be encoded as UTF-8 (AWS-GPT-004). Valid escaped surrogate pairs decode to one character."""
+    if depth > 128:
+        raise BodyInvalid("too deep")
+    if isinstance(value, str):
+        if _SURROGATE.search(value):
+            raise BodyInvalid("lone surrogate")
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            _no_surrogates(key, depth + 1)
+            _no_surrogates(item, depth + 1)
+    elif isinstance(value, list):
+        for item in value:
+            _no_surrogates(item, depth + 1)
+
+
 def strict_loads(data):
-    """Parse one response body: UTF-8 JSON object, no duplicate keys, no NaN/Infinity, bounded size."""
+    """Parse one response body: UTF-8 JSON object, no duplicate keys, no NaN/Infinity, no non-finite number
+    (exponent overflow), no lone surrogate, bounded size. Raises ``BodyInvalid`` (a fixed reason, never the
+    offending value) for anything else; no other exception escapes. Bytes or ``str`` are accepted.
+
+    Numbers are not projected by this adapter; underflow (``1e-400`` reads as ``0.0``) is therefore not
+    material and not refused. This is the adapter's own decoder: no equivalence with the platform's canonical
+    decoder is claimed."""
+    if isinstance(data, str):
+        if _SURROGATE.search(data):
+            raise BodyInvalid("lone surrogate")
+        data = data.encode("utf-8")
     if len(data) > MAX_RESPONSE_BYTES:
         raise BodyInvalid("too large")
     try:
-        doc = json.loads(data.decode("utf-8"), object_pairs_hook=_no_duplicates, parse_constant=_no_constant)
+        doc = json.loads(data.decode("utf-8"), object_pairs_hook=_no_duplicates, parse_constant=_no_constant,
+                         parse_float=_finite)
     except (UnicodeDecodeError, ValueError, RecursionError) as exc:
         if isinstance(exc, BodyInvalid):
             raise
         raise BodyInvalid("malformed") from None
     if not isinstance(doc, dict):
         raise BodyInvalid("not an object")
+    _no_surrogates(doc)
     return doc
 
 

@@ -81,7 +81,10 @@ def status(instance_id, inst="ok", system="ok"):
 
 
 def event(event_id, name, when, ids, account=ACCOUNT, region=REGION, error=None, read_only=False):
+    # The embedded record states the event time in whole seconds, as CloudTrail records do; the outer
+    # LookupEvents time may carry more digits. Both describe one event and must agree (AWS-GPT-002).
     record = {"eventVersion": "1.10", "eventID": event_id, "eventName": name, "eventTime": when[:19] + "Z",
+              "eventSource": "ec2.amazonaws.com", "eventType": "AwsApiCall",
               "recipientAccountId": account, "awsRegion": region, "readOnly": read_only,
               "userIdentity": {"type": "IAMUser", "arn": f"arn:aws:iam::{account}:user/PLANTED-actor",
                                "accessKeyId": "PLANTED-key-id"},
@@ -89,6 +92,7 @@ def event(event_id, name, when, ids, account=ACCOUNT, region=REGION, error=None,
               "sourceIPAddress": "192.0.2.44"}
     if error:
         record["errorCode"] = error
+        record["errorMessage"] = "synthetic failure"
     return {"EventId": event_id, "EventName": name, "EventTime": when, "EventSource": "ec2.amazonaws.com",
             "ReadOnly": "true" if read_only else "false", "Username": "PLANTED-actor",
             "AccessKeyId": "PLANTED-key-id",
@@ -150,6 +154,40 @@ def watch_invalid_events():
               event(eid(1), "StopInstances", "2026-01-01T00:00:02.000Z", ["i-NOTVALID"])]
     return doc("watch_invalid_events", "CloudTrail events: another account, an unhashable event ID, an ordering "
                "anomaly, an event outside the window and an invalid instance ID",
+               {**network(), **instances_paged(), "cloudtrail:LookupEvents": [ok({"Events": events})]})
+
+
+def _with_record(ev, **changes):
+    """A deliberately malformed copy of ``ev`` whose embedded record differs as given (AWS-GPT-002 inputs)."""
+    record = json.loads(ev["CloudTrailEvent"])
+    for key, value in changes.items():
+        if value is None:
+            record.pop(key, None)
+        else:
+            record[key] = value
+    return dict(ev, CloudTrailEvent=json.dumps(record, sort_keys=True))
+
+
+def watch_inconsistent_events():
+    """Supported semantics: one valid event whose outer time has more digits than the record's whole second
+    (consistent). Deliberately malformed: every other event contradicts its embedded record."""
+    base = event(eid(1), "StopInstances", "2026-01-01T00:00:09.250Z", [I3])
+    events = [base,
+              _with_record(event(eid(2), "StopInstances", "2026-01-01T00:00:08.000Z", [I1]), eventID=eid(9)),
+              _with_record(event(eid(3), "StopInstances", "2026-01-01T00:00:07.000Z", [I1]),
+                           eventName="StartInstances"),
+              _with_record(event(eid(4), "StopInstances", "2026-01-01T00:00:06.000Z", [I1]),
+                           eventTime="2026-01-01T00:00:01Z"),
+              _with_record(event(eid(5), "StopInstances", "2026-01-01T00:00:05.000Z", [I1]),
+                           eventSource="s3.amazonaws.com"),
+              _with_record(event(eid(6), "StopInstances", "2026-01-01T00:00:04.000Z", [I1]), readOnly=True),
+              _with_record(event(eid(7), "StopInstances", "2026-01-01T00:00:03.000Z", [I1]),
+                           awsRegion="eu-west-1"),
+              _with_record(event(eid(8), "StopInstances", "2026-01-01T00:00:02.000Z", [I1]),
+                           errorMessage="message without a code")]
+    return doc("watch_inconsistent_events", "CloudTrail events: one valid event (outer time with milliseconds, "
+               "record in whole seconds) and seven whose embedded record contradicts the outer fields (event ID, "
+               "name, time, source, read-only flag, region, error message without error code)",
                {**network(), **instances_paged(), "cloudtrail:LookupEvents": [ok({"Events": events})]})
 
 
@@ -242,7 +280,7 @@ def invalid_items():
 
 
 SCENARIOS = {f.__name__: f for f in (
-    inventory, watch_changes, watch_invalid_events, throttled_recovers, throttled, permission_denied,
+    inventory, watch_changes, watch_invalid_events, watch_inconsistent_events, throttled_recovers, throttled, permission_denied,
     partial_permission, health_denied, api_unavailable, malformed_body, oversized_response, token_repeated,
     token_malformed, token_expired, token_expired_twice, invalid_items)}
 

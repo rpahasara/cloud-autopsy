@@ -60,6 +60,16 @@ class AwsProfile(P2.ProviderProfile):
     def derive(self, objects):
         return RL.derive(objects)
 
+    # AWS-GPT-003: narrow the generic protocol 0.2 checks for this provider only (Kubernetes is unaffected).
+    def admits_resource(self, type_key, operation, native):
+        return S.is_inventory(type_key, operation, native)
+
+    def admits_change(self, type_key, operation, native):
+        return S.is_change(type_key, operation, native)
+
+    def admits_coverage(self, type_key, basis, mode):
+        return basis in S.COVERAGE_BASES
+
     def for_binding(self, binding):
         """A profile that also enforces the binding's region. ``binding`` is trusted configuration."""
         if binding.provider != self.provider or len(binding.scope) != 2 or \

@@ -9,7 +9,7 @@
      "Events": [
       {
        "AccessKeyId": "PLANTED-key-id",
-       "CloudTrailEvent": "{\"awsRegion\": \"us-east-1\", \"eventID\": \"00000006-0000-4000-8000-000000000006\", \"eventName\": \"StopInstances\", \"eventTime\": \"2026-01-01T00:00:08Z\", \"eventVersion\": \"1.10\", \"readOnly\": false, \"recipientAccountId\": \"000000000001\", \"requestParameters\": {\"userData\": \"PLANTED-request-secret\"}, \"sourceIPAddress\": \"192.0.2.44\", \"userIdentity\": {\"accessKeyId\": \"PLANTED-key-id\", \"arn\": \"arn:aws:iam::000000000001:user/PLANTED-actor\", \"type\": \"IAMUser\"}}",
+       "CloudTrailEvent": "{\"awsRegion\": \"us-east-1\", \"eventID\": \"00000006-0000-4000-8000-000000000006\", \"eventName\": \"StopInstances\", \"eventSource\": \"ec2.amazonaws.com\", \"eventTime\": \"2026-01-01T00:00:08Z\", \"eventType\": \"AwsApiCall\", \"eventVersion\": \"1.10\", \"readOnly\": false, \"recipientAccountId\": \"000000000001\", \"requestParameters\": {\"userData\": \"PLANTED-request-secret\"}, \"sourceIPAddress\": \"192.0.2.44\", \"userIdentity\": {\"accessKeyId\": \"PLANTED-key-id\", \"arn\": \"arn:aws:iam::000000000001:user/PLANTED-actor\", \"type\": \"IAMUser\"}}",
        "EventId": "00000006-0000-4000-8000-000000000006",
        "EventName": "StopInstances",
        "EventSource": "ec2.amazonaws.com",
@@ -25,7 +25,7 @@
       },
       {
        "AccessKeyId": "PLANTED-key-id",
-       "CloudTrailEvent": "{\"awsRegion\": \"us-east-1\", \"eventID\": \"00000005-0000-4000-8000-000000000005\", \"eventName\": \"StopInstances\", \"eventTime\": \"2026-01-01T00:00:09Z\", \"eventVersion\": \"1.10\", \"readOnly\": false, \"recipientAccountId\": \"000000000000\", \"requestParameters\": {\"userData\": \"PLANTED-request-secret\"}, \"sourceIPAddress\": \"192.0.2.44\", \"userIdentity\": {\"accessKeyId\": \"PLANTED-key-id\", \"arn\": \"arn:aws:iam::000000000000:user/PLANTED-actor\", \"type\": \"IAMUser\"}}",
+       "CloudTrailEvent": "{\"awsRegion\": \"us-east-1\", \"eventID\": \"00000005-0000-4000-8000-000000000005\", \"eventName\": \"StopInstances\", \"eventSource\": \"ec2.amazonaws.com\", \"eventTime\": \"2026-01-01T00:00:09Z\", \"eventType\": \"AwsApiCall\", \"eventVersion\": \"1.10\", \"readOnly\": false, \"recipientAccountId\": \"000000000000\", \"requestParameters\": {\"userData\": \"PLANTED-request-secret\"}, \"sourceIPAddress\": \"192.0.2.44\", \"userIdentity\": {\"accessKeyId\": \"PLANTED-key-id\", \"arn\": \"arn:aws:iam::000000000000:user/PLANTED-actor\", \"type\": \"IAMUser\"}}",
        "EventId": [
         "not",
         "hashable"
@@ -44,7 +44,7 @@
       },
       {
        "AccessKeyId": "PLANTED-key-id",
-       "CloudTrailEvent": "{\"awsRegion\": \"us-east-1\", \"eventID\": \"00000007-0000-4000-8000-000000000007\", \"eventName\": \"StopInstances\", \"eventTime\": \"2026-01-01T00:00:03Z\", \"eventVersion\": \"1.10\", \"readOnly\": false, \"recipientAccountId\": \"000000000000\", \"requestParameters\": {\"userData\": \"PLANTED-request-secret\"}, \"sourceIPAddress\": \"192.0.2.44\", \"userIdentity\": {\"accessKeyId\": \"PLANTED-key-id\", \"arn\": \"arn:aws:iam::000000000000:user/PLANTED-actor\", \"type\": \"IAMUser\"}}",
+       "CloudTrailEvent": "{\"awsRegion\": \"us-east-1\", \"eventID\": \"00000007-0000-4000-8000-000000000007\", \"eventName\": \"StopInstances\", \"eventSource\": \"ec2.amazonaws.com\", \"eventTime\": \"2026-01-01T00:00:03Z\", \"eventType\": \"AwsApiCall\", \"eventVersion\": \"1.10\", \"readOnly\": false, \"recipientAccountId\": \"000000000000\", \"requestParameters\": {\"userData\": \"PLANTED-request-secret\"}, \"sourceIPAddress\": \"192.0.2.44\", \"userIdentity\": {\"accessKeyId\": \"PLANTED-key-id\", \"arn\": \"arn:aws:iam::000000000000:user/PLANTED-actor\", \"type\": \"IAMUser\"}}",
        "EventId": "00000007-0000-4000-8000-000000000007",
        "EventName": "StopInstances",
        "EventSource": "ec2.amazonaws.com",
@@ -60,7 +60,7 @@
       },
       {
        "AccessKeyId": "PLANTED-key-id",
-       "CloudTrailEvent": "{\"awsRegion\": \"us-east-1\", \"eventID\": \"00000008-0000-4000-8000-000000000008\", \"eventName\": \"StartInstances\", \"eventTime\": \"2026-01-01T00:00:04Z\", \"eventVersion\": \"1.10\", \"readOnly\": false, \"recipientAccountId\": \"000000000000\", \"requestParameters\": {\"userData\": \"PLANTED-request-secret\"}, \"sourceIPAddress\": \"192.0.2.44\", \"userIdentity\": {\"accessKeyId\": \"PLANTED-key-id\", \"arn\": \"arn:aws:iam::000000000000:user/PLANTED-actor\", \"type\": \"IAMUser\"}}",
+       "CloudTrailEvent": "{\"awsRegion\": \"us-east-1\", \"eventID\": \"00000008-0000-4000-8000-000000000008\", \"eventName\": \"StartInstances\", \"eventSource\": \"ec2.amazonaws.com\", \"eventTime\": \"2026-01-01T00:00:04Z\", \"eventType\": \"AwsApiCall\", \"eventVersion\": \"1.10\", \"readOnly\": false, \"recipientAccountId\": \"000000000000\", \"requestParameters\": {\"userData\": \"PLANTED-request-secret\"}, \"sourceIPAddress\": \"192.0.2.44\", \"userIdentity\": {\"accessKeyId\": \"PLANTED-key-id\", \"arn\": \"arn:aws:iam::000000000000:user/PLANTED-actor\", \"type\": \"IAMUser\"}}",
        "EventId": "00000008-0000-4000-8000-000000000008",
        "EventName": "StartInstances",
        "EventSource": "ec2.amazonaws.com",
@@ -76,7 +76,7 @@
       },
       {
        "AccessKeyId": "PLANTED-key-id",
-       "CloudTrailEvent": "{\"awsRegion\": \"us-east-1\", \"eventID\": \"00000009-0000-4000-8000-000000000009\", \"eventName\": \"StopInstances\", \"eventTime\": \"2026-02-01T00:00:00Z\", \"eventVersion\": \"1.10\", \"readOnly\": false, \"recipientAccountId\": \"000000000000\", \"requestParameters\": {\"userData\": \"PLANTED-request-secret\"}, \"sourceIPAddress\": \"192.0.2.44\", \"userIdentity\": {\"accessKeyId\": \"PLANTED-key-id\", \"arn\": \"arn:aws:iam::000000000000:user/PLANTED-actor\", \"type\": \"IAMUser\"}}",
+       "CloudTrailEvent": "{\"awsRegion\": \"us-east-1\", \"eventID\": \"00000009-0000-4000-8000-000000000009\", \"eventName\": \"StopInstances\", \"eventSource\": \"ec2.amazonaws.com\", \"eventTime\": \"2026-02-01T00:00:00Z\", \"eventType\": \"AwsApiCall\", \"eventVersion\": \"1.10\", \"readOnly\": false, \"recipientAccountId\": \"000000000000\", \"requestParameters\": {\"userData\": \"PLANTED-request-secret\"}, \"sourceIPAddress\": \"192.0.2.44\", \"userIdentity\": {\"accessKeyId\": \"PLANTED-key-id\", \"arn\": \"arn:aws:iam::000000000000:user/PLANTED-actor\", \"type\": \"IAMUser\"}}",
        "EventId": "00000009-0000-4000-8000-000000000009",
        "EventName": "StopInstances",
        "EventSource": "ec2.amazonaws.com",
@@ -92,7 +92,7 @@
       },
       {
        "AccessKeyId": "PLANTED-key-id",
-       "CloudTrailEvent": "{\"awsRegion\": \"us-east-1\", \"eventID\": \"00000001-0000-4000-8000-000000000001\", \"eventName\": \"StopInstances\", \"eventTime\": \"2026-01-01T00:00:02Z\", \"eventVersion\": \"1.10\", \"readOnly\": false, \"recipientAccountId\": \"000000000000\", \"requestParameters\": {\"userData\": \"PLANTED-request-secret\"}, \"sourceIPAddress\": \"192.0.2.44\", \"userIdentity\": {\"accessKeyId\": \"PLANTED-key-id\", \"arn\": \"arn:aws:iam::000000000000:user/PLANTED-actor\", \"type\": \"IAMUser\"}}",
+       "CloudTrailEvent": "{\"awsRegion\": \"us-east-1\", \"eventID\": \"00000001-0000-4000-8000-000000000001\", \"eventName\": \"StopInstances\", \"eventSource\": \"ec2.amazonaws.com\", \"eventTime\": \"2026-01-01T00:00:02Z\", \"eventType\": \"AwsApiCall\", \"eventVersion\": \"1.10\", \"readOnly\": false, \"recipientAccountId\": \"000000000000\", \"requestParameters\": {\"userData\": \"PLANTED-request-secret\"}, \"sourceIPAddress\": \"192.0.2.44\", \"userIdentity\": {\"accessKeyId\": \"PLANTED-key-id\", \"arn\": \"arn:aws:iam::000000000000:user/PLANTED-actor\", \"type\": \"IAMUser\"}}",
        "EventId": "00000001-0000-4000-8000-000000000001",
        "EventName": "StopInstances",
        "EventSource": "ec2.amazonaws.com",

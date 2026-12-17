@@ -491,3 +491,15 @@ Internal verification only, synthetic data only. Criteria are those of §2; what
 | CA-FEAT-ING-006 | `tests/app/test_ca_ms05_agent.py` (no listener, mTLS, rogue CA, canary, assignment checks, typed refusals, gateway ownership and bounds) | Partial: no listening port verified; mTLS enrolment, signed binary and a durable gateway outstanding (G4, G5, G11) |
 | CA-FEAT-ING-019 | `tests/app/test_ca_ms05_scheduler.py`, `test_ca_ms05_retry.py`; `tests/integration/test_ca_ms05_db.py` (enqueue correctness, targeted backpressure, retry budgets, Retry-After, fairness, crash, concurrency) | Internally verified within the approved single-process scheduling and PostgreSQL scope (owner, 2026-12-14; final retry-admission check done): V1, V2 on synthetic load, in-process limits; production-scale load, distributed limits and durable accepted requests outstanding (G6, G12) |
 | CA-FEAT-URM-003 (contribution) | `test_ca_ms05_continuity.py` (deletion, re-creation with a new UID, gaps never imply deletion) | Contribution only; URM-003 stays with its own milestone |
+
+## <a id="ca-ms-06-evidence"></a>10. CA-MS-06 Tier 1 synthetic evidence (draft PR #63, pending integration)
+
+Prepared 2026-12-17; no criterion below is met in full and none is changed. Evidence is synthetic (V1 contract and unit tests, V2 recorded-response replay, CI PostgreSQL); V3 sandbox evidence does not exist ([CA-MS-06 record](../platform/ca-ms-06/README.md), [Stage 1 corrections](../platform/ca-ms-06/stage1-review-corrections.md)).
+
+| Feature | Criterion (unchanged) | Synthetic evidence | Unmet part | Classification (owner-approved, conditional on integration of PR #63) |
+|---|---|---|---|---|
+| ING-002 | Credentials minted per job and scope, expire with the job; none stored in the core database | Synthetic broker contract: exact operation-to-action mapping, manifest and scope binding, per-job references, job-authorization expiry, revocation (V1) | No live credential; no STS; V3 | Partially implemented (pending integration) |
+| ING-007 | MVP categories at C1 to C3 in sandbox accounts; allowlist excludes secret-returning reads | EC2 instance C1 to C3 and network relationship targets against fixtures (V1, V2, PostgreSQL); read allowlist | Seven categories; sandbox accounts (V3) | Partially implemented (pending integration) |
+| ING-008 | Changes with intervals and actors; delivery delay recorded as a gap | Observed CloudTrail changes, consistency-checked; delay recorded as `continuity_gap` (V1, V2) | Actors and intervals not representable in protocol 0.2 (CA-DEC-010, Proposed); V3 | Partially implemented (pending integration) |
+| EVL-008 | Sandbox harness with spending controls | Requirements proposal only | All | Proposed |
+| PSEC-002 | Writes and secret reads denied for every adapter identity | Synthetic representation tests (not IAM tests) | All (needs sandbox) | Proposed |
