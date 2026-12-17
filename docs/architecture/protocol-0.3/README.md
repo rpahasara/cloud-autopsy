@@ -6,6 +6,7 @@
 
 | Document | Covers |
 |---|---|
+| [increment-1.md](increment-1.md) | First implementation increment (`restricted-1`): files, reused contracts, AWS profile, vector matrix, determinism, boundaries |
 | [reconciliation.md](reconciliation.md) | **Owner dispositions D-1 to D-14 and resolutions of P3-GPT-001 to 006 (governs where it differs)** |
 | [specification.md](specification.md) | The proposed 0.3 contract: envelope, events, resource-level changes, identity model, temporal evidence, actors and the principal channel, lifecycle and host validation, provenance and replay, deduplication, backward compatibility |
 | [provider-mapping.md](provider-mapping.md) | AWS CloudTrail, Azure Activity Log, Kubernetes watch, Kubernetes audit (gated) and GCP Audit Logs: documented provider behaviour with sources, and proposed behaviour |
