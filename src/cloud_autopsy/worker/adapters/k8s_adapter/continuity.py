@@ -27,15 +27,23 @@ The principles are those of the verified collector (CA-P2-004e/f), applied per (
 A failed, throttled, denied or incomplete scan never implies that a missing resource was deleted; an empty
 inventory is only an inventory when the list completed consistently. Nothing here names an actor:
 ``managedFields`` and controller names are never read.
+
+G13: the status table, collection-resourceVersion consistency, duplicate UIDs, the restart bound and the
+watch-event envelope are the shared primitives of ``k8s_acquisition.py``, a byte-identical copy of
+``cloud_autopsy/contracts/k8s_acquisition.py`` (this package runs under isolation and cannot import the
+contracts package). The adapter's own policy stays here and is marked ``G13 divergence``: a resourceVersion
+change between pages restarts the list; the page bound fails the list (never a partial inventory); a repeated
+continue token is a pagination loop; a 429 honours Retry-After within bounds.
 """
 
 import json
 from dataclasses import dataclass, field
 
+from . import k8s_acquisition as KA
 from . import requests as RQ
 from . import specs as S
 
-EVENT_TYPES = ("ADDED", "MODIFIED", "DELETED", "BOOKMARK", "ERROR")
+EVENT_TYPES = KA.EVENT_TYPES
 
 
 class TransportFailure(Exception):
@@ -81,16 +89,12 @@ class Stream:
             self.gaps.append(reason)
 
 
+_REASONS = {KA.DENIED: "permission_denied", KA.NOT_FOUND: "resource_type_unsupported", KA.THROTTLED: "throttled",
+            KA.BAD_REQUEST: "invalid_response"}
+
+
 def _status_reason(status):
-    if status in (401, 403):
-        return "permission_denied"
-    if status == 404:
-        return "resource_type_unsupported"
-    if status == 429:
-        return "throttled"
-    if status in (400, 405, 406, 415, 422):
-        return "invalid_response"
-    return "api_unavailable"
+    return _REASONS.get(KA.classify_status(status), "api_unavailable")
 
 
 def _retry_after_ms(headers, limits):
@@ -100,11 +104,44 @@ def _retry_after_ms(headers, limits):
     return 1000  # absent or an HTTP-date: a bounded default; HTTP-dates are not parsed (no clock trust)
 
 
+class _Ambiguous(ValueError):
+    """JSON text that is not one unambiguous value (PD-7)."""
+
+
+def _unique_pairs(pairs):
+    out = {}
+    for key, value in pairs:
+        if key in out:
+            raise _Ambiguous("duplicate object key")
+        out[key] = value
+    return out
+
+
+def _no_constant(_name):
+    raise _Ambiguous("NaN or Infinity")
+
+
+def _strict_loads(data):
+    """Decode one API response or watch line (PD-7). Refused (``ValueError``): invalid UTF-8, malformed JSON,
+    excessive nesting, a duplicate object key at any depth (the value would otherwise be whichever came last,
+    and another reader may take the first), ``NaN`` / ``Infinity`` (not JSON), and an escaped lone surrogate
+    (not a Unicode scalar value; it made the result unencodable). Numbers, including fractions, are accepted as
+    before; the projection keeps only the scalar types it lists. This is not the contracts package's canonical
+    profile, which the isolated adapter cannot import."""
+    text = bytes(data).decode("utf-8")
+    doc = json.loads(text, object_pairs_hook=_unique_pairs, parse_constant=_no_constant)
+    try:
+        json.dumps(doc, ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError:
+        raise _Ambiguous("lone surrogate") from None
+    return doc
+
+
 def _decode(body, limit):
     if not isinstance(body, (bytes, bytearray)) or len(body) > limit:
         return None, "limit_reached"
     try:
-        doc = json.loads(bytes(body).decode("utf-8"))
+        doc = _strict_loads(body)
     except (UnicodeDecodeError, ValueError, RecursionError):
         return None, "invalid_response"
     return (doc, None) if isinstance(doc, dict) else (None, "invalid_response")
@@ -131,8 +168,23 @@ def _accept_object(spec, namespace, obj, counts):
 
 
 def _rv(obj):
-    value = obj.get("metadata", {}).get("resourceVersion")
+    """The object's opaque resourceVersion, or None. ``metadata`` that is not an object (a BOOKMARK is not
+    projected, so its shape is unchecked until here) is None as well, never an exception (G13-GPT-002)."""
+    meta = obj.get("metadata") if isinstance(obj, dict) else None
+    value = meta.get("resourceVersion") if isinstance(meta, dict) else None
     return value if isinstance(value, str) and RQ.OPAQUE_RV.fullmatch(value) else None
+
+
+@dataclass(frozen=True)
+class _Applied:
+    """The result of applying one watch line (G13-GPT-001). ``control`` is None, "relist" or "end";
+    ``resource_version`` is the opaque resourceVersion to resume from, or None. They are separate fields, so no
+    resourceVersion (for example the legitimate value "end" or "relist") can be read as an instruction."""
+    control: object = None
+    resource_version: object = None
+
+
+_END, _RELIST = _Applied("end"), _Applied("relist")
 
 
 class Acquirer:
@@ -150,8 +202,9 @@ class Acquirer:
                 status, headers, body = self.t.get(path)
             except TransportFailure as exc:
                 return None, "timeout" if exc.kind == "timeout" else "api_unavailable"
-            if status != 429:
+            if KA.classify_status(status) != KA.THROTTLED:
                 return (status, headers, body), None
+            # G13 divergence 4: the adapter honours Retry-After within bounds; the collector reports 429 once
             wait = _retry_after_ms(headers, self.limits)
             stream.retry_after_ms = max(stream.retry_after_ms, wait)
             if attempt == self.limits.max_throttle_retries or wait >= self._remaining():
@@ -163,20 +216,29 @@ class Acquirer:
         """A consistent, complete list as {uid: projected}, plus its collection resourceVersion, or a reason."""
         restarts = 0
         while True:
-            items, token, collection_rv, seen_tokens, pages = {}, None, None, set(), 0
+            items, token, seen_tokens, pages = {}, None, set(), 0
+            attempt = KA.ListAttempt()   # a restart begins a new attempt: nothing is carried over
             restart = False
             while True:
                 if pages == self.limits.max_pages:
-                    return None, None, "limit_reached"
+                    return None, None, "limit_reached"  # G13 divergence 2: never a partial inventory
                 if self._remaining() <= 0:
                     return None, None, "timeout"
-                path = RQ.list_path(self.authz, spec.list_operation, stream.namespace, self.limits.page_limit, token)
+                try:
+                    path = RQ.list_path(self.authz, spec.list_operation, stream.namespace, self.limits.page_limit,
+                                        token)
+                except RQ.RequestRefused as exc:
+                    if token is None or exc.code != "continue_token_invalid":
+                        raise  # a request outside the job or the allowlist is never turned into a gap
+                    # G13-F1: the server's token is outside the adapter's request allowlist (for example it holds
+                    # a space): the list fails as a malformed response instead of raising out of the adapter.
+                    return None, None, "invalid_response"
                 response, reason = self._get(path, stream)
                 if reason:
                     return None, None, reason
                 status, _headers, body = response
                 pages += 1
-                if status == 410 and token is not None:
+                if KA.classify_status(status) == KA.EXPIRED and token is not None:
                     restart = True
                     break
                 if status != 200:
@@ -184,43 +246,42 @@ class Acquirer:
                 doc, reason = _decode(body, self.limits.max_page_bytes)
                 if reason:
                     return None, None, reason
-                if not isinstance(doc.get("apiVersion"), str) or not isinstance(doc.get("kind"), str):
-                    return None, None, "invalid_response"
-                if doc["apiVersion"] != spec.api_version or doc["kind"] != spec.list_kind:
+                shape, meta, raw = KA.check_list_page(doc, spec.api_version, spec.list_kind)
+                if shape == KA.PAGE_TYPE_MISMATCH:
                     return None, None, "resource_type_unsupported"  # another API version or kind was served
-                meta = doc.get("metadata") if isinstance(doc.get("metadata"), dict) else {}
+                if shape is not None:
+                    return None, None, "invalid_response"
                 page_rv = meta.get("resourceVersion")
                 if not isinstance(page_rv, str) or not RQ.OPAQUE_RV.fullmatch(page_rv):
                     return None, None, "invalid_response"
-                if collection_rv is None:
-                    collection_rv = page_rv
-                elif page_rv != collection_rv:  # equality only: the pages are not one consistent list
+                if not attempt.same_collection(page_rv):
+                    # Equality only: the pages are not one consistent list. G13 divergence 1: the adapter restarts
+                    # (bounded); the collector reports rv_changed.
                     restart = True
                     break
-                raw = doc.get("items")
-                if not isinstance(raw, list):
-                    return None, None, "invalid_response"
                 for obj in raw:
                     projected = _accept_object(spec, stream.namespace, obj, stream.counts)
                     if projected is None:
                         return None, None, "invalid_response"
                     uid = projected["metadata"]["uid"]
-                    if uid in items:
+                    if not attempt.first_sighting(uid):
                         return None, None, "invalid_response"
                     items[uid] = projected
                     if len(items) > max_items:
                         return None, None, "limit_reached"
-                token = meta.get("continue") or None
+                token, token_error = KA.next_continue_token(meta)
+                if token_error is not None:  # G13-F2: e.g. 0 or false no longer ends the list as if complete
+                    return None, None, "invalid_response"
                 if token is None:
-                    return items, collection_rv, None
-                if token in seen_tokens:  # a pagination loop: the server repeats a continue token
+                    return items, attempt.collection_rv, None
+                if token in seen_tokens:  # G13 divergence 3: a repeated continue token is a pagination loop
                     return None, None, "invalid_response"
                 seen_tokens.add(token)
             if restart:
-                restarts += 1
                 stream.counts["list_restarts"] = stream.counts.get("list_restarts", 0) + 1
-                if restarts > self.limits.max_list_restarts:
+                if not KA.may_restart(restarts, self.limits.max_list_restarts):
                     return None, None, "resource_version_expired"
+                restarts += 1
 
     def snapshot(self, spec, stream, max_items):
         items, _rv_value, reason = self.list_all(spec, stream, max_items)
@@ -306,7 +367,7 @@ class Acquirer:
             response = self.t.watch(path)
         except TransportFailure:
             return "resume", last_rv
-        if response.status == 429:
+        if KA.classify_status(response.status) == KA.THROTTLED:  # G13 divergence 4: Retry-After
             wait = _retry_after_ms(response.headers, self.limits)
             stream.retry_after_ms = max(stream.retry_after_ms, wait)
             response.close()
@@ -315,7 +376,7 @@ class Acquirer:
                 return "end", last_rv
             self.sleep(wait)
             return "resume", last_rv
-        if response.status == 410:
+        if KA.classify_status(response.status) == KA.EXPIRED:
             response.close()
             return "relist", last_rv
         if response.status != 200:
@@ -335,51 +396,51 @@ class Acquirer:
                     return "resume", last_rv
                 if line is None:
                     return "resume", last_rv  # clean close by the server: resume from the last delivered RV
-                outcome = self._event(spec, stream, line, deleted, seen)
-                if outcome in ("relist", "end"):
-                    return outcome, last_rv
-                if outcome is not None:
-                    last_rv = outcome
+                applied = self._event(spec, stream, line, deleted, seen)
+                if applied.control is not None:
+                    return applied.control, last_rv
+                if applied.resource_version is not None:
+                    last_rv = applied.resource_version
         finally:
             response.close()
 
     def _event(self, spec, stream, line, deleted, seen):
-        """Apply one watch line. Returns the new last resourceVersion, None, "relist" or "end"."""
+        """Apply one watch line. Returns an ``_Applied``: a control outcome ("relist" or "end") **or** the
+        resourceVersion the watch may resume from, never one value standing for both (G13-GPT-001)."""
         try:
-            event = json.loads(bytes(line).decode("utf-8"))
+            event = _strict_loads(line)
         except (UnicodeDecodeError, ValueError, RecursionError):
             stream.gap("invalid_response")
-            return "end"
-        if not isinstance(event, dict) or event.get("type") not in EVENT_TYPES or not isinstance(event.get("object"), dict):
+            return _END
+        envelope, kind, obj = KA.classify_watch_event(event)
+        if envelope == KA.EVENT_INVALID:
             stream.gap("invalid_response")
-            return "end"
-        kind, obj = event["type"], event["object"]
-        if kind == "ERROR":
-            code = obj.get("code")
-            if code == 410:
-                return "relist"
-            stream.gap("permission_denied" if code in (401, 403) else "invalid_response")
-            return "end"
+            return _END
+        if envelope == KA.EXPIRED:
+            return _RELIST
+        if envelope is not None:  # any other ERROR event
+            stream.gap("permission_denied" if envelope == KA.DENIED else "invalid_response")
+            return _END
         if kind == "BOOKMARK":
             rv_value = _rv(obj)
             if rv_value is None:
                 stream.gap("invalid_response")
-                return "end"
-            return rv_value
+                return _END
+            return _Applied(None, rv_value)
         projected = _accept_object(spec, stream.namespace, obj, stream.counts)
         rv_value = None if projected is None else _rv(projected)
         if projected is None or rv_value is None:
             stream.gap("invalid_response")
-            return "end"
+            return _END
         uid = projected["metadata"]["uid"]
         if seen.get(uid) == (kind, rv_value) or (kind != "DELETED" and uid in stream.state
                                                  and _rv(stream.state[uid]) == rv_value):
             stream.counts["duplicates"] = stream.counts.get("duplicates", 0) + 1
-            return rv_value
+            return _Applied(None, rv_value)
         known = uid in stream.state
         if uid in deleted or (kind == "ADDED" and known) or (kind in ("MODIFIED", "DELETED") and not known):
             stream.counts["ordering_anomalies"] = stream.counts.get("ordering_anomalies", 0) + 1
-            return "relist"
+            return _RELIST
         seen[uid] = (kind, rv_value)
         if kind == "DELETED":
             del stream.state[uid]
@@ -390,7 +451,7 @@ class Acquirer:
             stream.origin[uid] = spec.watch_operation
             if len(stream.state) > S.SPECS[spec.type_key].max_items:
                 stream.gap("limit_reached")
-                return "end"
+                return _END
         if not self._change(stream, spec, spec.watch_operation, kind.lower(), "observed", projected):
-            return "end"
-        return rv_value
+            return _END
+        return _Applied(None, rv_value)

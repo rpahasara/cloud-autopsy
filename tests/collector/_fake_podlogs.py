@@ -12,6 +12,12 @@ Faults (``log_faults``): ``deny`` (403 on every log request), ``eof_after`` (a s
 once), ``drop_seq`` (the server silently skips that line in every stream), ``swap_on_reuse`` (a stream
 follows the *name*: after a delete + recreate it serves the new pod's lines), ``garbage_after`` (a line
 without an envelope), ``partial_at_end`` (a trailing line without newline before EOF).
+
+Synchronization (test-only, G13 final corrections GO): the fake records observable milestones under its
+condition variable, ``("watch_open", resource)`` when a watch stream is served and ``("log_requested", name)``
+/ ``("log_open", name, uid)`` for log streams, and ``await_milestone`` waits for one with a bound and a
+diagnostic. ``log_gate`` (set by default) can hold log-stream requests so that a scenario decides, without
+wall-clock races, what a stream serves when it opens.
 """
 
 import copy
@@ -82,6 +88,10 @@ class Workload:
         return self
 
 
+class HarnessTimeout(AssertionError):
+    """A scenario's readiness condition was not reached within its bound."""
+
+
 class LogCluster(FW.FakeCluster):
     def __init__(self, log_faults=None, interval=0.05, planted=False, **kw):
         super().__init__(**kw)
@@ -90,6 +100,38 @@ class LogCluster(FW.FakeCluster):
         self.log_faults = log_faults or {}
         self.interval, self.planted = interval, planted
         self.log_requests = []
+        self.milestones = []     # observable transport milestones, in order (under ``cond``)
+        self.log_gate = threading.Event()
+        self.log_gate.set()
+        self.started = time.monotonic()
+
+    def _milestone(self, *milestone):
+        with self.cond:
+            self.milestones.append(milestone)
+            self.cond.notify_all()
+
+    def await_milestone(self, predicate, what, timeout=2.0):
+        """Block until a recorded milestone satisfies ``predicate``; raise ``HarnessTimeout`` after ``timeout``."""
+        deadline = time.monotonic() + timeout
+        with self.cond:
+            while not any(predicate(m) for m in self.milestones):
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise HarnessTimeout(f"{what} not reached within {timeout}s "
+                                         f"({time.monotonic() - self.started:.3f}s after the fake started); "
+                                         f"milestones so far: {self.milestones[-12:]}")
+                self.cond.wait(remaining)
+
+    def await_watch_open(self, resource="pods"):
+        """The collector's initial list of ``resource`` is done and its watch is being served."""
+        self.await_milestone(lambda m: m == ("watch_open", resource), f"the {resource} watch")
+
+    def await_log_open(self, name, uid):
+        """A log stream for ``name`` was served while ``name`` meant the pod ``uid``."""
+        self.await_milestone(lambda m: m == ("log_open", name, uid), f"a log stream for {name} bound to {uid}")
+
+    def await_log_requested(self, name):
+        self.await_milestone(lambda m: m == ("log_requested", name), f"a log request for {name}")
 
     def pod_object(self, name, uid, rs=RS_NEW):
         return {"apiVersion": "v1", "kind": "Pod",
@@ -142,7 +184,10 @@ class LogCluster(FW.FakeCluster):
     def open_stream(self, path, idle_timeout):
         parts = urlsplit(path)
         if not parts.path.endswith("/log"):
-            return super().open_stream(path, idle_timeout)
+            status, stream = super().open_stream(path, idle_timeout)
+            if status == 200:
+                self._milestone("watch_open", F.PATHS[parts.path][0])
+            return status, stream
         query = dict(parse_qsl(parts.query, keep_blank_values=True))
         self.log_requests.append(path)
         assert query.get("follow") == "true" and query.get("timestamps") == "true" and "previous" not in query
@@ -150,6 +195,9 @@ class LogCluster(FW.FakeCluster):
         if self.log_faults.get("deny"):
             return 403, None
         name = parts.path.split("/")[-2]
+        self._milestone("log_requested", name)
+        if not self.log_gate.wait(5.0):  # held by a scenario; bounded so that a test cannot hang
+            return 503, None
         uid = self._uid_for(name)
         if uid is None or uid not in self.workloads:
             return 404, None
@@ -157,6 +205,7 @@ class LogCluster(FW.FakeCluster):
         tail = query.get("tailLines") == "0"
         with self.cond:
             start = len(workload.lines) if tail else 0
+        self._milestone("log_open", name, uid)
         return 200, FakeLogStream(self, name, workload, start, int(query["limitBytes"]), idle_timeout)
 
 

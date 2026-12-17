@@ -32,6 +32,10 @@ logic as every other resource, with three differences only: every request is fie
 (``client.build_configmap_path`` / ``build_configmap_watch_path``); every received object is reduced in memory
 by ``configmaps.project`` (declared numeric values only); and a watch line is bounded by
 ``client.MAX_CONFIGMAP_BYTES``. ``RESOURCES`` is unchanged.
+
+G13: the watch status table and the watch-event envelope (``ERROR`` 410, 401/403, anything else) are the shared
+primitives of ``contracts/k8s_acquisition.py``. Line framing, decimal resourceVersion ordering (F3) and the
+recording of events are the collector's own and stay here.
 """
 
 import threading
@@ -39,6 +43,7 @@ import time
 from dataclasses import dataclass
 
 from ..contracts import canonical
+from ..contracts import k8s_acquisition as KA
 from ..contracts import resourceversion as rv
 from ..contracts.errors import ContractError
 from . import client as cl
@@ -46,7 +51,7 @@ from . import configmaps as CM
 from . import project
 
 RESOURCES = ("deployments", "events", "pods", "replicasets")
-EVENT_TYPES = ("ADDED", "MODIFIED", "DELETED", "BOOKMARK", "ERROR")
+EVENT_TYPES = KA.EVENT_TYPES
 MAX_CLEAN_RESUMES = 200   # server-closed watches (timeoutSeconds) resumed per segment
 
 
@@ -234,10 +239,10 @@ class _Resource:
                         self._end("expired", 410)
                     return result
                 code = result  # a disconnect: resume
-            elif status == 410:
+            elif KA.classify_status(status) == KA.EXPIRED:
                 self._end("expired", 410)
                 return "relist"
-            elif status in (401, 403):
+            elif KA.classify_status(status) == KA.DENIED:
                 self._end("denied", status)
                 return "done"
             else:
@@ -306,16 +311,15 @@ class _Resource:
         except ContractError:
             self._end("invalid_line")
             return "done"
-        kind = doc.get("type") if isinstance(doc, dict) else None
-        obj = doc.get("object") if isinstance(doc, dict) else None
-        if kind not in EVENT_TYPES or not isinstance(obj, dict):
+        envelope, kind, obj = KA.classify_watch_event(doc)
+        if envelope == KA.EVENT_INVALID:
             self._end("invalid_line")
             return "done"
-        if kind == "ERROR":
+        if envelope == KA.EXPIRED:
+            return "relist"
+        if envelope is not None:  # any other ERROR event
             code = obj.get("code")
-            if code == 410:
-                return "relist"
-            self._end("denied" if code in (401, 403) else "unavailable", code if type(code) is int else None)
+            self._end("denied" if envelope == KA.DENIED else "unavailable", code if type(code) is int else None)
             return "done"
         meta = obj.get("metadata") if isinstance(obj.get("metadata"), dict) else {}
         value = meta.get("resourceVersion")

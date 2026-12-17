@@ -1,0 +1,464 @@
+{
+ "schema": "ca-g13-compatibility-matrix/0.1-provisional",
+ "decision": "CA-DEC-009",
+ "as_of_commit_note": "classification state at the G13 final corrections GO; no adapter replay harness exists yet",
+ "classifications": [
+  "equivalent",
+  "intentionally_different",
+  "unsupported",
+  "not_comparable",
+  "unverified",
+  "failed"
+ ],
+ "input_provenance": [
+  "original_api_response",
+  "projected_historical_object",
+  "derived_test_input",
+  "adapter_generated_evidence",
+  "historical_verification_outside_adapter"
+ ],
+ "rules": [
+  "adapter_verified is true only for 'equivalent' entries with a deterministic scope and existing evidence",
+  "unsupported, not_comparable, unverified and failed entries never count as verified or equivalent",
+  "no entry may use original_api_response unless the input really is an unmodified API response; archived recordings never are",
+  "an 'equivalent' scope must state that it is not a replay of archived recordings or not live acquisition when that is so",
+  "future validator (follow-up replay PR): every 'equivalent' entry names its evidence kind, synthetic parity evidence or replay of projected historical artifacts; synthetic parity never counts as replay evidence"
+ ],
+ "entries": [
+  {
+   "version": "0.1",
+   "capability": "historical_artifact_verification",
+   "classification": "not_comparable",
+   "input_provenance": "historical_verification_outside_adapter",
+   "adapter_verified": false,
+   "rationale": "Synthetic historical format; verified by app/k8s_recording.convert and the replay digests, which never involve the adapter.",
+   "evidence": [
+    "tests/app/test_k8s_recording.py"
+   ],
+   "blocker": "B-LIVE"
+  },
+  {
+   "version": "0.1",
+   "capability": "coverage_window_declaration",
+   "classification": "unsupported",
+   "input_provenance": "projected_historical_object",
+   "adapter_verified": false,
+   "rationale": "No live client, collector or adapter, can truthfully declare this; the adapter has no such capability.",
+   "evidence": [],
+   "blocker": "B-LIVE"
+  },
+  {
+   "version": "0.1",
+   "capability": "list_objects_through_adapter_projection",
+   "classification": "unverified",
+   "input_provenance": "projected_historical_object",
+   "adapter_verified": false,
+   "rationale": "Recorded list bodies could be fed to the adapter's decode, shape and projection path; no replay harness exists yet (R-B).",
+   "evidence": [],
+   "blocker": "B-PROJ"
+  },
+  {
+   "version": "0.2",
+   "capability": "historical_artifact_verification",
+   "classification": "not_comparable",
+   "input_provenance": "historical_verification_outside_adapter",
+   "adapter_verified": false,
+   "rationale": "Synthetic historical format; verified by app/k8s_recording.convert and the replay digests, which never involve the adapter.",
+   "evidence": [
+    "tests/app/test_k8s_recording.py"
+   ],
+   "blocker": "B-LIVE"
+  },
+  {
+   "version": "0.2",
+   "capability": "snapshot_instant",
+   "classification": "unsupported",
+   "input_provenance": "projected_historical_object",
+   "adapter_verified": false,
+   "rationale": "No live client, collector or adapter, can truthfully declare this; the adapter has no such capability.",
+   "evidence": [],
+   "blocker": "B-LIVE"
+  },
+  {
+   "version": "0.2",
+   "capability": "list_objects_through_adapter_projection",
+   "classification": "unverified",
+   "input_provenance": "projected_historical_object",
+   "adapter_verified": false,
+   "rationale": "Recorded list bodies could be fed to the adapter's decode, shape and projection path; no replay harness exists yet (R-B).",
+   "evidence": [],
+   "blocker": "B-PROJ"
+  },
+  {
+   "version": "0.3",
+   "capability": "list_page_rules_status_shape_rv_uid_token",
+   "classification": "equivalent",
+   "input_provenance": "derived_test_input",
+   "adapter_verified": true,
+   "rationale": "Status table, page shape, collection-RV equality, duplicate UID and continue-token rule are one shared implementation, checked on the same synthetic inputs by both sides.",
+   "evidence": [
+    "tests/app/test_ca_ms05_acquisition_parity.py",
+    "tests/app/test_g13_acquisition_characterization.py",
+    "tests/contracts/test_k8s_acquisition.py"
+   ],
+   "scope": "Synthetic fixture inputs given to both the collector and the adapter; not a replay of an archived recording and not live acquisition"
+  },
+  {
+   "version": "0.3",
+   "capability": "list_outcome_on_rv_change_page_bound_repeated_token_429",
+   "classification": "intentionally_different",
+   "input_provenance": "derived_test_input",
+   "adapter_verified": false,
+   "rationale": "The four intentional divergences: the collector records rv_changed / truncated / follows / rate_limited, the adapter restarts / limit_reached / loop / Retry-After.",
+   "evidence": [
+    "tests/app/test_ca_ms05_acquisition_parity.py"
+   ],
+   "blocker": "B-POLICY"
+  },
+  {
+   "version": "0.3",
+   "capability": "projected_objects",
+   "classification": "not_comparable",
+   "input_provenance": "projected_historical_object",
+   "adapter_verified": false,
+   "rationale": "Recordings hold collector-projected objects; none of 20 compared item projections were identical (B-PROJ). Replaying projected objects cannot show live acquisition equivalence.",
+   "evidence": [],
+   "blocker": "B-PROJ"
+  },
+  {
+   "version": "0.3",
+   "capability": "events_collection",
+   "classification": "unsupported",
+   "input_provenance": "projected_historical_object",
+   "adapter_verified": false,
+   "rationale": "The default adapter has no Events type and must not gain one to reproduce schemas.",
+   "evidence": [],
+   "blocker": "B-EVENTS"
+  },
+  {
+   "version": "0.4",
+   "capability": "watch_stream_framing_envelope_resume",
+   "classification": "equivalent",
+   "input_provenance": "derived_test_input",
+   "adapter_verified": true,
+   "rationale": "One open watch stream read by both sides: resume after close, bookmarks, ERROR 410 and 403, truncated last line, line over the bound, malformed envelope.",
+   "evidence": [
+    "tests/app/test_g13_watch_stream_parity.py",
+    "tests/app/test_g13_rv_control_separation.py"
+   ],
+   "scope": "Synthetic watch lines given to both sides; not a replay of an archived recording and not live acquisition"
+  },
+  {
+   "version": "0.4",
+   "capability": "event_application_ordering",
+   "classification": "intentionally_different",
+   "input_provenance": "derived_test_input",
+   "adapter_verified": false,
+   "rationale": "Collector: k8s-1.37 decimal order, a regression ends the segment; adapter: opaque resourceVersions, redelivery dropped, an ordering anomaly relists (PD-6).",
+   "evidence": [
+    "tests/app/test_g13_watch_stream_parity.py"
+   ],
+   "blocker": "B-RV"
+  },
+  {
+   "version": "0.4",
+   "capability": "consistent_read_probe_coverage",
+   "classification": "unsupported",
+   "input_provenance": "historical_verification_outside_adapter",
+   "adapter_verified": false,
+   "rationale": "Verified coverage comes from consistent-read probes the adapter does not send and protocol 0.2 cannot carry; re-verified offline by verify_bundle.",
+   "evidence": [
+    "tests/collector/test_watch_recording.py"
+   ],
+   "blocker": "B-PROBE"
+  },
+  {
+   "version": "0.4",
+   "capability": "recorded_watch_events_through_adapter",
+   "classification": "unverified",
+   "input_provenance": "projected_historical_object",
+   "adapter_verified": false,
+   "rationale": "Recorded watch entries could be replayed into the adapter's event application; no replay harness exists yet (R-B).",
+   "evidence": [],
+   "blocker": "B-PROJ"
+  },
+  {
+   "version": "0.4",
+   "capability": "events_stream",
+   "classification": "unsupported",
+   "input_provenance": "projected_historical_object",
+   "adapter_verified": false,
+   "rationale": "The default adapter has no Events type.",
+   "evidence": [],
+   "blocker": "B-EVENTS"
+  },
+  {
+   "version": "0.5",
+   "capability": "watch_stream_framing_envelope_resume",
+   "classification": "equivalent",
+   "input_provenance": "derived_test_input",
+   "adapter_verified": true,
+   "rationale": "One open watch stream read by both sides: resume after close, bookmarks, ERROR 410 and 403, truncated last line, line over the bound, malformed envelope.",
+   "evidence": [
+    "tests/app/test_g13_watch_stream_parity.py",
+    "tests/app/test_g13_rv_control_separation.py"
+   ],
+   "scope": "Synthetic watch lines given to both sides; not a replay of an archived recording and not live acquisition"
+  },
+  {
+   "version": "0.5",
+   "capability": "event_application_ordering",
+   "classification": "intentionally_different",
+   "input_provenance": "derived_test_input",
+   "adapter_verified": false,
+   "rationale": "Collector: k8s-1.37 decimal order, a regression ends the segment; adapter: opaque resourceVersions, redelivery dropped, an ordering anomaly relists (PD-6).",
+   "evidence": [
+    "tests/app/test_g13_watch_stream_parity.py"
+   ],
+   "blocker": "B-RV"
+  },
+  {
+   "version": "0.5",
+   "capability": "consistent_read_probe_coverage",
+   "classification": "unsupported",
+   "input_provenance": "historical_verification_outside_adapter",
+   "adapter_verified": false,
+   "rationale": "Verified coverage comes from consistent-read probes the adapter does not send and protocol 0.2 cannot carry; re-verified offline by verify_bundle.",
+   "evidence": [
+    "tests/collector/test_watch_recording.py"
+   ],
+   "blocker": "B-PROBE"
+  },
+  {
+   "version": "0.5",
+   "capability": "recorded_watch_events_through_adapter",
+   "classification": "unverified",
+   "input_provenance": "projected_historical_object",
+   "adapter_verified": false,
+   "rationale": "Recorded watch entries could be replayed into the adapter's event application; no replay harness exists yet (R-B).",
+   "evidence": [],
+   "blocker": "B-PROJ"
+  },
+  {
+   "version": "0.5",
+   "capability": "events_stream",
+   "classification": "unsupported",
+   "input_provenance": "projected_historical_object",
+   "adapter_verified": false,
+   "rationale": "The default adapter has no Events type.",
+   "evidence": [],
+   "blocker": "B-EVENTS"
+  },
+  {
+   "version": "0.5",
+   "capability": "pod_logs",
+   "classification": "unsupported",
+   "input_provenance": "projected_historical_object",
+   "adapter_verified": false,
+   "rationale": "The log segment is forbidden in the default adapter and stays forbidden.",
+   "evidence": [],
+   "blocker": "B-LOG"
+  },
+  {
+   "version": "0.6",
+   "capability": "watch_stream_framing_envelope_resume",
+   "classification": "equivalent",
+   "input_provenance": "derived_test_input",
+   "adapter_verified": true,
+   "rationale": "One open watch stream read by both sides: resume after close, bookmarks, ERROR 410 and 403, truncated last line, line over the bound, malformed envelope.",
+   "evidence": [
+    "tests/app/test_g13_watch_stream_parity.py",
+    "tests/app/test_g13_rv_control_separation.py"
+   ],
+   "scope": "Synthetic watch lines given to both sides; not a replay of an archived recording and not live acquisition"
+  },
+  {
+   "version": "0.6",
+   "capability": "event_application_ordering",
+   "classification": "intentionally_different",
+   "input_provenance": "derived_test_input",
+   "adapter_verified": false,
+   "rationale": "Collector: k8s-1.37 decimal order, a regression ends the segment; adapter: opaque resourceVersions, redelivery dropped, an ordering anomaly relists (PD-6).",
+   "evidence": [
+    "tests/app/test_g13_watch_stream_parity.py"
+   ],
+   "blocker": "B-RV"
+  },
+  {
+   "version": "0.6",
+   "capability": "consistent_read_probe_coverage",
+   "classification": "unsupported",
+   "input_provenance": "historical_verification_outside_adapter",
+   "adapter_verified": false,
+   "rationale": "Verified coverage comes from consistent-read probes the adapter does not send and protocol 0.2 cannot carry; re-verified offline by verify_bundle.",
+   "evidence": [
+    "tests/collector/test_watch_recording.py"
+   ],
+   "blocker": "B-PROBE"
+  },
+  {
+   "version": "0.6",
+   "capability": "recorded_watch_events_through_adapter",
+   "classification": "unverified",
+   "input_provenance": "projected_historical_object",
+   "adapter_verified": false,
+   "rationale": "Recorded watch entries could be replayed into the adapter's event application; no replay harness exists yet (R-B).",
+   "evidence": [],
+   "blocker": "B-PROJ"
+  },
+  {
+   "version": "0.6",
+   "capability": "events_stream",
+   "classification": "unsupported",
+   "input_provenance": "projected_historical_object",
+   "adapter_verified": false,
+   "rationale": "The default adapter has no Events type.",
+   "evidence": [],
+   "blocker": "B-EVENTS"
+  },
+  {
+   "version": "0.6",
+   "capability": "pod_logs",
+   "classification": "unsupported",
+   "input_provenance": "projected_historical_object",
+   "adapter_verified": false,
+   "rationale": "The log segment is forbidden in the default adapter and stays forbidden.",
+   "evidence": [],
+   "blocker": "B-LOG"
+  },
+  {
+   "version": "0.6",
+   "capability": "completeness_incident_window",
+   "classification": "unsupported",
+   "input_provenance": "historical_verification_outside_adapter",
+   "adapter_verified": false,
+   "rationale": "Completeness and incident-window facts are collector recording facts with no adapter equivalent.",
+   "evidence": [],
+   "blocker": "B-PROBE"
+  },
+  {
+   "version": "0.7",
+   "capability": "watch_stream_framing_envelope_resume",
+   "classification": "equivalent",
+   "input_provenance": "derived_test_input",
+   "adapter_verified": true,
+   "rationale": "One open watch stream read by both sides: resume after close, bookmarks, ERROR 410 and 403, truncated last line, line over the bound, malformed envelope.",
+   "evidence": [
+    "tests/app/test_g13_watch_stream_parity.py",
+    "tests/app/test_g13_rv_control_separation.py"
+   ],
+   "scope": "Synthetic watch lines given to both sides; not a replay of an archived recording and not live acquisition"
+  },
+  {
+   "version": "0.7",
+   "capability": "event_application_ordering",
+   "classification": "intentionally_different",
+   "input_provenance": "derived_test_input",
+   "adapter_verified": false,
+   "rationale": "Collector: k8s-1.37 decimal order, a regression ends the segment; adapter: opaque resourceVersions, redelivery dropped, an ordering anomaly relists (PD-6).",
+   "evidence": [
+    "tests/app/test_g13_watch_stream_parity.py"
+   ],
+   "blocker": "B-RV"
+  },
+  {
+   "version": "0.7",
+   "capability": "consistent_read_probe_coverage",
+   "classification": "unsupported",
+   "input_provenance": "historical_verification_outside_adapter",
+   "adapter_verified": false,
+   "rationale": "Verified coverage comes from consistent-read probes the adapter does not send and protocol 0.2 cannot carry; re-verified offline by verify_bundle.",
+   "evidence": [
+    "tests/collector/test_watch_recording.py"
+   ],
+   "blocker": "B-PROBE"
+  },
+  {
+   "version": "0.7",
+   "capability": "recorded_watch_events_through_adapter",
+   "classification": "unverified",
+   "input_provenance": "projected_historical_object",
+   "adapter_verified": false,
+   "rationale": "Recorded watch entries could be replayed into the adapter's event application; no replay harness exists yet (R-B).",
+   "evidence": [],
+   "blocker": "B-PROJ"
+  },
+  {
+   "version": "0.7",
+   "capability": "pod_logs",
+   "classification": "unsupported",
+   "input_provenance": "projected_historical_object",
+   "adapter_verified": false,
+   "rationale": "The log segment is forbidden in the default adapter and stays forbidden.",
+   "evidence": [],
+   "blocker": "B-LOG"
+  },
+  {
+   "version": "0.8",
+   "capability": "watch_stream_framing_envelope_resume",
+   "classification": "equivalent",
+   "input_provenance": "derived_test_input",
+   "adapter_verified": true,
+   "rationale": "One open watch stream read by both sides: resume after close, bookmarks, ERROR 410 and 403, truncated last line, line over the bound, malformed envelope.",
+   "evidence": [
+    "tests/app/test_g13_watch_stream_parity.py",
+    "tests/app/test_g13_rv_control_separation.py"
+   ],
+   "scope": "Synthetic watch lines given to both sides; not a replay of an archived recording and not live acquisition"
+  },
+  {
+   "version": "0.8",
+   "capability": "event_application_ordering",
+   "classification": "intentionally_different",
+   "input_provenance": "derived_test_input",
+   "adapter_verified": false,
+   "rationale": "Collector: k8s-1.37 decimal order, a regression ends the segment; adapter: opaque resourceVersions, redelivery dropped, an ordering anomaly relists (PD-6).",
+   "evidence": [
+    "tests/app/test_g13_watch_stream_parity.py"
+   ],
+   "blocker": "B-RV"
+  },
+  {
+   "version": "0.8",
+   "capability": "consistent_read_probe_coverage",
+   "classification": "unsupported",
+   "input_provenance": "historical_verification_outside_adapter",
+   "adapter_verified": false,
+   "rationale": "Verified coverage comes from consistent-read probes the adapter does not send and protocol 0.2 cannot carry; re-verified offline by verify_bundle.",
+   "evidence": [
+    "tests/collector/test_watch_recording.py"
+   ],
+   "blocker": "B-PROBE"
+  },
+  {
+   "version": "0.8",
+   "capability": "recorded_watch_events_through_adapter",
+   "classification": "unverified",
+   "input_provenance": "projected_historical_object",
+   "adapter_verified": false,
+   "rationale": "Recorded watch entries could be replayed into the adapter's event application; no replay harness exists yet (R-B).",
+   "evidence": [],
+   "blocker": "B-PROJ"
+  },
+  {
+   "version": "0.8",
+   "capability": "pod_logs",
+   "classification": "unsupported",
+   "input_provenance": "projected_historical_object",
+   "adapter_verified": false,
+   "rationale": "The log segment is forbidden in the default adapter and stays forbidden.",
+   "evidence": [],
+   "blocker": "B-LOG"
+  },
+  {
+   "version": "0.8",
+   "capability": "declared_configmap_projections",
+   "classification": "unsupported",
+   "input_provenance": "projected_historical_object",
+   "adapter_verified": false,
+   "rationale": "The configmaps segment is forbidden in the default adapter and stays forbidden.",
+   "evidence": [],
+   "blocker": "B-CM"
+  }
+ ]
+}

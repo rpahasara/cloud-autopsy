@@ -28,6 +28,13 @@ CA-P2-004f adds, for the watch collector only:
   non-200 body is discarded unread beyond a small bound and never surfaced;
 - ``collect_list(..., clock_ns=...)``: the send time of the first request, and the receipt times of
   the first and last pages, on the collector's session clock.
+
+G13: the status table, the page shape, collection-resourceVersion consistency, duplicate UIDs, the restart
+bound and the continue-token rule are the shared primitives of ``contracts/k8s_acquisition.py`` (the adapter
+runs a byte-identical copy). The collector's own policy stays here and is marked ``G13 divergence``: a
+resourceVersion change between pages is reported (``rv_changed``), not restarted; the page bound keeps a
+partial list (``truncated``); a repeated continue token is followed (bounded by ``max_pages``); a 429 is
+reported once (``rate_limited``), without Retry-After.
 """
 
 import http.client
@@ -41,6 +48,7 @@ from pathlib import Path
 from urllib.parse import quote, urlsplit
 
 from ..contracts import canonical
+from ..contracts import k8s_acquisition as KA
 from ..contracts import resourceversion as rv
 from ..contracts.errors import ContractError
 from ..contracts.sources import NAMESPACE
@@ -53,7 +61,7 @@ LIST_PATHS = {
     "events": ("/api/v1/namespaces/{ns}/events", "v1", "EventList"),
 }
 MAX_PAGE_BYTES = canonical.CEILING_BYTES
-MAX_TOKEN_CHARS = 8192
+MAX_TOKEN_CHARS = KA.MAX_TOKEN_CHARS
 MAX_RV_CHARS = 256
 LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}
 USER_AGENT = "cloud-autopsy-collector/0.1"
@@ -69,8 +77,7 @@ class CollectorError(Exception):
         super().__init__(code if status is None else f"{code} (HTTP {status})")
 
 
-def _printable(text, max_len):
-    return isinstance(text, str) and 0 < len(text) <= max_len and all(0x20 <= ord(c) < 0x7f for c in text)
+_printable = KA.printable  # G13: the shared rule (non-empty printable ASCII, space included, bounded)
 
 
 def build_path(resource, namespace, limit, continue_token=None):
@@ -298,14 +305,11 @@ class Collection:
     last_response_ns: object = None
 
 
+_FAILURES = {KA.DENIED: "denied", KA.THROTTLED: "rate_limited", KA.NOT_FOUND: "invalid", KA.BAD_REQUEST: "invalid"}
+
+
 def _failure(status):
-    if status in (401, 403):
-        return "denied"
-    if status == 429:
-        return "rate_limited"
-    if status in (400, 404, 405, 406, 415, 422):
-        return "invalid"
-    return "unavailable"
+    return _FAILURES.get(KA.classify_status(status), "unavailable")
 
 
 def collect_list(transport, resource, namespace, page_limit=100, max_pages=20, max_restarts=1,
@@ -317,14 +321,14 @@ def collect_list(transport, resource, namespace, page_limit=100, max_pages=20, m
     restarts = 0
     while True:
         result = Collection(resource, "consistent", restarts=restarts)
-        token, rv, seen = None, None, set()
+        token, attempt = None, KA.ListAttempt()   # a restart begins a new attempt: nothing is carried over
         result.first_request_ms, started = wall_ms(), monotonic()
         if clock_ns:
             result.first_request_ns = clock_ns()
         expired = False
         while True:
             if result.pages == max_pages:
-                result.outcome = "truncated"
+                result.outcome = "truncated"  # G13 divergence 2: a partial list is kept and flagged
                 break
             try:
                 status, body = transport.get(build_path(resource, namespace, page_limit, token))
@@ -338,7 +342,7 @@ def collect_list(transport, resource, namespace, page_limit=100, max_pages=20, m
             if clock_ns and result.first_page_ns is None:
                 result.first_page_ns = result.last_response_ns
             result.http_status = status
-            if status == 410:
+            if KA.classify_status(status) == KA.EXPIRED:
                 expired = True  # this attempt's token and pages are discarded; nothing from the 410 body is used
                 break
             if status != 200:
@@ -352,51 +356,57 @@ def collect_list(transport, resource, namespace, page_limit=100, max_pages=20, m
             except ContractError:
                 result.outcome, result.error = "invalid", "body_not_strict_json"
                 break
-            meta = page.get("metadata") if isinstance(page, dict) else None
-            items = page.get("items") if isinstance(page, dict) else None
-            if not isinstance(page, dict) or page.get("kind") != list_kind or page.get("apiVersion") != api_version \
-                    or not isinstance(meta, dict) or not isinstance(items, list):
+            shape, meta, items = KA.check_list_page(page, api_version, list_kind)
+            if shape is not None:
                 result.outcome, result.error = "invalid", "list_shape_invalid"
                 break
             page_rv = meta.get("resourceVersion")
             if not _printable(page_rv, MAX_RV_CHARS):
                 result.outcome, result.error = "invalid", "collection_rv_missing"
                 break
-            if rv is None:
-                rv = page_rv
-            elif page_rv != rv:  # the collection-level RV changed: not one consistent collection
+            if not attempt.same_collection(page_rv):
+                # The collection-level RV changed: not one consistent collection. G13 divergence 1: the collector
+                # reports it (no restart); the adapter restarts the list.
                 result.outcome, result.error = "rv_changed", "collection_rv_changed"
                 break
             result.pages += 1
-            duplicate = False
+            duplicate = uid_invalid = False
             for item in items:
                 uid = item.get("metadata", {}).get("uid") if isinstance(item, dict) and isinstance(item.get("metadata"), dict) else None
-                if uid is not None and uid in seen:
+                if uid is not None and not isinstance(uid, str):
+                    # G13-F3: a UID that is present but not a string (list, object, number, boolean) is malformed.
+                    # Before: a list or object raised TypeError out of collect_list; a number or boolean was dropped
+                    # by the projection and the list reported consistent. A missing or null UID is unchanged (PD-3).
+                    uid_invalid = True
+                    break
+                if uid is not None and not attempt.first_sighting(uid):
                     duplicate = True
-                seen.add(uid)
                 projected = project.project(resource, item, result.counts)  # the raw item is not kept
                 if projected is not None:
                     result.items.append(projected)
+            if uid_invalid:
+                result.outcome, result.error = "invalid", "item_uid_invalid"
+                break
             if duplicate:
                 result.outcome, result.error = "invalid", "item_duplicate"
                 break
             remaining = meta.get("remainingItemCount")
             result.remaining_item_count = remaining if type(remaining) is int and remaining > 0 else None
-            next_token = meta.get("continue")
-            if next_token in (None, ""):
-                break
-            if not _printable(next_token, MAX_TOKEN_CHARS):
+            next_token, token_error = KA.next_continue_token(meta)
+            if token_error is not None:
                 result.outcome, result.error = "invalid", "continue_token_invalid"
                 break
-            token = next_token
+            if next_token is None:
+                break
+            token = next_token  # G13 divergence 3: a repeated token is followed, bounded by max_pages
         result.elapsed_ms = int((monotonic() - started) * 1000)
         if expired:
-            if restarts < max_restarts:
+            if KA.may_restart(restarts, max_restarts):
                 restarts += 1
                 continue  # restart from the beginning: no continue parameter, nothing carried over
             result.outcome, result.error = "expired", "list_expired"
         if result.outcome in ("consistent", "truncated"):
-            result.collection_resource_version = rv
+            result.collection_resource_version = attempt.collection_rv
             if result.outcome == "consistent":
                 result.remaining_item_count = None
         else:
