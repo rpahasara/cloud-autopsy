@@ -2,6 +2,8 @@
 
 **Status: PROPOSED inventory**, verified against the repository at `main` `72dac1142b732a1caf4b5d3033f03aff742fe162` on 2026-12-08.
 
+**Update (2026-12-17, CA-MS-06 AWS Stage 1 integrated).** `main` is `b9292b3`: the CA-MS-06 AWS Stage 1 synthetic slice was integrated on 2026-12-17 by PR #63 (normal merge commit `b9292b3`, parents `6d4b6fa` and `1aba498`, tree `fe2004e…` equal to the approved head) under the owner's controlled-integration GO, Tier 1 internal synthetic engineering only ([integration record](../platform/ca-ms-06/integration-record.md)). CA-FEAT-ING-002, CA-FEAT-ING-007 and CA-FEAT-ING-008 are Partially implemented within synthetic scopes; CA-FEAT-EVL-008 and CA-FEAT-PSEC-002 stay Proposed. No AWS account, sandbox, SDK, network transport or live credential was used, and no AWS coverage cell is sandbox-verified. CA-MS-06 is not complete. G13 stays open and ING-004 stays Partially implemented.
+
 **Update (2026-12-17, G13 follow-up integrated).** `main` is `464624d`: the G13 follow-up was integrated on 2026-12-17 by PR #61 (normal merge commit `464624d`, parents `72193a6` and `53b815c`, tree identical to the approved head; push CI run 49974501708 succeeded) under the owner's controlled-integration GO, Tier 1 synthetic only ([G13 record §15](../platform/ca-ms-05/g13-shared-acquisition.md#g13-integration)). Feature classifications are unchanged. G13 stays open (G13-F7, the Option C replay implementation and the R-A to R-F review are outstanding); ING-004 stays Partially implemented; CA-DEC-009 stays Proposed. The 2026-12-15 update below describes the state before this merge.
 
 **Update (2026-12-15, CA-MS-05 integrated; G13 follow-up on a draft PR).** `main` is `72193a6`: CA-MS-05 was integrated on 2026-12-15 by PR #60 (normal merge commit `72193a6`, parents `0f877e6` and `00223ca`, tree identical to the approved head; push CI run 49466761589 succeeded) under the owner's controlled-integration GO, Tier 1 synthetic only ([integration record](../platform/ca-ms-05/README.md#integration)). Feature classifications are unchanged: ING-004 and ING-006 Partially implemented, ING-005 and ING-019 Internally verified within their approved scopes. Formal security acceptance is outstanding; Tier 2 and Tier 3 are not authorized. The dedicated G13 follow-up (a separate draft PR, not integrated) gives the collector and the adapter one shared implementation of the parity-equal acquisition rules; recordings through the adapter remain blocked, so G13 stays open ([G13 record](../platform/ca-ms-05/g13-shared-acquisition.md)). The 2026-12-14 update below describes the state before this merge.
@@ -48,7 +50,7 @@ Every piece was built under the product owner's synthetic-only pre-gate developm
 | Evaluation infrastructure (development set, product kit) | Internally verified (development set); independent mode Blocked |
 | Supply-chain controls | Partially implemented |
 | AI-assisted reasoning | Not started in product (synthesis hard-disabled) |
-| Cloud providers (AWS, Azure, GCP, OCI, private, on-prem) | Not started |
+| Cloud providers (AWS, Azure, GCP, OCI, private, on-prem) | AWS: Partially implemented (synthetic EC2 slice only, CA-MS-06, PR #63; not sandbox-verified). Azure, GCP, OCI, private, on-prem: Not started |
 | Inventory, dependency graph, history across resources | Not started (Kubernetes evidence only) |
 | Security posture, compliance, FinOps | Not started |
 | Reporting and export | Not started (JSON API only) |
@@ -90,7 +92,7 @@ Every piece was built under the product owner's synthetic-only pre-gate developm
 | Kubernetes server versions exercised | v1.37.0 only (`kindest/node`, pinned by digest in `deploy/kind/`); what each recording version 0.1 to 0.8 captures is in [PROVIDER-COVERAGE §2](PROVIDER-COVERAGE.md) | `deploy/kind/cluster.yaml`, kind CI jobs |
 | Kubernetes nodes, services, ingresses, HPA, PVC, CRDs, cluster-scoped objects | Not started | Not in `LIST_PATHS` |
 | Metrics (Prometheus) and logs platforms (Loki) | Not started | Deferred in the milestone plan §4.8 |
-| AWS, Azure, GCP, Oracle Cloud, private cloud, on-premises | Not started | `git grep` for provider SDKs and endpoints in `src/` finds nothing |
+| AWS, Azure, GCP, Oracle Cloud, private cloud, on-premises | AWS: EC2 instance inventory, health, relationships and observed CloudTrail changes against synthetic fixtures only (2026-12-17, PR #63). Others: Not started | No provider SDK and no network transport in `src/`; the AWS adapter reads recorded responses only ([CA-MS-06 integration record](../platform/ca-ms-06/integration-record.md)) |
 | In-cluster agent, event-driven discovery, scheduler | Not started | — |
 
 ### 2.3 Evidence store

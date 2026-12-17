@@ -384,7 +384,7 @@ Each milestone records eleven fields: objective, features, dependencies, prerequ
 | Security implications | Cross-account role with external ID; least-privilege template; operation allowlist excludes secret-returning reads; broker-issued credentials only |
 | Acceptance criteria | MVP categories at C1 to C3 verified in sandbox accounts; CloudTrail actors; throttling and permission gaps typed; permission tests prove denial of writes and secret reads |
 | Verification | Recorded responses; sandbox tests; permission tests |
-| Current status | Proposed |
+| Current status | **Update 2026-12-17: AWS Stage 1 Tier 1 synthetic slice integrated on `main` by PR #63 (merge `b9292b3`, [integration record](../platform/ca-ms-06/integration-record.md)); ING-002, ING-007, ING-008 Partially implemented (synthetic scopes); EVL-008, PSEC-002 Proposed. Not complete: sandbox accounts, SDK admission, outbound transport, actors and intervals (protocol 0.3, CA-DEC-010 Proposed) and the Stage 2 and 3 categories are outstanding.** Previously Proposed |
 | Release target | CA-REL-1 |
 | Outstanding risks | CA-PRISK-001, CA-PRISK-002, CA-PRISK-012, CA-PRISK-023 |
 

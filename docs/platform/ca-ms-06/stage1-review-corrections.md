@@ -2,6 +2,8 @@
 
 **Status: CORRECTIONS ON DRAFT PR #63, NOT INTEGRATED.** This is Tier 1 internal synthetic engineering only. It does not authorize merging PR #63, implementing protocol 0.3, any synthetic Stage 2 expansion, admitting an SDK, any live credential, any sandbox, CA-MS-07 or G13 work. No AWS or Azure account, endpoint, SDK or credential was used.
 
+**Integrated (2026-12-17).** These corrections were integrated with PR #63 (merge `b9292b3`) after the owner's engineering dispositions; see the [integration record](integration-record.md). The status line above describes the state before that merge.
+
 | Item | Value |
 |---|---|
 | GO | CA-MS-06 — Stage 1 Review Corrections and Architecture Direction GO (2026-12-17) |

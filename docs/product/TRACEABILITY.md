@@ -503,3 +503,5 @@ Prepared 2026-12-17; no criterion below is met in full and none is changed. Evid
 | ING-008 | Changes with intervals and actors; delivery delay recorded as a gap | Observed CloudTrail changes, consistency-checked; delay recorded as `continuity_gap` (V1, V2) | Actors and intervals not representable in protocol 0.2 (CA-DEC-010, Proposed); V3 | Partially implemented (pending integration) |
 | EVL-008 | Sandbox harness with spending controls | Requirements proposal only | All | Proposed |
 | PSEC-002 | Writes and secret reads denied for every adapter identity | Synthetic representation tests (not IAM tests) | All (needs sandbox) | Proposed |
+
+Integrated on 2026-12-17 by PR #63 (merge `b9292b3`): the three conditional classifications above now apply on `main`, as the owner confirmed in the CA-MS-06 AWS Stage 1 Controlled Integration GO. The criteria and unmet parts are unchanged ([integration record](../platform/ca-ms-06/integration-record.md)).

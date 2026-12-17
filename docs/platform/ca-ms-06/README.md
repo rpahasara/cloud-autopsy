@@ -2,6 +2,8 @@
 
 **Status: IMPLEMENTED ON A DRAFT PR, NOT INTEGRATED. Tier 1 internal synthetic engineering only.** Recorded fixtures, deterministic doubles and the existing local disposable PostgreSQL only. No AWS account, sandbox, SDK, endpoint, credential or customer data was used. Nothing here is an IAM, sandbox (V3), independent (V5) or production verification. CA-MS-06 and its five features are **not complete**.
 
+**Integrated (2026-12-17).** PR #63 was merged into `main` by a normal merge commit, `b9292b3` (parents `6d4b6fa` and `1aba498`; tree equal to the approved head), under the owner's controlled-integration GO. Statements above and below that say "draft PR" or "not integrated" describe the state before this merge. CA-MS-06 is **not complete**. Integration facts, CI, preservation and outstanding work: [integration record](integration-record.md).
+
 **Update (2026-12-17, Stage 1 review).** The slice was accepted in principle within its synthetic scope, and four review findings were reproduced and corrected on this PR (AWS-GPT-001 to 004). The broker was hardened, PR #62 was integrated (`main` `6d4b6fa`) and merged into this branch, the owner's conditional classifications were prepared, and protocol 0.3 was proposed as [CA-DEC-010](../../architecture/adr/CA-DEC-010.md) (Proposed, design only). Details are in the [Stage 1 corrections](stage1-review-corrections.md). Where this record and that one differ, the Stage 1 record is current; the text below keeps the Stage 0 wording except where marked.
 
 | Item | Value |
