@@ -1,0 +1,116 @@
+{
+ "description": "Network types listed; DescribeInstances denied",
+ "fixture_id": "partial_permission",
+ "fixture_version": "ca-aws-fixture/0.1",
+ "responses": {
+  "ec2:DescribeInstances": [
+   {
+    "error": "UnauthorizedOperation",
+    "status": 403
+   }
+  ],
+  "ec2:DescribeSecurityGroups": [
+   {
+    "body": {
+     "SecurityGroups": [
+      {
+       "Description": "PLANTED description",
+       "GroupId": "sg-0c000001",
+       "GroupName": "web",
+       "IpPermissions": [
+        {
+         "FromPort": 22,
+         "IpProtocol": "tcp",
+         "IpRanges": [
+          {
+           "CidrIp": "203.0.113.7/32",
+           "Description": "PLANTED admin"
+          }
+         ],
+         "ToPort": 22
+        }
+       ],
+       "OwnerId": "000000000000",
+       "VpcId": "vpc-0a000001"
+      },
+      {
+       "Description": "PLANTED description",
+       "GroupId": "sg-0c000002",
+       "GroupName": "db",
+       "IpPermissions": [
+        {
+         "FromPort": 22,
+         "IpProtocol": "tcp",
+         "IpRanges": [
+          {
+           "CidrIp": "203.0.113.7/32",
+           "Description": "PLANTED admin"
+          }
+         ],
+         "ToPort": 22
+        }
+       ],
+       "OwnerId": "000000000000",
+       "VpcId": "vpc-0a000001"
+      }
+     ]
+    },
+    "status": 200
+   }
+  ],
+  "ec2:DescribeSubnets": [
+   {
+    "body": {
+     "Subnets": [
+      {
+       "AvailabilityZone": "us-east-1a",
+       "CidrBlock": "10.0.1.0/24",
+       "MapPublicIpOnLaunch": false,
+       "OwnerId": "000000000000",
+       "State": "available",
+       "SubnetArn": "arn:aws:ec2:us-east-1:000000000000:subnet/subnet-0b000001-PLANTED",
+       "SubnetId": "subnet-0b000001",
+       "VpcId": "vpc-0a000001"
+      },
+      {
+       "AvailabilityZone": "us-east-1a",
+       "CidrBlock": "10.0.1.0/24",
+       "MapPublicIpOnLaunch": false,
+       "OwnerId": "000000000000",
+       "State": "available",
+       "SubnetArn": "arn:aws:ec2:us-east-1:000000000000:subnet/subnet-0b000002-PLANTED",
+       "SubnetId": "subnet-0b000002",
+       "VpcId": "vpc-0a000001"
+      }
+     ]
+    },
+    "status": 200
+   }
+  ],
+  "ec2:DescribeVpcs": [
+   {
+    "body": {
+     "Vpcs": [
+      {
+       "CidrBlock": "10.0.0.0/16",
+       "DhcpOptionsId": "dopt-0e000001",
+       "InstanceTenancy": "default",
+       "IsDefault": false,
+       "OwnerId": "000000000000",
+       "State": "available",
+       "Tags": [
+        {
+         "Key": "owner-email",
+         "Value": "PLANTED-owner@example.invalid"
+        }
+       ],
+       "VpcId": "vpc-0a000001"
+      }
+     ]
+    },
+    "status": 200
+   }
+  ]
+ },
+ "synthetic": true
+}

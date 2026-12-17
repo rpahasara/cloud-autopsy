@@ -1,0 +1,83 @@
+{
+  "contract_version": "ca-resource-registry/0.2",
+  "registry_id": "aws-ec2-registry",
+  "types": [
+    {
+      "type": "aws.ec2.instance",
+      "provider": "aws",
+      "native_type": "AWS::EC2::Instance",
+      "category": "compute",
+      "identity": {"native_id": "InstanceId", "kind": "immutable", "case": "sensitive", "sub_scope": null, "generation": null},
+      "native_schema": "aws:ec2#Instance",
+      "normalized_attributes": [
+        {"name": "state", "path": "State.Name", "type": "string"},
+        {"name": "instance_type", "path": "InstanceType", "type": "string"},
+        {"name": "availability_zone", "path": "Placement.AvailabilityZone", "type": "string"},
+        {"name": "subnet_id", "path": "SubnetId", "type": "string"},
+        {"name": "vpc_id", "path": "VpcId", "type": "string"},
+        {"name": "launch_time", "path": "LaunchTime", "type": "string"},
+        {"name": "instance_status", "path": "StatusChecks.InstanceStatus", "type": "string"},
+        {"name": "system_status", "path": "StatusChecks.SystemStatus", "type": "string"}
+      ],
+      "sensitive_fields": [{"path": "UserData", "handling": "drop"}],
+      "relationships": [
+        {"name": "in_subnet", "target": "aws.ec2.subnet", "cardinality": "one"},
+        {"name": "in_vpc", "target": "aws.ec2.vpc", "cardinality": "one"},
+        {"name": "uses_security_group", "target": "aws.ec2.securityGroup", "cardinality": "many"}
+      ],
+      "capabilities": {"declared": ["change_events", "inventory"]},
+      "acquisition": ["aws.cloudtrail_lookup_events", "aws.ec2_describe_instance_status", "aws.ec2_describe_instances"]
+    },
+    {
+      "type": "aws.ec2.vpc",
+      "provider": "aws",
+      "native_type": "AWS::EC2::VPC",
+      "category": "network",
+      "identity": {"native_id": "VpcId", "kind": "immutable", "case": "sensitive", "sub_scope": null, "generation": null},
+      "native_schema": "aws:ec2#Vpc",
+      "normalized_attributes": [
+        {"name": "cidr_block", "path": "CidrBlock", "type": "string"},
+        {"name": "state", "path": "State", "type": "string"},
+        {"name": "is_default", "path": "IsDefault", "type": "boolean"}
+      ],
+      "sensitive_fields": [],
+      "relationships": [],
+      "capabilities": {"declared": ["inventory"]},
+      "acquisition": ["aws.ec2_describe_vpcs"]
+    },
+    {
+      "type": "aws.ec2.subnet",
+      "provider": "aws",
+      "native_type": "AWS::EC2::Subnet",
+      "category": "network",
+      "identity": {"native_id": "SubnetId", "kind": "immutable", "case": "sensitive", "sub_scope": null, "generation": null},
+      "native_schema": "aws:ec2#Subnet",
+      "normalized_attributes": [
+        {"name": "vpc_id", "path": "VpcId", "type": "string"},
+        {"name": "cidr_block", "path": "CidrBlock", "type": "string"},
+        {"name": "availability_zone", "path": "AvailabilityZone", "type": "string"},
+        {"name": "state", "path": "State", "type": "string"}
+      ],
+      "sensitive_fields": [],
+      "relationships": [{"name": "in_vpc", "target": "aws.ec2.vpc", "cardinality": "one"}],
+      "capabilities": {"declared": ["inventory"]},
+      "acquisition": ["aws.ec2_describe_subnets"]
+    },
+    {
+      "type": "aws.ec2.securityGroup",
+      "provider": "aws",
+      "native_type": "AWS::EC2::SecurityGroup",
+      "category": "network",
+      "identity": {"native_id": "GroupId", "kind": "immutable", "case": "sensitive", "sub_scope": null, "generation": null},
+      "native_schema": "aws:ec2#SecurityGroup",
+      "normalized_attributes": [
+        {"name": "group_name", "path": "GroupName", "type": "string"},
+        {"name": "vpc_id", "path": "VpcId", "type": "string"}
+      ],
+      "sensitive_fields": [],
+      "relationships": [{"name": "in_vpc", "target": "aws.ec2.vpc", "cardinality": "one"}],
+      "capabilities": {"declared": ["inventory"]},
+      "acquisition": ["aws.ec2_describe_security_groups"]
+    }
+  ]
+}

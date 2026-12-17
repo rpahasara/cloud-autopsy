@@ -1,0 +1,633 @@
+{
+ "description": "Instances with malformed and unhashable IDs, another account, another region, an invalid timestamp, conflicting and identical duplicates, and one valid instance",
+ "fixture_id": "invalid_items",
+ "fixture_version": "ca-aws-fixture/0.1",
+ "responses": {
+  "ec2:DescribeInstances": [
+   {
+    "body": {
+     "Reservations": [
+      {
+       "Instances": [
+        {
+         "IamInstanceProfile": {
+          "Arn": "arn:aws:iam::000000000000:instance-profile/PLANTED"
+         },
+         "InstanceId": [
+          "i-0d000000000000009"
+         ],
+         "InstanceType": "t3.micro",
+         "KeyName": "PLANTED-key",
+         "LaunchTime": "2026-01-01T00:00:00.000Z",
+         "NetworkInterfaces": [
+          {
+           "NetworkInterfaceId": "eni-0f000001",
+           "PrivateIpAddress": "10.0.1.10"
+          }
+         ],
+         "Placement": {
+          "AvailabilityZone": "us-east-1a",
+          "Tenancy": "default"
+         },
+         "PrivateIpAddress": "10.0.1.10",
+         "PublicIpAddress": "198.51.100.10",
+         "SecurityGroups": [
+          {
+           "GroupId": "sg-0c000001",
+           "GroupName": "PLANTED-name"
+          }
+         ],
+         "State": {
+          "Code": 16,
+          "Name": "running"
+         },
+         "SubnetId": "subnet-0b000001",
+         "Tags": [
+          {
+           "Key": "db-password",
+           "Value": "PLANTED-secret-value"
+          }
+         ],
+         "UserData": "PLANTED-user-data-secret",
+         "VpcId": "vpc-0a000001"
+        },
+        {
+         "IamInstanceProfile": {
+          "Arn": "arn:aws:iam::000000000000:instance-profile/PLANTED"
+         },
+         "InstanceId": {
+          "id": "x"
+         },
+         "InstanceType": "t3.micro",
+         "KeyName": "PLANTED-key",
+         "LaunchTime": "2026-01-01T00:00:00.000Z",
+         "NetworkInterfaces": [
+          {
+           "NetworkInterfaceId": "eni-0f000001",
+           "PrivateIpAddress": "10.0.1.10"
+          }
+         ],
+         "Placement": {
+          "AvailabilityZone": "us-east-1a",
+          "Tenancy": "default"
+         },
+         "PrivateIpAddress": "10.0.1.10",
+         "PublicIpAddress": "198.51.100.10",
+         "SecurityGroups": [
+          {
+           "GroupId": "sg-0c000001",
+           "GroupName": "PLANTED-name"
+          }
+         ],
+         "State": {
+          "Code": 16,
+          "Name": "running"
+         },
+         "SubnetId": "subnet-0b000001",
+         "Tags": [
+          {
+           "Key": "db-password",
+           "Value": "PLANTED-secret-value"
+          }
+         ],
+         "UserData": "PLANTED-user-data-secret",
+         "VpcId": "vpc-0a000001"
+        },
+        {
+         "IamInstanceProfile": {
+          "Arn": "arn:aws:iam::000000000000:instance-profile/PLANTED"
+         },
+         "InstanceId": 7,
+         "InstanceType": "t3.micro",
+         "KeyName": "PLANTED-key",
+         "LaunchTime": "2026-01-01T00:00:00.000Z",
+         "NetworkInterfaces": [
+          {
+           "NetworkInterfaceId": "eni-0f000001",
+           "PrivateIpAddress": "10.0.1.10"
+          }
+         ],
+         "Placement": {
+          "AvailabilityZone": "us-east-1a",
+          "Tenancy": "default"
+         },
+         "PrivateIpAddress": "10.0.1.10",
+         "PublicIpAddress": "198.51.100.10",
+         "SecurityGroups": [
+          {
+           "GroupId": "sg-0c000001",
+           "GroupName": "PLANTED-name"
+          }
+         ],
+         "State": {
+          "Code": 16,
+          "Name": "running"
+         },
+         "SubnetId": "subnet-0b000001",
+         "Tags": [
+          {
+           "Key": "db-password",
+           "Value": "PLANTED-secret-value"
+          }
+         ],
+         "UserData": "PLANTED-user-data-secret",
+         "VpcId": "vpc-0a000001"
+        },
+        {
+         "IamInstanceProfile": {
+          "Arn": "arn:aws:iam::000000000000:instance-profile/PLANTED"
+         },
+         "InstanceId": true,
+         "InstanceType": "t3.micro",
+         "KeyName": "PLANTED-key",
+         "LaunchTime": "2026-01-01T00:00:00.000Z",
+         "NetworkInterfaces": [
+          {
+           "NetworkInterfaceId": "eni-0f000001",
+           "PrivateIpAddress": "10.0.1.10"
+          }
+         ],
+         "Placement": {
+          "AvailabilityZone": "us-east-1a",
+          "Tenancy": "default"
+         },
+         "PrivateIpAddress": "10.0.1.10",
+         "PublicIpAddress": "198.51.100.10",
+         "SecurityGroups": [
+          {
+           "GroupId": "sg-0c000001",
+           "GroupName": "PLANTED-name"
+          }
+         ],
+         "State": {
+          "Code": 16,
+          "Name": "running"
+         },
+         "SubnetId": "subnet-0b000001",
+         "Tags": [
+          {
+           "Key": "db-password",
+           "Value": "PLANTED-secret-value"
+          }
+         ],
+         "UserData": "PLANTED-user-data-secret",
+         "VpcId": "vpc-0a000001"
+        },
+        {
+         "IamInstanceProfile": {
+          "Arn": "arn:aws:iam::000000000000:instance-profile/PLANTED"
+         },
+         "InstanceId": null,
+         "InstanceType": "t3.micro",
+         "KeyName": "PLANTED-key",
+         "LaunchTime": "2026-01-01T00:00:00.000Z",
+         "NetworkInterfaces": [
+          {
+           "NetworkInterfaceId": "eni-0f000001",
+           "PrivateIpAddress": "10.0.1.10"
+          }
+         ],
+         "Placement": {
+          "AvailabilityZone": "us-east-1a",
+          "Tenancy": "default"
+         },
+         "PrivateIpAddress": "10.0.1.10",
+         "PublicIpAddress": "198.51.100.10",
+         "SecurityGroups": [
+          {
+           "GroupId": "sg-0c000001",
+           "GroupName": "PLANTED-name"
+          }
+         ],
+         "State": {
+          "Code": 16,
+          "Name": "running"
+         },
+         "SubnetId": "subnet-0b000001",
+         "Tags": [
+          {
+           "Key": "db-password",
+           "Value": "PLANTED-secret-value"
+          }
+         ],
+         "UserData": "PLANTED-user-data-secret",
+         "VpcId": "vpc-0a000001"
+        },
+        {
+         "IamInstanceProfile": {
+          "Arn": "arn:aws:iam::000000000000:instance-profile/PLANTED"
+         },
+         "InstanceType": "t3.micro",
+         "KeyName": "PLANTED-key",
+         "LaunchTime": "2026-01-01T00:00:00.000Z",
+         "NetworkInterfaces": [
+          {
+           "NetworkInterfaceId": "eni-0f000001",
+           "PrivateIpAddress": "10.0.1.10"
+          }
+         ],
+         "Placement": {
+          "AvailabilityZone": "us-east-1a",
+          "Tenancy": "default"
+         },
+         "PrivateIpAddress": "10.0.1.10",
+         "PublicIpAddress": "198.51.100.10",
+         "SecurityGroups": [
+          {
+           "GroupId": "sg-0c000001",
+           "GroupName": "PLANTED-name"
+          }
+         ],
+         "State": {
+          "Code": 16,
+          "Name": "running"
+         },
+         "SubnetId": "subnet-0b000001",
+         "Tags": [
+          {
+           "Key": "db-password",
+           "Value": "PLANTED-secret-value"
+          }
+         ],
+         "UserData": "PLANTED-user-data-secret",
+         "VpcId": "vpc-0a000001"
+        },
+        {
+         "IamInstanceProfile": {
+          "Arn": "arn:aws:iam::000000000000:instance-profile/PLANTED"
+         },
+         "InstanceId": "i-XYZ",
+         "InstanceType": "t3.micro",
+         "KeyName": "PLANTED-key",
+         "LaunchTime": "2026-01-01T00:00:00.000Z",
+         "NetworkInterfaces": [
+          {
+           "NetworkInterfaceId": "eni-0f000001",
+           "PrivateIpAddress": "10.0.1.10"
+          }
+         ],
+         "Placement": {
+          "AvailabilityZone": "us-east-1a",
+          "Tenancy": "default"
+         },
+         "PrivateIpAddress": "10.0.1.10",
+         "PublicIpAddress": "198.51.100.10",
+         "SecurityGroups": [
+          {
+           "GroupId": "sg-0c000001",
+           "GroupName": "PLANTED-name"
+          }
+         ],
+         "State": {
+          "Code": 16,
+          "Name": "running"
+         },
+         "SubnetId": "subnet-0b000001",
+         "Tags": [
+          {
+           "Key": "db-password",
+           "Value": "PLANTED-secret-value"
+          }
+         ],
+         "UserData": "PLANTED-user-data-secret",
+         "VpcId": "vpc-0a000001"
+        },
+        {
+         "IamInstanceProfile": {
+          "Arn": "arn:aws:iam::000000000000:instance-profile/PLANTED"
+         },
+         "InstanceId": "",
+         "InstanceType": "t3.micro",
+         "KeyName": "PLANTED-key",
+         "LaunchTime": "2026-01-01T00:00:00.000Z",
+         "NetworkInterfaces": [
+          {
+           "NetworkInterfaceId": "eni-0f000001",
+           "PrivateIpAddress": "10.0.1.10"
+          }
+         ],
+         "Placement": {
+          "AvailabilityZone": "us-east-1a",
+          "Tenancy": "default"
+         },
+         "PrivateIpAddress": "10.0.1.10",
+         "PublicIpAddress": "198.51.100.10",
+         "SecurityGroups": [
+          {
+           "GroupId": "sg-0c000001",
+           "GroupName": "PLANTED-name"
+          }
+         ],
+         "State": {
+          "Code": 16,
+          "Name": "running"
+         },
+         "SubnetId": "subnet-0b000001",
+         "Tags": [
+          {
+           "Key": "db-password",
+           "Value": "PLANTED-secret-value"
+          }
+         ],
+         "UserData": "PLANTED-user-data-secret",
+         "VpcId": "vpc-0a000001"
+        },
+        {
+         "IamInstanceProfile": {
+          "Arn": "arn:aws:iam::000000000000:instance-profile/PLANTED"
+         },
+         "InstanceId": "i-0d00000000000000a",
+         "InstanceType": "t3.micro",
+         "KeyName": "PLANTED-key",
+         "LaunchTime": "2026-01-01T00:00:00.000Z",
+         "NetworkInterfaces": [
+          {
+           "NetworkInterfaceId": "eni-0f000001",
+           "PrivateIpAddress": "10.0.1.10"
+          }
+         ],
+         "Placement": {
+          "AvailabilityZone": "eu-west-1a",
+          "Tenancy": "default"
+         },
+         "PrivateIpAddress": "10.0.1.10",
+         "PublicIpAddress": "198.51.100.10",
+         "SecurityGroups": [
+          {
+           "GroupId": "sg-0c000001",
+           "GroupName": "PLANTED-name"
+          }
+         ],
+         "State": {
+          "Code": 16,
+          "Name": "running"
+         },
+         "SubnetId": "subnet-0b000001",
+         "Tags": [
+          {
+           "Key": "db-password",
+           "Value": "PLANTED-secret-value"
+          }
+         ],
+         "UserData": "PLANTED-user-data-secret",
+         "VpcId": "vpc-0a000001"
+        },
+        {
+         "IamInstanceProfile": {
+          "Arn": "arn:aws:iam::000000000000:instance-profile/PLANTED"
+         },
+         "InstanceId": "i-0d00000000000000b",
+         "InstanceType": "t3.micro",
+         "KeyName": "PLANTED-key",
+         "LaunchTime": "2026-13-45T99:00:00Z",
+         "NetworkInterfaces": [
+          {
+           "NetworkInterfaceId": "eni-0f000001",
+           "PrivateIpAddress": "10.0.1.10"
+          }
+         ],
+         "Placement": {
+          "AvailabilityZone": "us-east-1a",
+          "Tenancy": "default"
+         },
+         "PrivateIpAddress": "10.0.1.10",
+         "PublicIpAddress": "198.51.100.10",
+         "SecurityGroups": [
+          {
+           "GroupId": "sg-0c000001",
+           "GroupName": "PLANTED-name"
+          }
+         ],
+         "State": {
+          "Code": 16,
+          "Name": "running"
+         },
+         "SubnetId": "subnet-0b000001",
+         "Tags": [
+          {
+           "Key": "db-password",
+           "Value": "PLANTED-secret-value"
+          }
+         ],
+         "UserData": "PLANTED-user-data-secret",
+         "VpcId": "vpc-0a000001"
+        },
+        {
+         "IamInstanceProfile": {
+          "Arn": "arn:aws:iam::000000000000:instance-profile/PLANTED"
+         },
+         "InstanceId": "i-0d00000000000000c",
+         "InstanceType": "t3.micro",
+         "KeyName": "PLANTED-key",
+         "LaunchTime": "2026-01-01T00:00:00.000Z",
+         "NetworkInterfaces": [
+          {
+           "NetworkInterfaceId": "eni-0f000001",
+           "PrivateIpAddress": "10.0.1.10"
+          }
+         ],
+         "Placement": {
+          "AvailabilityZone": "us-east-1a",
+          "Tenancy": "default"
+         },
+         "PrivateIpAddress": "10.0.1.10",
+         "PublicIpAddress": "198.51.100.10",
+         "SecurityGroups": [
+          {
+           "GroupId": "sg-0c000001",
+           "GroupName": "PLANTED-name"
+          }
+         ],
+         "State": {
+          "Code": 16,
+          "Name": "running"
+         },
+         "SubnetId": "subnet-0b000001",
+         "Tags": [
+          {
+           "Key": "db-password",
+           "Value": "PLANTED-secret-value"
+          }
+         ],
+         "UserData": "PLANTED-user-data-secret",
+         "VpcId": "vpc-0a000001"
+        },
+        {
+         "IamInstanceProfile": {
+          "Arn": "arn:aws:iam::000000000000:instance-profile/PLANTED"
+         },
+         "InstanceId": "i-0d00000000000000c",
+         "InstanceType": "t3.micro",
+         "KeyName": "PLANTED-key",
+         "LaunchTime": "2026-01-01T00:00:00.000Z",
+         "NetworkInterfaces": [
+          {
+           "NetworkInterfaceId": "eni-0f000001",
+           "PrivateIpAddress": "10.0.1.10"
+          }
+         ],
+         "Placement": {
+          "AvailabilityZone": "us-east-1a",
+          "Tenancy": "default"
+         },
+         "PrivateIpAddress": "10.0.1.10",
+         "PublicIpAddress": "198.51.100.10",
+         "SecurityGroups": [
+          {
+           "GroupId": "sg-0c000001",
+           "GroupName": "PLANTED-name"
+          }
+         ],
+         "State": {
+          "Code": 16,
+          "Name": "stopped"
+         },
+         "SubnetId": "subnet-0b000001",
+         "Tags": [
+          {
+           "Key": "db-password",
+           "Value": "PLANTED-secret-value"
+          }
+         ],
+         "UserData": "PLANTED-user-data-secret",
+         "VpcId": "vpc-0a000001"
+        },
+        {
+         "IamInstanceProfile": {
+          "Arn": "arn:aws:iam::000000000000:instance-profile/PLANTED"
+         },
+         "InstanceId": "i-0d000000000000001",
+         "InstanceType": "t3.micro",
+         "KeyName": "PLANTED-key",
+         "LaunchTime": "2026-01-01T00:00:00.000Z",
+         "NetworkInterfaces": [
+          {
+           "NetworkInterfaceId": "eni-0f000001",
+           "PrivateIpAddress": "10.0.1.10"
+          }
+         ],
+         "Placement": {
+          "AvailabilityZone": "us-east-1a",
+          "Tenancy": "default"
+         },
+         "PrivateIpAddress": "10.0.1.10",
+         "PublicIpAddress": "198.51.100.10",
+         "SecurityGroups": [
+          {
+           "GroupId": "sg-0c000001",
+           "GroupName": "PLANTED-name"
+          }
+         ],
+         "State": {
+          "Code": 16,
+          "Name": "running"
+         },
+         "SubnetId": "subnet-0b000001",
+         "Tags": [
+          {
+           "Key": "db-password",
+           "Value": "PLANTED-secret-value"
+          }
+         ],
+         "UserData": "PLANTED-user-data-secret",
+         "VpcId": "vpc-0a000001"
+        },
+        {
+         "IamInstanceProfile": {
+          "Arn": "arn:aws:iam::000000000000:instance-profile/PLANTED"
+         },
+         "InstanceId": "i-0d000000000000001",
+         "InstanceType": "t3.micro",
+         "KeyName": "PLANTED-key",
+         "LaunchTime": "2026-01-01T00:00:00.000Z",
+         "NetworkInterfaces": [
+          {
+           "NetworkInterfaceId": "eni-0f000001",
+           "PrivateIpAddress": "10.0.1.10"
+          }
+         ],
+         "Placement": {
+          "AvailabilityZone": "us-east-1a",
+          "Tenancy": "default"
+         },
+         "PrivateIpAddress": "10.0.1.10",
+         "PublicIpAddress": "198.51.100.10",
+         "SecurityGroups": [
+          {
+           "GroupId": "sg-0c000001",
+           "GroupName": "PLANTED-name"
+          }
+         ],
+         "State": {
+          "Code": 16,
+          "Name": "running"
+         },
+         "SubnetId": "subnet-0b000001",
+         "Tags": [
+          {
+           "Key": "db-password",
+           "Value": "PLANTED-secret-value"
+          }
+         ],
+         "UserData": "PLANTED-user-data-secret",
+         "VpcId": "vpc-0a000001"
+        }
+       ],
+       "OwnerId": "000000000000",
+       "ReservationId": "r-0e00000000000001"
+      },
+      {
+       "Instances": [
+        {
+         "IamInstanceProfile": {
+          "Arn": "arn:aws:iam::000000000000:instance-profile/PLANTED"
+         },
+         "InstanceId": "i-0d00000000000000d",
+         "InstanceType": "t3.micro",
+         "KeyName": "PLANTED-key",
+         "LaunchTime": "2026-01-01T00:00:00.000Z",
+         "NetworkInterfaces": [
+          {
+           "NetworkInterfaceId": "eni-0f000001",
+           "PrivateIpAddress": "10.0.1.10"
+          }
+         ],
+         "Placement": {
+          "AvailabilityZone": "us-east-1a",
+          "Tenancy": "default"
+         },
+         "PrivateIpAddress": "10.0.1.10",
+         "PublicIpAddress": "198.51.100.10",
+         "SecurityGroups": [
+          {
+           "GroupId": "sg-0c000001",
+           "GroupName": "PLANTED-name"
+          }
+         ],
+         "State": {
+          "Code": 16,
+          "Name": "running"
+         },
+         "SubnetId": "subnet-0b000001",
+         "Tags": [
+          {
+           "Key": "db-password",
+           "Value": "PLANTED-secret-value"
+          }
+         ],
+         "UserData": "PLANTED-user-data-secret",
+         "VpcId": "vpc-0a000001"
+        }
+       ],
+       "OwnerId": "000000000001",
+       "ReservationId": "r-0e00000000000001"
+      },
+      "not a reservation"
+     ]
+    },
+    "status": 200
+   }
+  ]
+ },
+ "synthetic": true
+}

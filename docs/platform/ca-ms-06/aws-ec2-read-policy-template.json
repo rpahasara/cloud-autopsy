@@ -1,0 +1,23 @@
+{
+  "Statement": [
+    {
+      "Action": [
+        "cloudtrail:LookupEvents",
+        "ec2:DescribeInstanceStatus",
+        "ec2:DescribeInstances",
+        "ec2:DescribeSecurityGroups",
+        "ec2:DescribeSubnets",
+        "ec2:DescribeVpcs"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "${binding_region}"
+        }
+      },
+      "Effect": "Allow",
+      "Resource": "*",
+      "Sid": "CloudAutopsyReadOnlyEc2Inventory"
+    }
+  ],
+  "Version": "2012-10-17"
+}

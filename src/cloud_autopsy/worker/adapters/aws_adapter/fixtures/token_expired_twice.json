@@ -1,0 +1,66 @@
+{
+ "description": "DescribeVpcs pagination token expires on both attempts",
+ "fixture_id": "token_expired_twice",
+ "fixture_version": "ca-aws-fixture/0.1",
+ "responses": {
+  "ec2:DescribeVpcs": [
+   {
+    "body": {
+     "NextToken": "t1",
+     "Vpcs": [
+      {
+       "CidrBlock": "10.0.0.0/16",
+       "DhcpOptionsId": "dopt-0e000001",
+       "InstanceTenancy": "default",
+       "IsDefault": false,
+       "OwnerId": "000000000000",
+       "State": "available",
+       "Tags": [
+        {
+         "Key": "owner-email",
+         "Value": "PLANTED-owner@example.invalid"
+        }
+       ],
+       "VpcId": "vpc-0a000001"
+      }
+     ]
+    },
+    "status": 200
+   },
+   {
+    "body": {
+     "NextToken": "t1",
+     "Vpcs": [
+      {
+       "CidrBlock": "10.0.0.0/16",
+       "DhcpOptionsId": "dopt-0e000001",
+       "InstanceTenancy": "default",
+       "IsDefault": false,
+       "OwnerId": "000000000000",
+       "State": "available",
+       "Tags": [
+        {
+         "Key": "owner-email",
+         "Value": "PLANTED-owner@example.invalid"
+        }
+       ],
+       "VpcId": "vpc-0a000001"
+      }
+     ]
+    },
+    "status": 200
+   }
+  ],
+  "ec2:DescribeVpcs#t1": [
+   {
+    "error": "InvalidNextToken",
+    "status": 400
+   },
+   {
+    "error": "InvalidNextToken",
+    "status": 400
+   }
+  ]
+ },
+ "synthetic": true
+}

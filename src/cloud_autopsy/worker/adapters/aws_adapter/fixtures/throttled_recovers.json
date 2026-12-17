@@ -1,0 +1,39 @@
+{
+ "description": "DescribeVpcs throttled once with Retry-After: 2, then answers",
+ "fixture_id": "throttled_recovers",
+ "fixture_version": "ca-aws-fixture/0.1",
+ "responses": {
+  "ec2:DescribeVpcs": [
+   {
+    "error": "RequestLimitExceeded",
+    "headers": {
+     "Retry-After": "2"
+    },
+    "status": 400
+   },
+   {
+    "body": {
+     "Vpcs": [
+      {
+       "CidrBlock": "10.0.0.0/16",
+       "DhcpOptionsId": "dopt-0e000001",
+       "InstanceTenancy": "default",
+       "IsDefault": false,
+       "OwnerId": "000000000000",
+       "State": "available",
+       "Tags": [
+        {
+         "Key": "owner-email",
+         "Value": "PLANTED-owner@example.invalid"
+        }
+       ],
+       "VpcId": "vpc-0a000001"
+      }
+     ]
+    },
+    "status": 200
+   }
+  ]
+ },
+ "synthetic": true
+}

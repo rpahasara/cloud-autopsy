@@ -209,7 +209,13 @@ def _process(worker_db, claimed, tenant_id, runtime, registry, manifests, entry_
             profile = profiles.get(binding.provider)
             if profile is None:
                 raise PlatformError(E.MANIFEST_INVALID, "no trusted provider profile for this binding's provider")
-            job = P2.decode_job(claimed.payload, manifest, registry, binding, grant=grants.get(binding.binding_id))
+            bind = getattr(profile, "for_binding", None)  # CA-MS-06: binding-scoped checks (AWS region)
+            if callable(bind):
+                try:
+                    profile = bind(binding)
+                except ValueError:
+                    raise PlatformError(E.BINDING_INVALID, "the binding does not fit its provider profile") from None
+            job =P2.decode_job(claimed.payload, manifest, registry, binding, grant=grants.get(binding.binding_id))
         else:
             job = P.decode_job(claimed.payload, manifest, registry, binding)
         entry = entry_points[manifest.adapter_id]

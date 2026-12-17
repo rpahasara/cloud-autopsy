@@ -1,0 +1,326 @@
+{
+ "description": "Complete scan: one VPC, two subnets, two security groups, three instances on two pages; status checks for two instances (the stopped one stays unknown)",
+ "fixture_id": "inventory",
+ "fixture_version": "ca-aws-fixture/0.1",
+ "responses": {
+  "ec2:DescribeInstanceStatus": [
+   {
+    "body": {
+     "InstanceStatuses": [
+      {
+       "AvailabilityZone": "us-east-1a",
+       "InstanceId": "i-0d000000000000001",
+       "InstanceState": {
+        "Code": 16,
+        "Name": "running"
+       },
+       "InstanceStatus": {
+        "Details": [
+         {
+          "Name": "reachability",
+          "Status": "passed"
+         }
+        ],
+        "Status": "ok"
+       },
+       "SystemStatus": {
+        "Details": [
+         {
+          "Name": "reachability",
+          "Status": "passed"
+         }
+        ],
+        "Status": "ok"
+       }
+      },
+      {
+       "AvailabilityZone": "us-east-1a",
+       "InstanceId": "i-0d000000000000002",
+       "InstanceState": {
+        "Code": 16,
+        "Name": "running"
+       },
+       "InstanceStatus": {
+        "Details": [
+         {
+          "Name": "reachability",
+          "Status": "passed"
+         }
+        ],
+        "Status": "impaired"
+       },
+       "SystemStatus": {
+        "Details": [
+         {
+          "Name": "reachability",
+          "Status": "passed"
+         }
+        ],
+        "Status": "ok"
+       }
+      }
+     ]
+    },
+    "status": 200
+   }
+  ],
+  "ec2:DescribeInstances": [
+   {
+    "body": {
+     "NextToken": "page-2",
+     "Reservations": [
+      {
+       "Instances": [
+        {
+         "IamInstanceProfile": {
+          "Arn": "arn:aws:iam::000000000000:instance-profile/PLANTED"
+         },
+         "InstanceId": "i-0d000000000000001",
+         "InstanceType": "t3.micro",
+         "KeyName": "PLANTED-key",
+         "LaunchTime": "2026-01-01T00:00:00.000Z",
+         "NetworkInterfaces": [
+          {
+           "NetworkInterfaceId": "eni-0f000001",
+           "PrivateIpAddress": "10.0.1.10"
+          }
+         ],
+         "Placement": {
+          "AvailabilityZone": "us-east-1a",
+          "Tenancy": "default"
+         },
+         "PrivateIpAddress": "10.0.1.10",
+         "PublicIpAddress": "198.51.100.10",
+         "SecurityGroups": [
+          {
+           "GroupId": "sg-0c000001",
+           "GroupName": "PLANTED-name"
+          }
+         ],
+         "State": {
+          "Code": 16,
+          "Name": "running"
+         },
+         "SubnetId": "subnet-0b000001",
+         "Tags": [
+          {
+           "Key": "db-password",
+           "Value": "PLANTED-secret-value"
+          }
+         ],
+         "UserData": "PLANTED-user-data-secret",
+         "VpcId": "vpc-0a000001"
+        },
+        {
+         "IamInstanceProfile": {
+          "Arn": "arn:aws:iam::000000000000:instance-profile/PLANTED"
+         },
+         "InstanceId": "i-0d000000000000002",
+         "InstanceType": "t3.micro",
+         "KeyName": "PLANTED-key",
+         "LaunchTime": "2026-01-01T00:00:00.000Z",
+         "NetworkInterfaces": [
+          {
+           "NetworkInterfaceId": "eni-0f000001",
+           "PrivateIpAddress": "10.0.1.10"
+          }
+         ],
+         "Placement": {
+          "AvailabilityZone": "us-east-1b",
+          "Tenancy": "default"
+         },
+         "PrivateIpAddress": "10.0.1.10",
+         "PublicIpAddress": "198.51.100.10",
+         "SecurityGroups": [
+          {
+           "GroupId": "sg-0c000001",
+           "GroupName": "PLANTED-name"
+          },
+          {
+           "GroupId": "sg-0c000002",
+           "GroupName": "PLANTED-name"
+          }
+         ],
+         "State": {
+          "Code": 16,
+          "Name": "running"
+         },
+         "SubnetId": "subnet-0b000002",
+         "Tags": [
+          {
+           "Key": "db-password",
+           "Value": "PLANTED-secret-value"
+          }
+         ],
+         "UserData": "PLANTED-user-data-secret",
+         "VpcId": "vpc-0a000001"
+        }
+       ],
+       "OwnerId": "000000000000",
+       "ReservationId": "r-0e00000000000001"
+      }
+     ]
+    },
+    "status": 200
+   }
+  ],
+  "ec2:DescribeInstances#page-2": [
+   {
+    "body": {
+     "Reservations": [
+      {
+       "Instances": [
+        {
+         "IamInstanceProfile": {
+          "Arn": "arn:aws:iam::000000000000:instance-profile/PLANTED"
+         },
+         "InstanceId": "i-0d000000000000003",
+         "InstanceType": "t3.micro",
+         "KeyName": "PLANTED-key",
+         "LaunchTime": "2026-01-01T00:00:00.000Z",
+         "NetworkInterfaces": [
+          {
+           "NetworkInterfaceId": "eni-0f000001",
+           "PrivateIpAddress": "10.0.1.10"
+          }
+         ],
+         "Placement": {
+          "AvailabilityZone": "us-east-1a",
+          "Tenancy": "default"
+         },
+         "PrivateIpAddress": "10.0.1.10",
+         "PublicIpAddress": "198.51.100.10",
+         "SecurityGroups": [
+          {
+           "GroupId": "sg-0c000001",
+           "GroupName": "PLANTED-name"
+          }
+         ],
+         "State": {
+          "Code": 16,
+          "Name": "stopped"
+         },
+         "SubnetId": "subnet-0b000001",
+         "Tags": [
+          {
+           "Key": "db-password",
+           "Value": "PLANTED-secret-value"
+          }
+         ],
+         "UserData": "PLANTED-user-data-secret",
+         "VpcId": "vpc-0a000001"
+        }
+       ],
+       "OwnerId": "000000000000",
+       "ReservationId": "r-0e00000000000001"
+      }
+     ]
+    },
+    "status": 200
+   }
+  ],
+  "ec2:DescribeSecurityGroups": [
+   {
+    "body": {
+     "SecurityGroups": [
+      {
+       "Description": "PLANTED description",
+       "GroupId": "sg-0c000001",
+       "GroupName": "web",
+       "IpPermissions": [
+        {
+         "FromPort": 22,
+         "IpProtocol": "tcp",
+         "IpRanges": [
+          {
+           "CidrIp": "203.0.113.7/32",
+           "Description": "PLANTED admin"
+          }
+         ],
+         "ToPort": 22
+        }
+       ],
+       "OwnerId": "000000000000",
+       "VpcId": "vpc-0a000001"
+      },
+      {
+       "Description": "PLANTED description",
+       "GroupId": "sg-0c000002",
+       "GroupName": "db",
+       "IpPermissions": [
+        {
+         "FromPort": 22,
+         "IpProtocol": "tcp",
+         "IpRanges": [
+          {
+           "CidrIp": "203.0.113.7/32",
+           "Description": "PLANTED admin"
+          }
+         ],
+         "ToPort": 22
+        }
+       ],
+       "OwnerId": "000000000000",
+       "VpcId": "vpc-0a000001"
+      }
+     ]
+    },
+    "status": 200
+   }
+  ],
+  "ec2:DescribeSubnets": [
+   {
+    "body": {
+     "Subnets": [
+      {
+       "AvailabilityZone": "us-east-1a",
+       "CidrBlock": "10.0.1.0/24",
+       "MapPublicIpOnLaunch": false,
+       "OwnerId": "000000000000",
+       "State": "available",
+       "SubnetArn": "arn:aws:ec2:us-east-1:000000000000:subnet/subnet-0b000001-PLANTED",
+       "SubnetId": "subnet-0b000001",
+       "VpcId": "vpc-0a000001"
+      },
+      {
+       "AvailabilityZone": "us-east-1a",
+       "CidrBlock": "10.0.1.0/24",
+       "MapPublicIpOnLaunch": false,
+       "OwnerId": "000000000000",
+       "State": "available",
+       "SubnetArn": "arn:aws:ec2:us-east-1:000000000000:subnet/subnet-0b000002-PLANTED",
+       "SubnetId": "subnet-0b000002",
+       "VpcId": "vpc-0a000001"
+      }
+     ]
+    },
+    "status": 200
+   }
+  ],
+  "ec2:DescribeVpcs": [
+   {
+    "body": {
+     "Vpcs": [
+      {
+       "CidrBlock": "10.0.0.0/16",
+       "DhcpOptionsId": "dopt-0e000001",
+       "InstanceTenancy": "default",
+       "IsDefault": false,
+       "OwnerId": "000000000000",
+       "State": "available",
+       "Tags": [
+        {
+         "Key": "owner-email",
+         "Value": "PLANTED-owner@example.invalid"
+        }
+       ],
+       "VpcId": "vpc-0a000001"
+      }
+     ]
+    },
+    "status": 200
+   }
+  ]
+ },
+ "synthetic": true
+}
