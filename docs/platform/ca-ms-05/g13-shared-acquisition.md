@@ -10,6 +10,8 @@
 | Status | Provisional, unreviewed. Not accepted, not integrated, no security acceptance, no production readiness |
 | Corrections | CA-MS-05 G13 Focused Corrections and Architecture Review GO (reviewed head `201def8`): G13-GPT-001, G13-F3 and PD-7 corrected; G13-F5 recorded; copy utility added; recording options in a separate design-only record, [g13-recording-options.md](g13-recording-options.md). See [§12](#g13-corrections) |
 
+**Update (2026-12-17).** Integrated on `main` by PR #61 (normal merge commit `464624d`) under the owner's controlled-integration GO, Tier 1 internal synthetic engineering scope only. The table above, §1 to §14 and every "draft PR", "not merged" or "prepared, not executed" statement describe the state **before** this merge and are kept as written. Integration facts: [§15](#g13-integration). G13 stays open; ING-004 stays Partially implemented; CA-DEC-009 stays Proposed.
+
 ## <a id="g13-baseline"></a>1. Baseline and preservation
 
 Verified before any change: `origin/main` is `72193a6`, a normal merge commit whose parents are `0f877e6` (CA-MS-04 integration) and `00223ca` (the approved PR #60 head), with a tree identical to `00223ca`; CI runs 49354560952 (pull request, `00223ca`), 49354570870 (dispatch, `00223ca`) and 49466761589 (push, `72193a6`) all succeeded; the working tree was clean. The CA-MS-05 preservation check against the baseline itself returned `fail=0`.
@@ -595,3 +597,63 @@ This follows the CA-MS-05 integration record ([README §18](README.md#integratio
 4. G13 closure review: an owner decision on G13 and the ING-004 classification.
 
 G13 remains mandatory before real Kubernetes adapter integration. Separately authorized synthetic AWS or Azure engineering is not blocked by the outstanding replay implementation.
+
+## <a id="g13-integration"></a>15. Controlled integration (2026-12-17)
+
+Recorded after the merge; nothing in §1 to §14 is rewritten. The same facts were posted to the merged PR conversation at integration time.
+
+| Item | Value |
+|---|---|
+| GO | CA-MS-05 G13 — PR #61 Controlled Integration GO (Tier 1 internal synthetic engineering scope only) |
+| Approved baseline (`main`) | `72193a63e234ca58531b98a130ab9bcb7f96c56b` |
+| Approved head | `53b815c6ba194c3133fbc07820c6016c0ed53cf2` (22 commits ahead, 0 behind) |
+| Merge commit | `464624d7bf7cfd31a1992be9c4c19095d475bce3`, standard merge commit made with `gh pr merge 61 --merge --match-head-commit 53b815c…` on 2026-12-17; no squash, rebase, force-push, bypass or administrative override |
+| Parents | First `72193a6…`, second `53b815c…` (both verified) |
+| Tree | `667ff30adb90ab615eafed979072f86c16cf1f59`, equal to the approved head's tree |
+| Branch and tags | `feat/ca-ms-05-g13-shared-acquisition` kept at `53b815c`; no tag created |
+
+**Pre-merge checks.** All passed: PR #61 open, draft, targeting `main`; head and `main` equal to the approved references; tree equal to the recorded tree; PR run 49746109420 and manual dispatch 49746099430 on the exact head, the dispatch with 10/10 jobs and 0 skipped steps; the ruleset's required checks (`offline-checks`, `db-integration`) green; no review findings; working tree clean.
+
+**Post-merge CI.** Push run 49974501708 on `464624d`: success.
+
+| Job | Result |
+|---|---|
+| `offline-checks` | Success, 0 skipped steps: contracts 326, app 424 (7 skipped tests), collector 233, engine 154, api 60, eval 19, product kit 204, unit 96 (1 skipped test), supply chain 81, browser 54, held-out 37 |
+| `db-integration` | Success, PostgreSQL 263 |
+| `advisory-evidence` | Success |
+| `collector-kind`, `collector-watch-kind`, `collector-logs-kind`, `collector-configmap-kind`, `k8s-adapter-kind`, `incident-eval-smoke`, `product-kit-isolated` | Skipped by design on push (these run on pull requests and dispatches). **Not counted as executed or passed.** For the same tree they ran in dispatch 49746099430 |
+
+**Preservation, re-executed on the integrated `main`.**
+
+| Check | Result |
+|---|---|
+| Six replay digests | Equal to §8.4: clock-unknown `f9934a8b…`, config-cause `c95ad803…`, configmap-conflict `c9277c48…`, configmap-unavailable `080a1cd3…`, no-symptom `58e15e48…`, symptom-before-change `98229e03…` |
+| 147 deterministic collector output files | Byte-identical (listing sha256 `c42a1aaf…`) |
+| `examples/` (historical recordings) | Identical to `72193a6` |
+| Migrations 0012 to 0014 | Hashes unchanged; no new migration |
+| DeepSeek sources; archived evidence (3 runs) | `OK` |
+| Candidate `ca/pr-50-7796c08` | `7796c08…`; manifest `d0a29195…` |
+| D12 independent-mode lock | 10/10 tests OK |
+| Shared-module copy | Identical (blob `adc10696…`) |
+| `validate_docs`; supply-chain check | Exit 0 |
+| CA-DEC-001 to 008 | Byte-identical to `72193a6`; CA-DEC-006 and CA-DEC-009 Proposed |
+| Feature catalog | 160 entries; ING-004 Partially implemented |
+
+Relying on tree identity rather than separate re-execution: T1 to T7, S1 to S2, and the CA-MS-04, CA-MS-05, G11 and G12 obligation text. PR #14 is open and unchanged.
+
+**Integrated scope.** As listed in §14.5 and accepted by the owner: shared acquisition primitives with the canonical-source and byte-identical-copy mechanism and its sync utility; collector and adapter rewiring; G13-F1 to F6, GPT-001 and GPT-002; PD-7 strict-decoding improvements with the recorded numerical differences (not equivalent to the canonical decoder); pod-log harness stabilization; the 50-run campaign and focused reruns (they do not prove permanent absence of timing failures); CA-DEC-009 (Proposed) with Option C as the selected direction; criteria R-A to R-F; the compatibility matrix and replay plan. These are engineering dispositions only: not a formal independent security review, architecture acceptance, risk acceptance, G13 closure or production authorization.
+
+**G13-F7.** Open, pre-existing malformed-input defect: an unhashable item `resourceVersion` can raise `TypeError` during historical recording conversion. Its characterization test pins the defect and is not evidence of correction. Not a blocker for the integrated Tier 1 scope. Mandatory in the dedicated G13 replay follow-up, before acceptance of the replay capability or authorization of externally supplied recording ingestion; the fix must validate `resourceVersion` before identity-keyed hashing, state mutation, duplicate detection and completeness classification.
+
+**Outstanding, tracked.**
+1. G13-F7.
+2. Option C deterministic historical replay implementation (R-B).
+3. Seven unverified compatibility-matrix entries.
+4. Executable agreement between replay evidence and matrix classifications; the validator must distinguish synthetic parity evidence from replay of projected historical artifacts.
+5. Shared watch-line framing extraction (R-E).
+6. R-A to R-F acceptance review.
+7. Formal CA-DEC-009 acceptance.
+8. G13 closure review.
+9. ING-004 classification review.
+
+**Remaining gates.** Formal security acceptance is outstanding; Tier 2 and Tier 3 are not authorized; no production readiness. Real Kubernetes adapter integration stays blocked by G13 and the receiving gates in [CA-MS-05 §17](README.md#closeout); all CA-MS-04 and CA-MS-05 obligations, including G11 and G12, are unchanged. No High or Critical risk is accepted. Separately authorized synthetic AWS or Azure engineering is not blocked by the outstanding replay obligations.
