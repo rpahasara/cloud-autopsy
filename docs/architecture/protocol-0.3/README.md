@@ -1,0 +1,63 @@
+# `ca-adapter-protocol/0.3` architecture design package
+
+**Status: PROPOSED DESIGN FOR REVIEW. NOT IMPLEMENTED. [CA-DEC-010](../adr/CA-DEC-010.md) STAYS PROPOSED.** Prepared under the owner's "CA-MS-06 — Documentation Integration and Protocol 0.3 Architecture Design GO" (2026-12-17) on `main` `1b05385` (PR #64 integrated). This package is documentation only. It changes no executable contract, vector, test, migration, workflow, adapter or classification, and it grants no architecture, security or privacy acceptance.
+
+## <a id="contents"></a>Contents
+
+| Document | Covers |
+|---|---|
+| [specification.md](specification.md) | The proposed 0.3 contract: envelope, events, resource-level changes, identity model, temporal evidence, actors and the principal channel, lifecycle and host validation, provenance and replay, deduplication, backward compatibility |
+| [provider-mapping.md](provider-mapping.md) | AWS CloudTrail, Azure Activity Log, Kubernetes watch, Kubernetes audit (gated) and GCP Audit Logs: documented provider behaviour with sources, and proposed behaviour |
+| [p2-coverage.md](p2-coverage.md) | P-2 per-capability coverage, separately approvable |
+| [persistence.md](persistence.md) | Conceptual persistence design for CA-MS-08 coordination, with an entity-relationship diagram |
+| [threat-assessment.md](threat-assessment.md) | Focused threat assessment and trust boundaries |
+| [conformance-vectors.md](conformance-vectors.md) | 40 illustrative positive, negative and ambiguous vectors |
+| [traceability.md](traceability.md) | Requirements-to-design matrix and contract reuse decisions |
+| [implementation-plan.md](implementation-plan.md) | Ten bounded work packages and the recommended first increment |
+
+## <a id="corrections"></a>Changes to the CA-DEC-010 proposal
+
+The design keeps CA-DEC-010's direction (Option C) and refines it. Where they differ, this package is the proposal for review:
+
+1. **Uniqueness.** CA-DEC-010 proposed a uniqueness constraint on `(tenant, binding, event.source, event.id)`. That would discard legitimate changes for additional resources of one event. Replaced by separate provider event and resource-change identities, with uniqueness on the latter.
+2. **Azure event identity.** CA-DEC-010 proposed `operationId` plus `correlationId`. Microsoft documents `eventDataId` as the unique event identifier and `operationId` as shared by all events of one operation. Corrected to `eventDataId`.
+3. **Time.** The ad hoc `{not_before, not_after, precision, clock}` shape is replaced by reuse of `ca-time-interval/0.2-provisional` source inputs, with intervals derived by the host.
+4. **Actors.** Kinds expanded and `unknown` availability added; no kind asserts a human.
+5. **Effects.** `transition_started` and `inferred` added; failed and in-progress operations are events without changes.
+6. **Host validation.** A `change_semantics` table in the trusted profile closes the limitation that the AWS `admits_change` checks operation and projection only.
+
+## <a id="decisions"></a>Decisions requiring owner disposition
+
+| ID | Decision | Recommendation |
+|---|---|---|
+| D-1 | Keep `change` (added, modified, deleted) qualified by a required `effect`, or replace it for requested effects by a separate `intent` field | Keep `change` plus required `effect`; simpler persistence and the same 0.2 vocabulary |
+| D-2 | Azure event identity `eventDataId` (correction of CA-DEC-010) | Accept |
+| D-3 | Whether provider clock domains may declare `continuity: declared_continuous` (otherwise every provider-time comparison is unordered) | Allow per source as a recorded, reviewed assumption, same-domain only |
+| D-4 | AWS role session names: drop, or keep as a separate keyed reference | Drop by default; they often contain personal identifiers |
+| D-5 | Key rotation: keep references linkable across key versions (a within-tenant mapping) or not | Not linkable by default; mapping only under a privacy-reviewed need |
+| D-6 | Retention class for actor references (personal data) | A dedicated class no longer than the shortest evidence class that needs it, set with the privacy reviewer |
+| D-7 | Whether tenant users may look up events by submitting a principal identifier for digesting | Defer to the privacy review; not in the first increment |
+| D-8 | Include P-2 in 0.3 as a required section | Yes, separately approved |
+| D-9 | Retain original provider response bytes for custody | No; projected evidence only |
+| D-10 | Skew tolerance for occurrence-after-observation flags | Provisional 300 s, flag only, never a rewrite |
+| D-11 | Azure re-creation under the same resource ID | Record as ambiguous until CA-MS-07 finds distinguishing evidence |
+| D-12 | Azure `Succeeded` as `transitioned` | Only for profile-listed pairs after V3 evidence |
+| D-13 | First implementation increment | WP1 with the lifecycle table, actors limited to non-present availability ([plan](implementation-plan.md#first)) |
+| D-14 | Kubernetes adapters stay on 0.2 | Yes until WP5 concludes |
+
+## <a id="reviews"></a>Specialist reviews required
+
+| Review | Scope | Status |
+|---|---|---|
+| Architecture approver (CA-DEC-008) | Whole package; formal disposition of CA-DEC-010 | Not performed |
+| Security reviewer | Threat assessment, principal channel, host validation | Not performed |
+| Privacy reviewer | Principal references, retention, erasure, rotation, lookup | Not performed |
+| Cryptography reviewer | Keyed-reference construction, key management and rotation | Not performed |
+| Provider specialists | Facts marked *not verified* in the mapping; V3 sandbox evidence per source | Not performed |
+| CA-MS-08 data architecture | Conceptual persistence design | Not performed |
+| CA-MS-09 engine reviewer | Use of effects, intervals and conflicts in reasoning | Not performed |
+| Independent verification | Later, after implementation | Not applicable yet |
+
+## <a id="unchanged"></a>Unchanged by this package
+
+Protocol 0.1 and 0.2 and all contract profiles; the 160 catalog entries and their classifications; CA-DEC-001 to 009 (CA-DEC-006 and 009 Proposed); G11, G12 and G13 (open); ING-004 Partially implemented; follow-up observations F-DB-IMPORT and F-UNICODE, still tracked separately ([CA-MS-06 integration record](../../platform/ca-ms-06/integration-record.md)).

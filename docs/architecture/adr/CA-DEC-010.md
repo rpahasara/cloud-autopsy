@@ -134,6 +134,10 @@ Today coverage and gaps are per stream (type and sub-scope), so a failed health 
 - None yet. The CA-MS-06 synthetic slice gives the AWS input cases (consistency, precision, failed calls, read-only calls, lifecycle overstatement).
 - A design review and a contract-vector set would be needed before any implementation GO.
 
+## Design specification (2026-12-17)
+
+A proposed design specification for 0.3 is in the [protocol 0.3 design package](../protocol-0.3/README.md), prepared under the CA-MS-06 Documentation Integration and Protocol 0.3 Architecture Design GO. It refines this record; where they differ, the package is the proposal for review ([changes to this proposal](../protocol-0.3/README.md#corrections)). In particular, the uniqueness constraint on `(tenant, binding, event.source, event.id)` under Operational consequences and the Azure `event.id` in the provider table above are superseded by that package. This status stays Proposed.
+
 ## Approval record
 
-Architectural direction approved for design by the owner on 2026-12-17 (CA-MS-06 Stage 1 Review Corrections and Architecture Direction GO). No formal CA-DEC-008 acceptance, no security acceptance, no implementation authorization.
+Architectural direction approved for design by the owner on 2026-12-17 (CA-MS-06 Stage 1 Review Corrections and Architecture Direction GO). No formal CA-DEC-008 acceptance, no security acceptance, no implementation authorization. The owner retained this record as Proposed at the PR #63 integration (CA-MS-06 AWS Stage 1 Controlled Integration GO, 2026-12-17) and authorized design work only (CA-MS-06 Documentation Integration and Protocol 0.3 Architecture Design GO, 2026-12-17).
