@@ -1,6 +1,6 @@
 # Protocol 0.3: WP4-A implementation record (AWS synthetic adapter emits 0.3)
 
-**Status: IMPLEMENTED FOR REVIEW, SYNTHETIC ONLY, IN-PROCESS ONLY, NOT ACTIVATED.** Implemented under the owner's "CA-MS-06 — WP4-A Restricted AWS Protocol 0.3 Migration" GO (2026-12-18) on the verified baseline `main` `0d2e0b6` (PR #68 integrated). It implements the [WP4-A proposal](wp4a-proposal.md) within the [reconciled design](reconciliation.md) and the [first increment](increment-1.md). [CA-DEC-010](../adr/CA-DEC-010.md) stays Proposed. Nothing here is security, privacy, cryptography, provider-specialist or production approval.
+**Status: IMPLEMENTED FOR REVIEW, SYNTHETIC ONLY, IN-PROCESS ONLY, NOT ACTIVATED.** Implemented under the owner's "CA-MS-06 — WP4-A Restricted AWS Protocol 0.3 Migration" GO (2026-12-18) on the verified baseline `main` `0d2e0b6` (PR #68 integrated), and corrected for WP4A-GPT-001 and WP4A-GPT-002 under the "CA-MS-06 — WP4-A Final Integration Readiness" GO ([section 15](#readiness)). It implements the [WP4-A proposal](wp4a-proposal.md) within the [reconciled design](reconciliation.md) and the [first increment](increment-1.md). [CA-DEC-010](../adr/CA-DEC-010.md) stays Proposed. Nothing here is security, privacy, cryptography, provider-specialist or production approval.
 
 ## <a id="files"></a>1. What changed
 
@@ -46,12 +46,19 @@ The isolated adapter imports only the standard library and its own package (test
 
 - One provider event produces one event record and one change per affected in-scope instance, with host-derived PEI and RCI identities. Repeated references collapse.
 - The event's `recipientAccountId` and region must equal the job's (else `event_scope_mismatch`, event withheld).
-- A plain instance ID is attributed to the event's receiving scope; the ID carries no account or region ([limitation L1](#limitations)). An instance ARN is resolved only when its partition, region and account equal the job's. Otherwise the reference is withheld and counted (`event_resource_out_of_scope`), and the event stays valid, possibly with zero changes. A malformed reference withholds the event (`event_record_inconsistent`), as in 0.2. No provider field is manufactured.
+- The receiving scope is not taken as proof of every resource's scope (WP4A-GPT-001, [section 15](#readiness)).
+  - **Scoped references:** an instance ARN in the outer `Resources` or in the embedded record's optional `resources`, together with that entry's owner `accountId` when present. A scoped reference is in scope only when partition, region and account all equal the job's. Otherwise it is withheld and counted (`event_resource_out_of_scope`), and the event stays valid.
+  - **Plain instance IDs** carry no account or region. One is attributed to the receiving scope only under the stated synthetic assumption `PLAIN_ID_ASSUMPTION`, and only when no scoped reference in the same event places that instance elsewhere.
+  - **Contested instances:** an instance named both in and out of scope gets no change. The event gets an `invalid_response` gap on `changes`, and the event itself is kept.
+  - An accepted event without instance references (absent or empty `Resources`, or other types only) is a valid event with zero changes ([specification section 3](specification.md#events)).
+  - A malformed reference, or a malformed `resources` element, withholds the event (`event_record_inconsistent`), as in 0.2. No account, region or partition is manufactured.
 
 ## <a id="dedup"></a>6. Duplicate and conflicting evidence (V05)
 
 - Copies of one event ID are compared on their projected content: name, raw time text, outcome, actor availability, in-scope and out-of-scope references.
-- Identical copies collapse to the earliest delivery `(page, position)` and count in `diagnostics.duplicates` ([specification section 10](specification.md#dedup), [reconciliation section 6](reconciliation.md#gpt-004)).
+- Identical copies are all reported (WP4A-GPT-002, [section 15](#readiness)): one event record per delivery, each with its own `provenance` and real observation bracket. The trusted host groups them by provider event identity and aggregates their deliveries and discrepancy flags (P3-GPT-007).
+  - Changes cite the earliest delivery only, so a repeated delivery never repeats a change.
+  - **Counts:** `diagnostics.duplicates` is the adapter's observation of repeated identical deliveries (reported, not dropped). The host's `events_collapsed` is its consolidation of them. Both are within one result only ([specification section 10](specification.md#dedup), [reconciliation section 6](reconciliation.md#gpt-004)).
 - Any difference withholds every copy, whatever the order, and `event_conflicting_duplicate` counts every copy. A later copy that matches an earlier one never makes the event authoritative again.
 - Differently written equal instants (`10.5Z` and `10.500Z`) are different content in 0.3 ([limitation L4](#limitations)).
 - V59 and V60 properties are checked on actual acquisition output: across all 720 orders of six deliveries (a duplicate, a conflicting pair, a failed call and an event flagged as an apparent clock discrepancy) and six two-page layouts, event identities, projection and core digests, flags, RCIs, refusals, host counters and conflict disposition are identical. Only delivery metadata differs. Every admitted CloudTrail event has a provider ID, so the unidentified-event part of V60 does not arise for AWS (entries without a valid ID are withheld).
@@ -73,7 +80,7 @@ The isolated adapter imports only the standard library and its own package (test
 Every requested unit has exactly one outcome; every gap names its capability; a whole-listing failure reaches every capability derived from it; `unsupported` is never reported (the manifest declares no operation-less capability). Pagination, permission denial, malformed records, throttling, retry exhaustion and missing evidence are tested independently per capability. Full C2 or C3 satisfaction is not claimed.
 
 **Bounds.**
-- Resource caps are as in 0.2. Events are capped at `min(1000, max_resources)` and changes at `max_resources`. Reduction removes whole events from the newest, so no change cites a removed event and no multi-instance event loses part of its changes. Relationships are capped at eight per resource limit.
+- Resource caps are as in 0.2. Event records are capped at `min(1000, max_resources)` and changes at `max_resources`. Whole provider events are kept in order with their earliest delivery. Repeated deliveries then fill the remaining event slots, earliest first. Any reduction adds `limit_reached`. No change cites a removed event, and no multi-instance event loses part of its changes. Relationships are capped at eight per resource limit.
 - Over `max_output_bytes`, every event and change is dropped (`changes` `unknown` with `limit_reached`). If the result is still too large, it is a failed `limit_reached` result.
 - Page limits, retry budgets, the runtime deadline, malformed JSON, duplicate keys, invalid Unicode, non-finite numbers, invalid and unhashable identifiers, repeated pagination tokens and partial responses all produce typed gaps or refusals. The 0.3 contract is not widened.
 
@@ -85,8 +92,8 @@ Digests of every 0.2 output were captured on `main` `0d2e0b6` **before** any cha
 
 | Vectors | Status |
 |---|---|
-| V03, V05 | **Fully implemented**: host side (`test_protocol_v3.py`) and adapter side (`test_wp4a_aws_protocol_v3.py`) both executable |
-| V59, V60 | Implemented on the host; WP4-A adds the acquisition-output properties ([section 6](#dedup)); the unidentified-event part of V60 does not arise for AWS |
+| V03, V05 | **Fully implemented**: host side (`test_protocol_v3.py`) and adapter side (`test_wp4a_aws_protocol_v3.py`) both executable; V03 now includes contested and embedded scope evidence (WP4A-GPT-001) |
+| V59, V60 | Implemented on the host; WP4-A adds the acquisition-output properties ([section 6](#dedup)), now with every identical delivery reaching the host (WP4A-GPT-002); the unidentified-event part of V60 does not arise for AWS |
 | V18 | Unchanged: provider event identities only; principal-reference verification stays WP3 |
 | V15 | Deferred to WP3 |
 | V06, V40 | Deferred to persistence (CA-MS-08) |
@@ -99,12 +106,12 @@ For the 40 design vectors: 35 implemented, of which V18 is partial (event identi
 
 | ID | Limitation |
 |---|---|
-| L1 | A plain instance ID in `Resources` carries no account or region; it is attributed to the event's validated receiving scope. Only ARN references can be scope-checked per reference |
+| L1 | A plain instance ID carries no account or region. Under `PLAIN_ID_ASSUMPTION` (synthetic fixtures only) it is attributed to the event's validated receiving scope, unless a scoped reference contradicts it. This is not real-provider scope verification: before live acquisition, a provider specialist must confirm or replace the rule |
 | L2 | The closed gap vocabulary has no reason for "status evidence missing for a listed instance"; it is reported as `invalid_response` on `health`. A narrower reason needs a contract change |
 | L3 | The adapter reads job windows only in the form `YYYY-MM-DDTHH:MM:SS[.f]Z`; other forms the host accepts (offsets) refuse the job in the adapter (conservative, never misread) |
 | L4 | Differently written equal instants of one event are a conflict in 0.3 (0.2 treated them as duplicates) |
-| L5 | Identical copies collapse in the adapter, so only the earliest delivery reaches the host; host-side aggregation of several deliveries applies to copies that reach it |
-| L6 | The synthetic transport does not model `LookupEvents` request parameters; the window is enforced on the response. Real CloudTrail delivery delays are modelled only by fixtures |
+| L5 | Resolved by WP4A-GPT-002: every identical delivery reaches the host. Remaining: under the event limit, repeated deliveries are dropped before whole events, with `limit_reached` |
+| L6 | The synthetic transport does not model `LookupEvents` request parameters; the window is enforced on the response. Real CloudTrail delivery delays are modelled only by fixtures. **Mandatory receiving gate:** before any live CloudTrail acquisition, the authorized provider-time window must be enforced on the provider request (`StartTime`/`EndTime`, both documented as inclusive) and on the returned evidence |
 | L7 | In-process only: no runtime, worker, scheduler or agent activation; no persistence; no live transport, SDK, credential or real AWS access |
 | L8 | No actor content (WP3 not authorized); no C2 or C3 attribution or temporal completeness |
 | L9 | `MAX_EVENTS` (1000) and the relationship cap are provisional |
@@ -131,3 +138,49 @@ Architecture approver (CA-DEC-008), security (trust boundary of the in-process e
 - Lifecycle tables per type reviewed against provider documentation before any `transition_started` or `transitioned` effect.
 - 0.2 byte identity and the WP4-A digests preserved, with new baselines captured before any change.
 - No botocore, live signing, STS, brokered egress, sandbox or real-account access without its own authorization.
+
+## <a id="readiness"></a>15. Final integration readiness corrections
+
+Performed under the "CA-MS-06 — WP4-A Final Integration Readiness" GO on the reviewed head `6694120`. Each finding was reproduced on that head before correction. The reproductions, and the new tests run against the reviewed adapter, are kept with the checkpoint evidence. The protocol 0.3 contract, the host validator, the manifests and protocol 0.2 are unchanged.
+
+### WP4A-GPT-001: ambiguous resource scope
+
+- **Provider documentation (CloudTrail API reference and record contents, read 2026-12-18):**
+  - A `LookupEvents` resource has only an optional `ResourceName` and `ResourceType`. The instance example is a plain instance ID, and no account or region is stated.
+  - The embedded record's `resources` element is optional and can carry ARNs and the owner account ID.
+  - `recipientAccountId` is the account that received the event, and it can differ in cross-account access.
+  - `awsRegion` is the region of the request.
+  - No page states that a listed resource belongs to the recipient account or the request region.
+- **Reproduced on `6694120`:**
+  - A plain ID, or an in-scope ARN, together with an out-of-scope ARN for the same instance still produced an in-scope change. The contradiction was counted but ignored.
+  - An accepted event without instance references was refused instead of being kept with zero changes.
+- **Correction:** the scope rule in [section 5](#scope). Plain IDs stay supported only under the explicit synthetic assumption, never against contradicting scoped evidence. The fixed counters are reused (`event_resource_out_of_scope`, `event_record_inconsistent`), and contested references add an `invalid_response` gap on `changes`.
+- **Fixtures:** the embedded `resources` fixtures are built inside the WP4-A tests only. The shared fixtures and the 0.2 baseline are untouched.
+
+### WP4A-GPT-002: duplicate observation preservation
+
+- **Reproduced on `6694120`:** three identical deliveries on three pages had different observation brackets, and two of them exceeded the 300-second apparent-clock-discrepancy threshold.
+  - Only the earliest delivery reached the host: one delivery record, `apparent_clock_discrepancy_deliveries` 1, `events_collapsed` 0.
+  - The full evidence was three delivery records with two of them flagged.
+  - Event identities, digests, RCIs and the event-level flag were unaffected, because the earliest delivery is always the one most likely to be flagged.
+- **Correction:** every identical delivery is reported ([section 6](#dedup)) and the trusted host does the authoritative grouping. The host now reports three deliveries, two flagged, `events_collapsed` 2. Changes are not repeated: two RCIs, each with one citation. Conflicting copies stay withheld in any order.
+- **Limits:** repeated deliveries are reduced before whole events, with `limit_reached` ([section 8](#coverage)). No new wire field was needed: the existing contract represents every delivery truthfully.
+
+### Limitation dispositions (owner, 2026-12-18)
+
+| Item | Disposition |
+|---|---|
+| L2, L3, L4, L7, L8, L9 | Accepted within the restricted synthetic scope |
+| L1 | Narrowed by WP4A-GPT-001; a receiving gate before live acquisition |
+| L5 | Resolved by WP4A-GPT-002 |
+| L6 | Mandatory receiving requirement before any live CloudTrail acquisition |
+
+### Local test-environment observations (not product findings)
+
+Two local product-kit runs failed for checkout reasons. Both logs are kept, together with the later successful run:
+- An earlier session's candidate worktree at `7796c08` was missing 609 tracked files.
+- Ignored build output (`out/`, `prototype/out/`) in the main checkout failed the strict clean-tree check.
+
+The kit passed (204 tests, 0 skipped) from a clean worktree of the PR head with a fresh candidate worktree. No product-kit test, historical worktree or ignored output was modified or removed.
+
+The AWS Stage 2 implementation proposal is in [aws-stage2-proposal.md](aws-stage2-proposal.md).

@@ -474,11 +474,14 @@ class EventProjectionTests(unittest.TestCase):
         acc, doc, _raw, _tr = run3("watch_changes")
         self.assertEqual(calls(acc), [("RunInstances", "accepted"), ("StopInstances", "accepted"),
                                       ("TerminateInstances", "failed")])
-        source = {}
-        for i, e in enumerate(AF.watch_changes()["responses"]["cloudtrail:LookupEvents"][0]["body"]["Events"]):
-            source.setdefault(e["EventId"], (i, e))  # identical copies keep the earliest delivery
+        entries = AF.watch_changes()["responses"]["cloudtrail:LookupEvents"][0]["body"]["Events"]
+        admitted = [(i, e) for i, e in enumerate(entries) if not e["EventName"].startswith("Describe")]
+        # Every delivery of an admitted event is reported (WP4A-GPT-002), in presentation order per event.
+        self.assertEqual(sorted((e["provenance"]["position"], e["provider_event"]["id"]) for e in doc["events"]),
+                         sorted((i, e["EventId"]) for i, e in admitted))
         for e in doc["events"]:
-            position, entry = source[e["provider_event"]["id"]]
+            position = e["provenance"]["position"]
+            entry = entries[position]
             self.assertEqual(e["scope"], [ACCOUNT, REGION])
             self.assertEqual(e["provider_event"]["status"], "present")
             self.assertEqual(e["api"]["service"], "ec2.amazonaws.com")
@@ -491,7 +494,8 @@ class EventProjectionTests(unittest.TestCase):
             self.assertEqual(e["actor"], {"availability": "withheld", "attribution": "provider_recorded",
                                           "kind": "unknown", "principal": None, "issuer": None,
                                           "via_service": False})
-        self.assertEqual(acc.diagnostics["duplicates"], 1)  # the repeated RunInstances copy
+        self.assertEqual(acc.diagnostics["duplicates"], 1)  # the repeated RunInstances delivery (adapter)
+        self.assertEqual(acc.host_counters["events_collapsed"], 1)  # consolidated by the host
         self.assertTrue(all(e.provider_event_id is not None for e in acc.events))
 
     def test_failed_operation_is_an_event_without_a_change(self):
@@ -597,13 +601,15 @@ class TemporalEvidenceTests(unittest.TestCase):
         self.assertFalse(any(e.apparent_clock_discrepancy for e in acc.events))
         self.assertEqual(acc.diagnostics["retry_after_ms"], 2000)
 
-    def test_repeated_page_delivery_collapses_to_the_earliest_delivery(self):
+    def test_repeated_page_deliveries_are_reported_and_consolidated_by_the_host(self):
         acc, doc, *_ = run3(fx([ev(1), ev(2, ids=(I2,))], [ev(3, ids=(I3,)), ev(1)]))
         self.assertEqual(len(acc.events), 3)
-        self.assertEqual(acc.diagnostics["duplicates"], 1)
+        self.assertEqual(len(doc["events"]), 4)
+        self.assertEqual(acc.diagnostics["duplicates"], 1)  # adapter: repeated delivery observed and reported
         first = [e for e in acc.events if e.record["provider_event"]["id"] == guid(1)][0]
-        self.assertEqual([d[:2] for d in first.deliveries], [(1, 0)])
-        self.assertEqual(acc.host_counters["events_collapsed"], 0)  # collapsed by the adapter (spec section 10)
+        self.assertEqual([d[:2] for d in first.deliveries], [(1, 0), (2, 1)])
+        self.assertEqual(acc.host_counters["events_collapsed"], 1)  # host consolidation (WP4A-GPT-002)
+        self.assertEqual(len(acc.changes), 3)
 
     def test_equal_instants_stay_unordered_and_sequence_is_not_causal(self):
         when = "2026-01-01T00:00:10Z"
@@ -658,8 +664,10 @@ class ScopeTests(unittest.TestCase):
         bad_obj = ev(3, ids=(I1,))
         bad_obj["Resources"] = {"ResourceName": I1}
         acc, *_ = run3(fx([ev(1, ids=(I1, "i-NOTVALID")), bad_list, bad_obj, ev(4, ids=())]))
-        self.assertEqual(acc.events, ())
-        self.assertEqual(acc.refusals["event_record_inconsistent"], 4)
+        # An event without instance references is valid with zero changes (WP4A-GPT-001); malformed ones refuse.
+        self.assertEqual([e.record["provider_event"]["id"] for e in acc.events], [guid(4)])
+        self.assertEqual(acc.changes, ())
+        self.assertEqual(acc.refusals["event_record_inconsistent"], 3)
         self.assertIn((INSTANCE_KEY, "changes", "invalid_response"), gapset(acc))
 
     def test_non_instance_resources_are_ignored(self):
@@ -765,6 +773,194 @@ class DuplicateTests(unittest.TestCase):
         self.assertEqual(len(acc.events), 1)
         self.assertTrue(all(e.provider_event_id is not None for e in acc.events))
         self.assertEqual(acc.refusals["event_record_inconsistent"], 2)
+
+
+# --------------------------------------------------------------------------------------------- WP4A-GPT-001
+
+def embedded(entry, resources):
+    """The entry with the embedded record's optional ``resources`` element set (0.3-only fixture data)."""
+    return AF._with_record(entry, resources=resources)
+
+
+class ResourceScopeGpt001Tests(unittest.TestCase):
+    """The receiving scope is not proof of every resource's scope; contradictions are never ignored."""
+
+    def outcome(self, entries):
+        acc, doc, *_ = run3(fx(entries))
+        return acc, claims(acc), acc.refusals["event_resource_out_of_scope"], gapset(acc)
+
+    def test_plain_ids_resolve_only_under_the_stated_synthetic_assumption(self):
+        self.assertIn("synthetic", V.PLAIN_ID_ASSUMPTION)
+        acc, got, out, _g = self.outcome([ev(1, ids=(I1,))])
+        self.assertEqual((got, out), ([(I1, "modified", "requested")], 0))
+
+    def test_scoped_references_in_and_out_of_scope(self):
+        acc, got, out, _g = self.outcome([ev(1, ids=(arn(ACCOUNT, REGION, I1),))])
+        self.assertEqual((got, out), ([(I1, "modified", "requested")], 0))
+        acc, got, out, _g = self.outcome([ev(1, ids=(arn(OTHER, REGION, I1),))])
+        self.assertEqual((len(acc.events), got, out), (1, [], 1))
+
+    def test_a_plain_id_contradicted_by_a_foreign_arn_produces_no_change(self):
+        acc, got, out, g = self.outcome([ev(1, ids=(I1, arn(OTHER, REGION, I1)))])
+        self.assertEqual((len(acc.events), got, out), (1, [], 1))
+        self.assertIn((INSTANCE_KEY, "changes", "invalid_response"), g)
+
+    def test_contradictory_scoped_references_produce_no_change(self):
+        for foreign in (arn(OTHER, REGION, I1), arn(ACCOUNT, "eu-west-1", I1), arn(ACCOUNT, REGION, I1, "aws-cn")):
+            with self.subTest(foreign=foreign):
+                acc, got, out, g = self.outcome([ev(1, ids=(arn(ACCOUNT, REGION, I1), foreign))])
+                self.assertEqual((len(acc.events), got, out), (1, [], 1))
+                self.assertIn((INSTANCE_KEY, "changes", "invalid_response"), g)
+
+    def test_repeated_consistent_references_count_once(self):
+        acc, got, out, g = self.outcome([ev(1, ids=(I1, I1, arn(ACCOUNT, REGION, I1), arn(ACCOUNT, REGION, I1)))])
+        self.assertEqual((got, out), ([(I1, "modified", "requested")], 0))
+        self.assertNotIn((INSTANCE_KEY, "changes", "invalid_response"), g)
+
+    def test_multi_resource_event_keeps_only_sufficiently_scoped_changes(self):
+        acc, got, out, g = self.outcome([ev(1, "RunInstances", ids=(
+            I1, arn(OTHER, REGION, I2), arn(ACCOUNT, REGION, I3), I4, arn(OTHER, "eu-west-1", I4)))])
+        self.assertEqual(len(acc.events), 1)
+        self.assertEqual(got, [(I1, "added", "requested"), (I3, "added", "requested")])
+        self.assertEqual(out, 2)
+        self.assertIn((INSTANCE_KEY, "changes", "invalid_response"), g)
+
+    def test_valid_events_without_resolvable_references_are_kept_with_zero_changes(self):
+        absent = ev(2)
+        del absent["Resources"]
+        other = ev(3)
+        other["Resources"] = [{"ResourceType": "AWS::EC2::SecurityGroup", "ResourceName": "sg-0c000001"}]
+        acc, got, out, _g = self.outcome([ev(1, ids=()), absent, other])
+        self.assertEqual(len(acc.events), 3)
+        self.assertEqual((got, out), ([], 0))
+        self.assertEqual(sum(acc.refusals.values()), 0)
+
+    def test_embedded_record_resources_are_scope_evidence(self):
+        inside = {"type": "AWS::EC2::Instance", "ARN": arn(ACCOUNT, REGION, I1), "accountId": ACCOUNT}
+        acc, got, out, _g = self.outcome([embedded(ev(1, ids=(I1,)), [inside])])
+        self.assertEqual((got, out), ([(I1, "modified", "requested")], 0))
+        cases = {"foreign arn": {"type": "AWS::EC2::Instance", "ARN": arn(OTHER, REGION, I1)},
+                 "foreign owner": {"type": "AWS::EC2::Instance", "ARN": arn(ACCOUNT, REGION, I1), "accountId": OTHER}}
+        for label, res in cases.items():
+            with self.subTest(case=label):
+                acc, got, out, g = self.outcome([embedded(ev(1, ids=(I1,)), [res])])
+                self.assertEqual((len(acc.events), got, out), (1, [], 1))
+                self.assertIn((INSTANCE_KEY, "changes", "invalid_response"), g)
+        role = {"type": "AWS::IAM::Role", "ARN": f"arn:aws:iam::{OTHER}:role/x", "accountId": OTHER}
+        acc, got, out, _g = self.outcome([embedded(ev(1, ids=(I1,)), [role])])  # other types are not scope
+        self.assertEqual((got, out), ([(I1, "modified", "requested")], 0))
+
+    def test_malformed_embedded_resources_refuse_the_event(self):
+        for res in ("x", [1], [{"type": "AWS::EC2::Instance", "ARN": "i-NOTVALID"}],
+                    [{"type": "AWS::EC2::Instance"}],
+                    [{"type": "AWS::EC2::Instance", "ARN": arn(ACCOUNT, REGION, I1), "accountId": 7}]):
+            with self.subTest(res=res):
+                acc, got, _o, _g = self.outcome([embedded(ev(1, ids=(I1,)), res), ev(2, ids=(I2,))])
+                self.assertEqual(got, [(I2, "modified", "requested")])
+                self.assertEqual(acc.refusals["event_record_inconsistent"], 1)
+
+    def test_copies_differing_only_in_scope_evidence_are_conflicts(self):
+        acc, *_ = self.outcome([ev(1, ids=(I1,)), ev(1, ids=(I1, arn(OTHER, REGION, I1)))])
+        self.assertEqual((acc.events, acc.refusals["event_conflicting_duplicate"]), ((), 2))
+
+
+# --------------------------------------------------------------------------------------------- WP4A-GPT-002
+
+THRESHOLD_EVENT = "2026-01-01T00:05:20.500Z"  # > 300 s after the first observation, < 300 s after a 30 s wait
+GPT002_WINDOW = {"start_raw": "2026-01-01T00:00:00Z", "end_raw": "2026-01-01T01:00:00Z"}
+
+
+def repeated(n=7, when=THRESHOLD_EVENT, ids=(I1, I2)):
+    return ev(n, "StopInstances", when, ids)
+
+
+def threshold_source(copies=3, wait_before=(3,)):
+    """``copies`` identical deliveries on consecutive pages; a 30 s throttled retry precedes each listed page."""
+    source = fx(*[[repeated()] for _ in range(copies)])
+    for page in wait_before:
+        key = f"cloudtrail:LookupEvents#ct{page}"
+        source["responses"][key].insert(0, AF.err(400, "ThrottlingException", {"Retry-After": "30"}))
+    return source
+
+
+def run_gpt002(source, limits=None):
+    return run3(source, job3(types=(S.INSTANCE,), window=GPT002_WINDOW, limits=limits))
+
+
+class DeliveryPreservationGpt002Tests(unittest.TestCase):
+    """Identical deliveries reach the host, which groups and aggregates them (P3-GPT-007)."""
+
+    def test_every_identical_delivery_reaches_the_host_with_its_own_observation(self):
+        acc, doc, *_ = run_gpt002(threshold_source())
+        self.assertEqual(len(doc["events"]), 3)
+        self.assertEqual({e["provider_event"]["id"] for e in doc["events"]}, {guid(7)})
+        self.assertEqual(len({e["event_key"] for e in doc["events"]}), 3)
+        self.assertEqual([e["provenance"] for e in doc["events"]],
+                         [{"page": n, "position": 0} for n in (1, 2, 3)])
+        observed = [e["time"]["observed"] for e in doc["events"]]
+        self.assertTrue(all(o["lower_ms"] <= o["upper_ms"] for o in observed))
+        self.assertTrue(all(a["upper_ms"] <= b["lower_ms"] for a, b in zip(observed, observed[1:])))
+        (event,) = acc.events
+        self.assertEqual([d[:2] for d in event.deliveries], [(1, 0), (2, 0), (3, 0)])
+        self.assertEqual([d[4] for d in event.deliveries], [True, True, False])  # threshold crossed twice
+        self.assertTrue(event.apparent_clock_discrepancy)
+
+    def test_counters_separate_adapter_observation_from_host_consolidation(self):
+        acc, doc, *_ = run_gpt002(threshold_source())
+        self.assertEqual(doc["diagnostics"]["duplicates"], 2)  # adapter: repeated deliveries observed
+        self.assertEqual(acc.host_counters["events_collapsed"], 2)  # host: deliveries consolidated
+        self.assertEqual(acc.host_counters["apparent_clock_discrepancies"], 1)
+        self.assertEqual(acc.host_counters["apparent_clock_discrepancy_deliveries"], 2)
+        self.assertEqual(acc.host_counters["changes_collapsed"], 0)
+
+    def test_repeated_deliveries_never_repeat_resource_changes(self):
+        acc, doc, *_ = run_gpt002(threshold_source())
+        self.assertEqual(len(doc["changes"]), 2)
+        self.assertEqual({c["event_key"] for c in doc["changes"]}, {doc["events"][0]["event_key"]})
+        self.assertEqual(claims(acc), [(I1, "modified", "requested"), (I2, "modified", "requested")])
+        self.assertTrue(all(c.citations == 1 for c in acc.changes))
+
+    def test_identities_and_digests_do_not_depend_on_the_number_of_deliveries(self):
+        one, *_ = run_gpt002(fx([repeated()]))
+        many, *_ = run_gpt002(threshold_source(copies=4, wait_before=(2, 4)))
+        for a, b in zip(one.events, many.events):
+            self.assertEqual((a.identity, a.provider_event_id, a.projection_digest, a.core_digest),
+                             (b.identity, b.provider_event_id, b.projection_digest, b.core_digest))
+        self.assertEqual([c.rci for c in one.changes], [c.rci for c in many.changes])
+        self.assertEqual(len(many.events[0].deliveries), 4)
+
+    def test_delivery_permutations_change_only_delivery_metadata(self):
+        a, b = repeated(), ev(8, "StartInstances", "2026-01-01T00:00:30.000Z", (I3,))
+        conflict = (ev(9, "StopInstances", "2026-01-01T00:00:40.000Z", (I1,)),
+                    ev(9, "StartInstances", "2026-01-01T00:00:40.000Z", (I1,)))
+        entries = [a, a, a, b, b, *conflict]
+        signatures, deliveries = set(), set()
+        for order in sorted(set(itertools.permutations(range(len(entries)))))[::7]:
+            ordered = [entries[i] for i in order]
+            acc, *_ = run_gpt002(fx(ordered[:3], ordered[3:5], ordered[5:]))
+            signatures.add((tuple((e.identity, e.projection_digest, e.core_digest, len(e.deliveries))
+                                  for e in acc.events), tuple(c.rci for c in acc.changes),
+                            tuple(sorted(acc.refusals.items())), acc.host_counters["events_collapsed"],
+                            acc.diagnostics["duplicates"]))
+            deliveries.add(tuple(e.deliveries for e in acc.events))
+        self.assertEqual(len(signatures), 1)
+        self.assertGreater(len(deliveries), 1)
+        (events, rcis, refusals, collapsed, duplicates), = signatures
+        self.assertEqual([e[3] for e in events], [3, 2] if events[0][3] == 3 else [2, 3])
+        self.assertEqual((len(rcis), dict(refusals)["event_conflicting_duplicate"], collapsed, duplicates),
+                         (3, 2, 3, 3))
+
+    def test_delivery_limits_drop_repeated_deliveries_before_events(self):
+        source = fx([repeated(7, "2026-01-01T00:00:01.000Z", (I1,)), repeated(8, "2026-01-01T00:00:02.000Z", (I2,))],
+                    [repeated(7, "2026-01-01T00:00:01.000Z", (I1,)), repeated(8, "2026-01-01T00:00:02.000Z", (I2,))])
+        acc, doc, *_ = run_gpt002(source, limits=dict(LIMITS, max_resources=3))
+        self.assertEqual(len(doc["events"]), 3)
+        self.assertEqual(len(acc.events), 2)  # both provider events kept; one repeated delivery dropped
+        self.assertEqual(claims(acc), [(I1, "modified", "requested"), (I2, "modified", "requested")])
+        keys = {e["event_key"] for e in doc["events"]}
+        self.assertTrue(all(c["event_key"] in keys for c in doc["changes"]))
+        self.assertIn((INSTANCE_KEY, "changes", "limit_reached"), gapset(acc))
+        self.assertEqual(units(acc)[(INSTANCE_KEY, "changes")], ("partial", "query_window"))
 
 
 # --------------------------------------------------------------------------------------------- privacy

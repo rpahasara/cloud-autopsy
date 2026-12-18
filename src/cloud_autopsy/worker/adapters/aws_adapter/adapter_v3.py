@@ -35,20 +35,28 @@ encoding:
   is never a completed deletion. A failed call is an event with outcome ``failed`` and no change; it does not
   show that nothing happened. A listed instance in state ``terminated`` supports ``deleted``/``observed_state``
   (no event). Nothing is inferred from a missing instance or a gap.
-* **Scope (V03).** The event's ``recipientAccountId`` and region must equal the job's. A resource named by a
-  plain instance ID is taken to be in the event's receiving scope (the ID itself carries no account or region:
-  a documented limitation). A resource named by an instance ARN is in scope only when its partition, region and
-  account equal the job's; otherwise the reference is withheld and counted (``event_resource_out_of_scope``) and
-  the event stays valid, possibly with zero changes. A malformed reference refuses the event, as in 0.2.
-* **Duplicates (V05).** Copies of one event ID are compared on their projected content (name, raw time,
-  outcome, actor availability and resource references). Identical copies collapse to the earliest delivery
-  (``diagnostics.duplicates``). Copies that differ in anything are all withheld, whatever the order
+* **Scope (V03, WP4A-GPT-001).** The event's ``recipientAccountId`` and region must equal the job's. That
+  receiving scope is not taken as proof of every resource's scope: an instance ARN (outer ``Resources`` or the
+  embedded record's optional ``resources``, with its ``accountId``) is in scope only when partition, region and
+  account equal the job's, otherwise it is withheld and counted (``event_resource_out_of_scope``). A plain
+  instance ID carries no scope and is attributed to the receiving scope only under ``PLAIN_ID_ASSUMPTION``
+  (synthetic fixtures; never claimed as provider verification) and only when no scoped reference places that
+  instance elsewhere. An instance named both in and out of scope is contested: no change, an
+  ``invalid_response`` gap on ``changes``, and the event stays valid. An event without instance references is
+  valid with zero changes. A malformed reference refuses the event, as in 0.2.
+* **Duplicates (V05, WP4A-GPT-002).** Copies of one event ID are compared on their projected content (name,
+  raw time, outcome, actor availability and resource references). Identical copies are all reported, one event
+  record per delivery with its own provenance and observation bracket; the trusted host groups them by provider
+  event identity and aggregates their observations. Their changes cite the earliest delivery only. The adapter
+  counts the repeated deliveries it observed in ``diagnostics.duplicates``; the host's ``events_collapsed``
+  counts its consolidation. Copies that differ in anything are all withheld, whatever the order
   (``event_conflicting_duplicate`` counts every copy): a later copy matching an earlier one never makes the
   event authoritative again. Equivalent but differently written times (``10.5Z``, ``10.500Z``) are different
   content in 0.3.
-* **Bounds.** Resource caps as in 0.2; at most ``min(MAX_EVENTS, max_resources)`` events and ``max_resources``
-  changes, reduced by whole events from the newest so that no change cites a removed event and no multi-instance
-  event loses some of its changes; relationships at most eight per resource limit. A result over
+* **Bounds.** Resource caps as in 0.2; at most ``min(MAX_EVENTS, max_resources)`` event records and
+  ``max_resources`` changes. Whole events are kept in order with their earliest delivery, then repeated
+  deliveries fill the remaining slots, so that no change cites a removed event and no multi-instance event loses
+  some of its changes; relationships at most eight per resource limit. A result over
   ``max_output_bytes`` drops all events and changes (``changes`` becomes ``unknown``), then fails with
   ``limit_reached``. Reduced evidence never keeps a ``complete`` outcome.
 """
@@ -76,6 +84,9 @@ CHANGE_TABLE = {"RunInstances": "added", "StartInstances": "modified", "StopInst
 EFFECT = "requested"
 INSTANCE_ARN = re.compile(r"arn:(aws(?:-[a-z]+){0,2}):ec2:([a-z]{2}(?:-gov)?-[a-z]+-[0-9]{1,2}):([0-9]{12}):"
                           r"instance/(i-[0-9a-f]{8}(?:[0-9a-f]{9})?)", re.ASCII)
+# WP4A-GPT-001: the one scope assumption for plain instance IDs. Synthetic fixtures only; not provider-verified.
+PLAIN_ID_ASSUMPTION = ("synthetic: a plain instance ID in an accepted EC2 event of the bound account and region, "
+                       "with no scoped reference placing it elsewhere, names an instance of that account and region")
 SYNTHETIC_EPOCH_MS = (A.SYNTHETIC_EPOCH - S._UNIX_EPOCH) // timedelta(milliseconds=1)
 TERMINATED = {"Name": "terminated"}
 _UNREAD = {"InstanceStatus": "unknown", "SystemStatus": "unknown"}
@@ -164,33 +175,67 @@ class Caller(A.Caller):
         return out
 
 
-def _references(entry, ctx):
-    """``(in-scope instance IDs, out-of-scope references)`` of an accepted event, or ``S.ItemInvalid``."""
-    resources = entry.get("Resources")
-    if not isinstance(resources, list):
+def _scoped(arn):
+    """``(partition, region, account, instance ID)`` of an instance ARN, or ``S.ItemInvalid``."""
+    match = INSTANCE_ARN.fullmatch(arn) if isinstance(arn, str) else None
+    if match is None:
+        A._reject("event_instance_id_invalid")
+    return match.group(1, 2, 3, 4)
+
+
+def _references(entry, record, ctx):
+    """``(resolved, out_of_scope, contested)`` instance references of an accepted event, or ``S.ItemInvalid``.
+
+    Scope rule (WP4A-GPT-001). CloudTrail documents no account or region for a ``LookupEvents`` resource, and
+    ``ResourceName`` for an instance is a plain ID; the embedded record's optional ``resources`` may state an ARN
+    and the owner ``accountId``. So:
+
+    * A **scoped** reference (an instance ARN in either list, with the embedded ``accountId`` when present) is in
+      scope only when partition, region and account all equal the job's; otherwise it is out of scope.
+    * A **plain** instance ID carries no scope. It is attributed to the event's validated receiving scope only
+      under the synthetic-fixture assumption ``PLAIN_ID_ASSUMPTION`` (never claimed as real-provider scope
+      verification), and only when no scoped reference in the same event places that instance elsewhere.
+    * An instance named both in scope (plain or scoped) and out of scope is **contested**: no change is produced
+      for it, its out-of-scope references are counted, and the event itself stays valid.
+
+    ``resolved`` instances support changes. ``out_of_scope`` holds normalized foreign references (in memory only,
+    to compare copies and count them; never emitted). An accepted event without any instance reference (absent or
+    empty ``Resources``, or only other types) is valid with zero changes. Malformed lists or references refuse
+    the event, as in 0.2.
+    """
+    resources = entry.get("Resources", [])
+    embedded = record.get("resources")
+    if not isinstance(resources, list) or not (embedded is None or isinstance(embedded, list)):
         A._reject("event_resources_invalid")
-    inside, outside, named = set(), set(), False
+    plain, scoped = set(), set()
     for res in resources:
         if not isinstance(res, dict):
             A._reject("event_resources_invalid")
         if res.get("ResourceType") != "AWS::EC2::Instance":
             continue
-        named = True
         value = res.get("ResourceName")
         iid = S.text(value, S.IDS[S.INSTANCE])
         if iid is not None:
-            inside.add(iid)
-            continue
-        match = INSTANCE_ARN.fullmatch(value) if isinstance(value, str) else None
-        if match is None:
-            A._reject("event_instance_id_invalid")
-        if match.group(1, 2, 3) == (ctx.partition, ctx.region, ctx.account):
-            inside.add(match.group(4))
+            plain.add(iid)
         else:
-            outside.add(value)  # kept in memory only, to compare copies; never emitted
-    if not named:
-        A._reject("event_resources_invalid")
-    return tuple(sorted(inside)), tuple(sorted(outside))
+            scoped.add(_scoped(value))
+    for res in embedded or ():
+        if not isinstance(res, dict):
+            A._reject("event_resources_invalid")
+        if res.get("type") != "AWS::EC2::Instance":
+            continue
+        partition, region, account, iid = _scoped(res.get("ARN"))
+        owner = res.get("accountId", account)
+        if S.text(owner, S.ACCOUNT) is None:
+            A._reject("event_resources_invalid")
+        scoped.add((partition, region, account, iid))
+        if owner != account:
+            scoped.add((partition, region, owner, iid))  # the stated owner disagrees with the ARN
+    home = (ctx.partition, ctx.region, ctx.account)
+    inside = plain | {ref[3] for ref in scoped if ref[:3] == home}
+    outside = {ref for ref in scoped if ref[:3] != home}
+    contested = inside & {ref[3] for ref in outside}
+    return tuple(sorted(inside - contested)), tuple(sorted(outside)), tuple(sorted(contested))
 
 
 def _availability(record):
@@ -208,13 +253,19 @@ def project_event(entry, ctx):
     if record["readOnly"] or record["eventType"] != "AwsApiCall" or name not in CHANGE_TABLE:
         return _SKIP  # read-only call, other event type or unmapped name: outside the reviewed projection
     failed = record.get("errorCode") is not None
-    inside, outside = ((), ()) if failed else _references(entry, ctx)
-    content = (name, entry["EventTime"], "failed" if failed else "accepted", _availability(record), inside, outside)
+    refs = ((), (), ()) if failed else _references(entry, record, ctx)
+    content = (name, entry["EventTime"], "failed" if failed else "accepted", _availability(record)) + refs
     return {"id": event_id, "micros": when.micros, "content": content, "actor_dropped": "userIdentity" in record}
 
 
 def _lookup(caller, stream, ctx):
-    """Accepted events ``[(delivery, projected)]`` in presentation order, or ``None`` when the lookup failed."""
+    """Accepted events ``[(deliveries, projected)]`` in presentation order, or ``None`` when the lookup failed.
+
+    WP4A-GPT-002: every delivery of an identical event is kept, earliest first, each with its own page,
+    position and observation bracket, so that the trusted host groups them by provider event identity and
+    aggregates their observations (P3-GPT-007). ``diagnostics.duplicates`` counts the repeated identical
+    deliveries the adapter observed (reported, not dropped); the host's ``events_collapsed`` counts what it
+    consolidated. Conflicting copies stay withheld here, in any order."""
     stream.gap("continuity_gap")  # CloudTrail: no continuity proof, delayed delivery (never event_continuity)
     pages = caller.pages(S.EVENT_SOURCE, stream, "Events")
     if pages is None:
@@ -242,11 +293,14 @@ def _lookup(caller, stream, ctx):
             stream.counts["refused"] += len(group)
             stream.gap("invalid_response")
             continue
-        stream.counts["duplicates"] += len(group) - 1
-        delivery, parsed = min(group, key=lambda g: g[0])  # identical copies: keep the earliest delivery
-        ctx.refusals["event_resource_out_of_scope"] += len(parsed["content"][5])
+        stream.counts["duplicates"] += len(group) - 1  # adapter observation; the host consolidates them
+        deliveries = sorted(d for d, _p in group)
+        parsed = group[0][1]
+        ctx.refusals["event_resource_out_of_scope"] += len(parsed["content"][5])  # once per provider event
+        if parsed["content"][6]:
+            stream.gap("invalid_response")  # contested references: the response contradicts itself
         stream.counts["fields_dropped"] += 1 if parsed["actor_dropped"] else 0
-        accepted.append((delivery, parsed))
+        accepted.append((deliveries, parsed))
     # Recorded time, then event ID: a deterministic presentation order, never a causal order.
     accepted.sort(key=lambda a: (a[1]["micros"], a[1]["id"]))
     return accepted
@@ -334,7 +388,7 @@ def _coverage(ctx, caller, streams, health, history, resources, edge_cut, events
 
 def _event_doc(key, delivery, parsed, ctx):
     page, position, lower, upper = delivery
-    name, raw, outcome, availability, _inside, _outside = parsed["content"]
+    name, raw, outcome, availability = parsed["content"][:4]
     return {"event_key": key, "operation": S.EVENT_SOURCE,
             "provider_event": {"id_scheme": ID_SCHEME, "id": parsed["id"], "status": "present"},
             "scope": [ctx.account, ctx.region], "api": {"service": SERVICE, "name": name, "outcome": outcome},
@@ -352,32 +406,46 @@ def _change(operation, key, iid, change, effect, sequence):
 
 
 def _history(ctx, history, events, resources, max_resources):
-    """``(event documents, changes)``, reduced by whole units so that every change cites a kept event."""
+    """``(event documents, changes)``, reduced so that every change cites a kept event.
+
+    A unit is one provider event (all its kept deliveries and its changes) or one observed-state claim. Units
+    are kept whole, in order, with their earliest delivery while the event and change limits allow; repeated
+    deliveries then fill the remaining event slots, earliest first. Any reduction adds ``limit_reached``. A
+    unit's changes cite its earliest delivery only, so repeated deliveries never repeat a change."""
     units = []
-    for delivery, parsed in events or ():
-        name, _raw, outcome, _av, inside, _out = parsed["content"]
+    for deliveries, parsed in events or ():
+        name, outcome, inside = parsed["content"][0], parsed["content"][2], parsed["content"][4]
         claims = [(S.EVENT_SOURCE, iid, CHANGE_TABLE[name], EFFECT) for iid in inside] if outcome == "accepted" else []
-        units.append(((delivery, parsed), claims))
+        units.append((deliveries, parsed, claims))
     if ctx.changes:
         listing = S.SPECS[S.INSTANCE].list_operation
         for r in resources:
             if r["type"] == S.INSTANCE and r["native"]["State"] == TERMINATED:
-                units.append((None, [(listing, r["native"]["InstanceId"], "deleted", "observed_state")]))
+                units.append((None, None, [(listing, r["native"]["InstanceId"], "deleted", "observed_state")]))
     event_cap = min(A.MAX_EVENTS, max_resources)
     kept, n_events, n_changes = [], 0, 0
-    for event, claims in units:
-        if n_events + (event is not None) > event_cap or n_changes + len(claims) > max_resources:
+    for deliveries, parsed, claims in units:
+        if n_events + (deliveries is not None) > event_cap or n_changes + len(claims) > max_resources:
             history.gap("limit_reached")
             break
-        kept.append((event, claims))
-        n_events += event is not None
+        kept.append([deliveries[:1] if deliveries else None, deliveries, parsed, claims])
+        n_events += deliveries is not None
         n_changes += len(claims)
+    for unit in kept:
+        if unit[1] is None or len(unit[1]) == 1:
+            continue
+        room = max(0, event_cap - n_events)
+        extra = unit[1][1:room + 1]
+        if len(extra) < len(unit[1]) - 1:
+            history.gap("limit_reached")  # repeated deliveries reduced; the event and its changes are kept
+        unit[0] = unit[0] + extra
+        n_events += len(extra)
     docs, changes, sequence = [], [], 0
-    for event, claims in kept:
+    for chosen, _all, parsed, claims in kept:
         key = None
-        if event is not None:
-            key = f"e{len(docs) + 1}"
-            docs.append(_event_doc(key, event[0], event[1], ctx))
+        for delivery in chosen or ():
+            docs.append(_event_doc(f"e{len(docs) + 1}", delivery, parsed, ctx))
+            key = key or docs[-1]["event_key"]
         for operation, iid, change, effect in claims:
             sequence += 1
             changes.append(_change(operation, key, iid, change, effect, sequence))
