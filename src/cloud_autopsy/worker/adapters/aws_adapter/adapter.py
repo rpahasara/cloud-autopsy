@@ -331,6 +331,32 @@ def _event(entry, account, region, start_us, end_us):
     record's whole seconds: the two intervals must overlap), read-only flag, and the record's account and
     region must be the job's. An error message without an error code is contradictory. Timestamps are
     compared numerically at their stated precision (AWS-GPT-001)."""
+    event_id, name, when, record = consistent_record(entry, account, region, start_us, end_us)
+    error, event_type = record.get("errorCode"), record["eventType"]
+    if error is not None or record["readOnly"] or event_type != "AwsApiCall" or name not in EVENT_CHANGES:
+        return _SKIP  # failed call, read-only call, other event type or unmapped name: not a change
+    resources = entry.get("Resources")
+    if not isinstance(resources, list):
+        _reject("event_resources_invalid")
+    ids = []
+    for res in resources:
+        if not isinstance(res, dict):
+            _reject("event_resources_invalid")
+        if res.get("ResourceType") != "AWS::EC2::Instance":
+            continue
+        iid = S.text(res.get("ResourceName"), S.IDS[S.INSTANCE])
+        if iid is None:
+            _reject("event_instance_id_invalid")
+        ids.append(iid)
+    if not ids:
+        _reject("event_resources_invalid")
+    return event_id, when.micros, EVENT_CHANGES[name], tuple(sorted(set(ids))), "userIdentity" in record
+
+
+def consistent_record(entry, account, region, start_us, end_us):
+    """``(event_id, name, Timestamp, record)`` for one CloudTrail ``LookupEvents`` entry whose outer fields and
+    embedded record agree (AWS-GPT-001 to 004), or ``S.ItemInvalid(code)``. Shared by the 0.2 and 0.3 encodings;
+    it decides nothing about changes. ``record`` is the parsed embedded record: it never leaves the adapter."""
     if not isinstance(entry, dict):
         _reject("event_not_object")
     event_id, name, when = entry.get("EventId"), entry.get("EventName"), S.parse_timestamp(entry.get("EventTime"))
@@ -379,24 +405,7 @@ def _event(entry, account, region, start_us, end_us):
         _reject("event_error_invalid")
     if name in EVENT_CHANGES and record["readOnly"]:
         _reject("event_read_only_mismatch")  # a mutating API call recorded as read-only is contradictory
-    if error is not None or record["readOnly"] or event_type != "AwsApiCall" or name not in EVENT_CHANGES:
-        return _SKIP  # failed call, read-only call, other event type or unmapped name: not a change
-    resources = entry.get("Resources")
-    if not isinstance(resources, list):
-        _reject("event_resources_invalid")
-    ids = []
-    for res in resources:
-        if not isinstance(res, dict):
-            _reject("event_resources_invalid")
-        if res.get("ResourceType") != "AWS::EC2::Instance":
-            continue
-        iid = S.text(res.get("ResourceName"), S.IDS[S.INSTANCE])
-        if iid is None:
-            _reject("event_instance_id_invalid")
-        ids.append(iid)
-    if not ids:
-        _reject("event_resources_invalid")
-    return event_id, when.micros, EVENT_CHANGES[name], tuple(sorted(set(ids))), "userIdentity" in record
+    return event_id, name, when, record
 
 
 def window_micros(ms):

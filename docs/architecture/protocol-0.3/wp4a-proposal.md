@@ -1,6 +1,6 @@
 # Protocol 0.3: proposed WP4-A (AWS synthetic fixtures emit 0.3)
 
-**Status: PROPOSED, NOT STARTED.** Prepared under the "Architecture Integration and Final Implementation Verification" GO (2026-12-17). It needs its own authorization. It is the first, restricted step of WP4 in the [implementation plan](implementation-plan.md); it builds on the [first increment](increment-1.md).
+**Status: IMPLEMENTED FOR REVIEW (2026-12-18), see the [WP4-A implementation record](wp4a-implementation.md). Originally PROPOSED, NOT STARTED.** Prepared under the "Architecture Integration and Final Implementation Verification" GO (2026-12-17). It needs its own authorization. It is the first, restricted step of WP4 in the [implementation plan](implementation-plan.md); it builds on the [first increment](increment-1.md).
 
 ## <a id="goal"></a>1. Goal
 

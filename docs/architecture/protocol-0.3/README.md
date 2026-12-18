@@ -8,6 +8,7 @@
 
 | Document | Covers |
 |---|---|
+| [wp4a-implementation.md](wp4a-implementation.md) | WP4-A implementation record: the AWS synthetic adapter's in-process 0.3 output, version selection, coverage, 0.2 byte identity, limitations |
 | [integration-record.md](integration-record.md) | Controlled integration of the first increment: merge references, CI, preservation, follow-ups, remaining reviews, WP4-A receiving requirements |
 | [wp4a-proposal.md](wp4a-proposal.md) | Proposed WP4-A: AWS synthetic fixtures emit 0.3 (not started) |
 | [increment-1.md](increment-1.md) | First implementation increment (`restricted-1`): files, reused contracts, AWS profile, vector matrix, determinism, boundaries |

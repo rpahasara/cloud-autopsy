@@ -189,9 +189,9 @@ IMPLEMENTED, WP3, PERSISTENCE, MIGRATION, SPECIALIST = (
 VECTOR_MATRIX = {
     "V01": (IMPLEMENTED, "test_v01_one_event_several_resources"),
     "V02": (IMPLEMENTED, "test_v02_identical_claim_citing_same_event_twice"),
-    "V03": (IMPLEMENTED, "test_v03_out_of_scope_resource_refuses_host_side"),  # adapter withholding: WP4
+    "V03": (IMPLEMENTED, "test_v03_out_of_scope_resource_refuses_host_side"),  # adapter side: WP4-A tests
     "V04": (IMPLEMENTED, "test_v04_duplicate_delivery_collapses"),
-    "V05": (IMPLEMENTED, "test_v05_conflicting_duplicates_are_quarantined"),  # adapter withholding: WP4
+    "V05": (IMPLEMENTED, "test_v05_conflicting_duplicates_are_quarantined"),  # adapter side: WP4-A tests
     "V06": (PERSISTENCE, "cross-result conflict ledger (CA-MS-08)"),
     "V07": (IMPLEMENTED, "test_v07_unavailable_identity_from_unavailable_scheme"),
     "V08": (IMPLEMENTED, "test_v08_cloudtrail_identity_cannot_be_unavailable"),
@@ -250,10 +250,10 @@ VECTOR_MATRIX = {
     "V60": (IMPLEMENTED, "test_v60_unidentified_observations_bind_to_deliveries_deterministically"),
     "V61": (IMPLEMENTED, "test_v61_substituted_binding_or_profile_refused"),
 }
-# Host-side-only or partial verification inside IMPLEMENTED (never reported as the full vector):
-PARTIAL = {"V03": "host refusal only; adapter withholding is WP4",
-           "V05": "host quarantine only; adapter withholding is WP4",
-           "V18": "provider event identity separation only; principal-reference separation is WP3"}
+# Host-side-only or partial verification inside IMPLEMENTED (never reported as the full vector). V03 and V05
+# left this table with WP4-A: their adapter-side withholding is executable in test_wp4a_aws_protocol_v3.py
+# (ADAPTER_SIDE there), which also asserts this table.
+PARTIAL = {"V18": "provider event identity separation only; principal-reference separation is WP3"}
 
 
 class VectorMatrixTests(unittest.TestCase):
