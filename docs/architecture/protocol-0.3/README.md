@@ -2,10 +2,13 @@
 
 **Status: PROPOSED DESIGN FOR REVIEW. NOT IMPLEMENTED. [CA-DEC-010](../adr/CA-DEC-010.md) STAYS PROPOSED.** Prepared under the owner's "CA-MS-06 — Documentation Integration and Protocol 0.3 Architecture Design GO" (2026-12-17) on `main` `1b05385` (PR #64 integrated). This package is documentation only. It changes no executable contract, vector, test, migration, workflow, adapter or classification, and it grants no architecture, security or privacy acceptance.
 
+**Update 2026-12-18:** the first implementation increment (`restricted-1`) is integrated on `main` at `2289cce`, synthetic only and not activated ([integration record](integration-record.md), [increment record](increment-1.md)). The design documents above are unchanged by it, and no acceptance is recorded.
+
 ## <a id="contents"></a>Contents
 
 | Document | Covers |
 |---|---|
+| [integration-record.md](integration-record.md) | Controlled integration of the first increment: merge references, CI, preservation, follow-ups, remaining reviews, WP4-A receiving requirements |
 | [wp4a-proposal.md](wp4a-proposal.md) | Proposed WP4-A: AWS synthetic fixtures emit 0.3 (not started) |
 | [increment-1.md](increment-1.md) | First implementation increment (`restricted-1`): files, reused contracts, AWS profile, vector matrix, determinism, boundaries |
 | [reconciliation.md](reconciliation.md) | **Owner dispositions D-1 to D-14 and resolutions of P3-GPT-001 to 006 (governs where it differs)** |
