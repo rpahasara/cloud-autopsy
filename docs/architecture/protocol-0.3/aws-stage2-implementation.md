@@ -2,7 +2,9 @@
 
 **Status: IMPLEMENTED FOR REVIEW, SYNTHETIC ONLY, NOT INTEGRATED, NOT ACTIVATED.** Prepared under the owner's "CA-MS-06 — WP4-A Controlled Integration and AWS Stage 2 Synthetic Implementation GO" (2026-12-18). The Stage 2 implementation is in a draft pull request and stops at the implementation review checkpoint. Merging it is not authorized. Nothing here is formal architecture, privacy, security or provider-specialist acceptance. AI review is not an approval authority. CA-DEC-006, CA-DEC-009 and CA-DEC-010 stay Proposed. ING-004 stays Partially implemented, G13 stays open, and no feature classification changes.
 
-Contents: [1 WP4-A integration record](#wp4a) · [2 Baseline](#baseline) · [3 Scope](#scope) · [4 Registry, manifest and profile](#evolution) · [5 Permissions](#permissions) · [6 Identity and scope](#identity) · [7 Projections](#projections) · [8 Coverage per type](#coverage) · [9 Shared primitives](#primitives) · [10 CloudTrail](#cloudtrail) · [11 Provider sources and assumptions](#sources) · [12 Architectural blockers](#blockers) · [13 Privacy](#privacy) · [14 Evidence](#evidence) · [15 Limitations and gates](#limitations) · [16 Preservation](#preservation) · [17 Integration procedure](#integration)
+**Update 2026-12-19 (Final Security and Integration Readiness GO):** the checkpoint was accepted in principle within its Tier 1 restricted synthetic scope. B-2 is corrected by an additive host check ([§12a](#b2)). B-1 stays open and is tracked, with a [design proposal](relationship-identity-proposal.md). The owner's dispositions are in [§12b](#dispositions), local browser observations in [§14a](#browser), and the [Stage 3 plan](aws-stage3-proposal.md) is prepared, not implemented. PR #70 stays in draft.
+
+Contents: [1 WP4-A integration record](#wp4a) · [2 Baseline](#baseline) · [3 Scope](#scope) · [4 Registry, manifest and profile](#evolution) · [5 Permissions](#permissions) · [6 Identity and scope](#identity) · [7 Projections](#projections) · [8 Coverage per type](#coverage) · [9 Shared primitives](#primitives) · [10 CloudTrail](#cloudtrail) · [11 Provider sources and assumptions](#sources) · [12 Architectural blockers](#blockers) · [12a B-2 correction](#b2) · [12b Dispositions](#dispositions) · [13 Privacy](#privacy) · [14 Evidence](#evidence) · [14a Local browser observations](#browser) · [15 Limitations and gates](#limitations) · [16 Preservation](#preservation) · [17 Integration procedure](#integration)
 
 ## <a id="wp4a"></a>1. WP4-A integration record (integrated scope)
 
@@ -47,7 +49,7 @@ The four EC2 types are kept unchanged, for 8 types in total. Everything is fixtu
 
 **Files.**
 - New: `worker/adapters/aws_adapter/{specs_stage2,relationships_stage2,adapter_stage2}.py`, `app/aws_profile_stage2.py`, `core/vectors/ca-resource-registry-0.2-aws-stage2.json`, `core/vectors/aws-ec2-adapter-manifest-0.3-stage2.json`, `tests/app/{aws_stage2_fixtures,test_aws_stage2}.py`.
-- Changed: `adapter.py`, `adapter_v3.py` and `transport.py`, by default-preserving parameters only ([§9](#primitives)).
+- Changed: `adapter.py`, `adapter_v3.py` and `transport.py`, by default-preserving parameters only ([§9](#primitives)). Under the 2026-12-19 GO, `core/protocol_v3.py` gains the additive `relationships_observed` predicate (default `True`) and its use in `_check_unit` ([§12a](#b2)).
 
 ## <a id="evolution"></a>4. Registry, manifest and profile evolution (D-S2-1)
 
@@ -147,7 +149,7 @@ Only these fields leave the adapter. The host allowlist (`specs_stage2.conforms`
 Details:
 
 - **Target health calls.** There is one unpaginated `DescribeTargetHealth` call per instance target group, at most `MAX_HEALTH_CALLS` = 50 per job (provisional), and only when target-group relationships are requested.
-- **Empty projections.** An empty or missing instance projection is never read as "no targets". An instance group whose successful query returns no targets is `Targets: []` and complete.
+- **Empty projections.** An empty or missing instance projection is never read as "no targets". An instance group whose successful query returns no targets is `Targets: []` and complete. A list at the `MAX_TARGETS` bound is reported with `limit_reached`, because it cannot be told from a truncated one ([§12a](#b2)).
 - **Independence.** Each `(type, capability)` unit is reported independently, so one failing read does not reduce another unit (tested).
 - **Unsupported is never complete.** An unsupported unit carries no gap and keeps the result `partial`. The host refuses any other outcome for an operation-less capability, and refuses `complete` changes (`event_continuity`) for every type.
 
@@ -247,12 +249,81 @@ All sources are official AWS references, read 2026-12-18:
 
 ## <a id="blockers"></a>12. Architectural blockers (reported, not worked around)
 
-The GO requires stopping where the existing protocol cannot accurately represent a required capability, and reporting the smallest blocker. The protocol was not changed or weakened.
+The GO requires stopping where the existing protocol cannot accurately represent a required capability, and reporting the smallest blocker. The protocol was not changed or weakened. Disposition 2026-12-19: B-1 is acknowledged and stays open; B-2 is confirmed as a receiving-boundary weakness, not accepted as residual risk, and corrected in [§12a](#b2).
 
 | ID | Blocker | Effect in this stage | Smallest fix (needs its own decision) |
 |---|---|---|---|
-| B-1 | A relationship target `uid` must match `[A-Za-z0-9][A-Za-z0-9._:-]{0,127}` (protocol 0.2, reused by 0.3), which cannot hold an ARN (`/`). No edge can target an ELBv2 load balancer or target group. | The associations Auto Scaling group → target group and target group → load balancer are not edges. They are projected as scope-checked ARN attributes (`TargetGroupARNs`, `LoadBalancerArns`) and are outside the supported relationship subset. Severity: **Low** (the evidence is retained). | Admit ARN-shaped target UIDs for AWS identities, or reference targets by CAR, in a reviewed protocol revision |
-| B-2 | The host's `complete` relationships check is "every derived edge is reported". `ProviderProfileV3` has no per-resource completeness predicate (as `health_observed` is for health). The host therefore cannot by itself refuse a `complete` claim for a target group whose members were withheld or not acquired. | The adapter never makes that claim (tests, mutation-checked). The projection makes the condition visible (`TargetType`, absent `Targets`). Coverage stays an adapter assertion (`coverage_verified` false), as for every listing. A test records that a forged claim is structurally accepted. Severity: **Medium**. It is not an accepted risk, and it is a gate before any untrusted or out-of-process adapter ([§15](#limitations)). | A profile hook `relationships_observed(type, native)` used by `_check_unit` for `complete` relationships |
+| B-1 | A relationship target `uid` must match `[A-Za-z0-9][A-Za-z0-9._:-]{0,127}` (protocol 0.2, reused by 0.3), which cannot hold an ARN (`/`). No edge can target an ELBv2 load balancer or target group. | The associations Auto Scaling group → target group and target group → load balancer are not edges. They are projected as scope-checked ARN attributes (`TargetGroupARNs`, `LoadBalancerArns`) and are outside the supported relationship subset. Severity: **Low** (the evidence is retained). | Open. Options compared in the [design proposal](relationship-identity-proposal.md) (recommended: CAR targets in a reviewed protocol revision). **Tracked:** a mandatory receiving requirement before CA-MS-08 dependency-graph completeness and any RCA capability that relies on these relationships. |
+| B-2 | The host's `complete` relationships check was only "every derived edge is reported", with no per-resource predicate like `health_observed`. A forged `complete` claim for a target group whose members were withheld or not acquired was accepted (reproduced on `452bf0a`). | **Corrected** ([§12a](#b2)): an additive `relationships_observed` predicate refuses claims that the received evidence contradicts. Severity was **Medium**. The residual (omission or fabrication of a well-formed list) is an acquisition-authenticity limitation; the untrusted and out-of-process adapter gates stay closed. | Done (additive host check; no wire or version change) |
+
+## <a id="b2"></a>12a. B-2 correction (receiving boundary)
+
+**Reproduction.** On the reviewed head `452bf0a`, an IP target group result with its relationships coverage forged to `complete` (gaps removed, status restated) was accepted by `protocol_v3.validate_result`. The test `test_limitation_b2_host_cannot_refuse_complete_over_withheld_targets` passed.
+
+**Cause.** `_check_unit` accepted `complete` relationships when inventory was complete and every host-derived edge was reported. A target group without `Targets` derives no `has_target` edge, so missing members were invisible to the edge rule.
+
+**Correction (additive; no wire field, no protocol version change):**
+
+- `ProviderProfileV3.relationships_observed(type, native)`: a new profile predicate, analogous to `health_observed`. It **defaults to `True`**, which keeps the increment-1 rule for every existing profile (the WP4-A EC2 profile and the test profiles). `_check_unit` refuses `complete` relationships (`result_invalid` / `coverage_outcome_invalid`) unless every resource of the unit passes it.
+- `AwsProfileStage2.relationships_observed` applies `specs_stage2.targets_observed` to target groups. It delegates other types to the WP4-A profile (`True`).
+- `targets_observed` is False when the accepted projection shows incomplete member discovery:
+  - non-instance target type (identities unsupported);
+  - no `Targets` (not requested, failed or skipped: an absent list is not evidence of no targets);
+  - a list at the `MAX_TARGETS` bound;
+  - two entries for one `(Id, Port)` with different readings.
+- The adapter now reports a list **at** the bound (not only over it) with `limit_reached`, so its own claim stays truthful. This changes Stage 2 evidence only for a group with exactly 1000 instance targets.
+
+**What the host can and cannot distinguish:**
+
+| Evidence in the projection | Meaning | Complete relationships |
+|---|---|---|
+| `Targets: []` | observed empty list | accepted |
+| `Targets` with fewer than `MAX_TARGETS` distinct `(Id, Port)` entries | observed list | accepted (see residual below) |
+| no `Targets` | missing: not acquired, failed or skipped | refused |
+| `Targets` at the bound | possibly truncated | refused (fail closed) |
+| contradictory entries for one `(Id, Port)` | contradictory | refused |
+| malformed entry | invalid | whole result refused (`result_field_not_allowed`, existing allowlist) |
+| `TargetType` `ip`, `lambda` or `alb` | unsupported identity type | refused |
+
+Partial claims over the same evidence stay valid, and the valid edges of the other groups are kept (tests 12–13).
+
+**Case classes (tests in `B2CorrectionTests`):**
+
+- **Host can refuse independently:**
+  - IP, Lambda and ALB groups forged complete;
+  - an instance group without member evidence;
+  - a failed health query (403, 500, throttling) then a forged claim;
+  - call-cap exhaustion;
+  - a list at the bound (truncated, or exactly at the bound);
+  - contradictory target entries;
+  - malformed target records;
+  - a job without `DescribeTargetHealth` (the existing rule "complete needs every required operation"; the adapter also refuses to run).
+- **Detectable only through truthful adapter assertions:**
+  - an adapter that withholds a provider entry (an IP target in an instance group, a malformed or conflicting entry) and also drops the gap leaves a well-formed list that cannot be told from a full one;
+  - the tests record that such a forgery is accepted.
+- **Need a stronger future evidence boundary:**
+  - proof that a well-formed list is the provider's whole answer: no omission, no fabricated or empty list;
+  - this requires independently verified acquisition (for example, host-side or brokered acquisition with response custody), which is not authorized.
+
+**Trust boundary.** The host distinguishes three things:
+
+- structural consistency, checked;
+- adapter-asserted coverage, accepted only where not contradicted;
+- independently verified completeness, never claimed.
+
+`coverage_verified` stays `false` on every result (tested). The correction does not solve arbitrary evidence fabrication. The untrusted-adapter and out-of-process activation gates stay closed pending the receiving-boundary security review.
+
+## <a id="dispositions"></a>12b. Owner dispositions (2026-12-19, engineering, not formal acceptance)
+
+- **B-1.** The relationship identifier format is not widened. `TargetGroupARNs` and `LoadBalancerArns` keep their scope validation and stay outside the supported edge subset. No shortened, aliased or hashed substitutes are used. See the [proposal](relationship-identity-proposal.md).
+- **Protocol test.** The exact-set change to the 0.3 module allowlist in `test_protocol_v3.py` is accepted. The set stays closed and exact, and the Stage 2 profile and adapter stay unreachable from runtime dispatch (tested).
+- **Health.** Accepted within restricted synthetic scope:
+  - Auto Scaling group health: unsupported.
+  - Load balancer health: unsupported; operational state stays metadata.
+  - Target-group health: unsupported as a separate capability.
+  - RDS health: unsupported.
+  - Instance target-health observations are used only for the target-member relationship projection.
+  - Each of these health capabilities is a **future engineering requirement**; none is expanded here.
 
 ## <a id="privacy"></a>13. Privacy (`restricted-1`)
 
@@ -267,7 +338,7 @@ The GO requires stopping where the existing protocol cannot accurately represent
 
 ## <a id="evidence"></a>14. Evidence
 
-- `tests/app/test_aws_stage2.py` has 93 tests in 13 classes. Every result is validated through the unchanged `protocol_v3.decode_result`:
+- `tests/app/test_aws_stage2.py` has 105 tests in 14 classes. Every result is validated through `protocol_v3.decode_result`, whose wire contract is unchanged (the only host change is the additive B-2 predicate):
   - artefacts, pins, permissions, selection and runtime isolation;
   - success, empty listings and replay;
   - pagination per token style, repeated tokens and page limits;
@@ -277,20 +348,31 @@ The GO requires stopping where the existing protocol cannot accurately represent
   - RDS identity;
   - engines;
   - target groups, including the call bound;
+  - the B-2 correction (`B2CorrectionTests`, 13 tests covering the GO's 14 cases, the default-predicate preservation and `coverage_verified` false);
   - Auto Scaling;
   - CloudTrail;
   - privacy;
   - coverage independence;
   - baselines.
 - Expected outcomes come from the GO, the specification and the references in [§11](#sources).
-- Mutation checks: a permissive engine allowlist, a `complete` claim over withheld targets, an RDS binding without stated evidence, and a non-`requested` effect each make tests fail.
+- Mutation checks: a permissive engine allowlist, a `complete` claim over withheld targets, an RDS binding without stated evidence, and a non-`requested` effect each make tests fail. For B-2, these mutations are each caught: disabling the host predicate (7 failing tests), reverting the bound check (2), removing the contradiction check (1), and reverting the adapter's at-bound gap.
 - One existing test changed: the 0.3 activation guard in `tests/app/test_protocol_v3.py` is an exact set of the modules that reference `core.protocol_v3`. The separate trusted Stage 2 profile (D-S2-1) is the one addition, and the set stays exact. The Stage 2 tests additionally assert that no product module imports the Stage 2 profile or adapter path.
 - Full regression, preservation and CI results are reported with the draft pull request and its checkpoint.
+
+## <a id="browser"></a>14a. Local browser observations (test environment; recorded, not passes)
+
+- During the Stage 2 implementation regression, the **full local browser suite did not pass** on the Windows development host. It failed twice, with different tests each time:
+  - run 1 (655 s): 12 failures in `test_cdp_startup` startup counts and in the `test_white_cards_hold_their_layout_through_band_morphs` animation-frame checks;
+  - run 2 (368 s): 1 connect timeout in `test_overview_shows_the_preview_label_and_never_a_verified_badge`.
+- All **18 implicated tests passed when rerun on their own**: 17 passed and 1 skipped (POSIX-only, pre-existing).
+- **All 54 browser tests passed in CI** (runs 50342076046 and 50342089463).
+- Concurrent load on the host is an **observed circumstance, not an independently established root cause**.
+- No browser timeout or assertion was changed, and no browser debugging was undertaken. Heavy suites are run sequentially, with nothing else running on the host.
 
 ## <a id="limitations"></a>15. Limitations and gates
 
 - Synthetic, in-process and not activated. Real AWS access, botocore, signing, STS, brokered egress, the sandbox, customer data, persistence, migrations, the worker, the scheduler, agents and the runtime are all out of scope and not authorized.
-- **Gates before any live acquisition:** L6 (WP4-A); verification of A-1 to A-9 and `PLAIN_ID_ASSUMPTION`; resolution of B-2 before any untrusted or out-of-process adapter; IAM verification of the permission template in an authorized sandbox; specialist provider, security and privacy reviews.
+- **Gates before any live acquisition:** L6 (WP4-A); verification of A-1 to A-9 and `PLAIN_ID_ASSUMPTION`; a receiving-boundary security review before any untrusted or out-of-process adapter (B-2 is corrected structurally; acquisition authenticity is not established, [§12a](#b2)); B-1 before CA-MS-08 dependency-graph completeness; IAM verification of the permission template in an authorized sandbox; specialist provider, security and privacy reviews.
 - Out of scope by decision:
   - warm pools, scaling activities, launch templates and policies;
   - listeners;
@@ -305,7 +387,7 @@ The GO requires stopping where the existing protocol cannot accurately represent
 
 The following are unchanged:
 
-- Protocols 0.1, 0.2 and 0.3, including `core/protocol_v3.py`.
+- Protocols 0.1 and 0.2. Protocol 0.3 wire contracts and existing valid-result semantics: `core/protocol_v3.py` changes only additively (the B-2 predicate defaults to `True`). All 83 protocol 0.3 tests and the 138 WP4-A outputs are unchanged.
 - The AWS 0.2 and WP4-A 0.3 paths, and the Kubernetes paths.
 - The approved registry and manifest documents and their pins.
 - The 0.2 baselines (119 and 34) and the WP4-A 0.3 baselines (138).

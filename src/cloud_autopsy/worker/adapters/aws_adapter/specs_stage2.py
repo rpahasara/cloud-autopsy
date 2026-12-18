@@ -497,6 +497,22 @@ def conforms(type_key, native):
     return spec.id_field in native
 
 
+def targets_observed(native):
+    """Host check behind ``relationships_observed`` for a target group (B-2). False when the accepted projection
+    itself shows that member discovery was incomplete: a non-instance target type (identities unsupported), no
+    ``Targets`` (not acquired, failed or skipped: absence is never "no targets"), a list at the ``MAX_TARGETS``
+    bound (a truncated list cannot be told from a full one), or two entries for one ``(Id, Port)`` with different
+    readings (contradictory). An observed empty list passes. Structural only: an adapter that omits targets, or
+    fabricates a well-formed list, is not detected here (``coverage_verified`` stays false)."""
+    if native.get("TargetType") != "instance":
+        return False
+    targets = native.get("Targets")
+    if not isinstance(targets, list) or len(targets) >= MAX_TARGETS:
+        return False
+    keys = [(t.get("Id"), t.get("Port", 0)) for t in targets if isinstance(t, dict)]
+    return len(keys) == len(targets) == len(set(keys))
+
+
 def in_scope(type_key, native, scope):
     """Host check: every ARN of a conforming projection is in the trusted scope, every zone in its region."""
     for field, _nested, target in SCOPED_FIELDS.get(type_key, ()):

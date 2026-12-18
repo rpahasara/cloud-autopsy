@@ -816,17 +816,191 @@ class TargetGroupTests(unittest.TestCase):
         tampered["resources"][0]["native"]["Targets"] = [{"Id": I1, "State": "healthy"}]
         self.assertEqual(refusal(validate, tampered, j).code, E.RESULT_FIELD_NOT_ALLOWED)
 
-    def test_limitation_b2_host_cannot_refuse_complete_over_withheld_targets(self):
-        """Recorded limitation B-2 (not accepted risk): the adapter never claims it (above), but the unchanged host
-        has no per-resource relationship-completeness predicate, so a forged claim is structurally accepted."""
-        j = self.tg_job()
-        _acc, doc, _raw, _tr = run(F.responses(tgs=[F.target_group(target_type="ip")], health={}), j)
-        forged = json.loads(json.dumps(doc))
-        forged["gaps"] = []
-        for c in forged["coverage"]:
+
+# --------------------------------------------------------------------------------------------- B-2 correction
+
+def forge_complete(doc, units=((TG, "relationships"),)):
+    """The B-2 forgery: claim ``complete`` for the given units, drop their gaps and restate the status."""
+    forged = json.loads(json.dumps(doc))
+    for c in forged["coverage"]:
+        if (c["type"], c["capability"]) in units:
             c["outcome"], c["basis"] = "complete", "full_scan"
-        forged["status"] = "complete"
-        self.assertIsNone(refusal(validate, forged, j))
+    forged["gaps"] = [g for g in forged["gaps"] if (g["type"], g["capability"]) not in units]
+    statuses = {c["outcome"] for c in forged["coverage"]}
+    forged["status"] = "complete" if statuses == {"complete"} and not forged["gaps"] else "partial"
+    return forged
+
+
+class B2CorrectionTests(unittest.TestCase):
+    """B-2 (Stage 2 security GO): a complete target-group relationships claim is refused when the accepted evidence
+    shows that member discovery was incomplete. Three classes of case are separated:
+
+    * host-refusable: the received projection itself contradicts the claim (non-instance type, missing ``Targets``,
+      a list at the bound, contradictory entries, malformed records, missing operation authorization);
+    * adapter-assertion only: an adapter that withholds a target and drops its gap leaves a well-formed list, which
+      the host cannot tell from a full one (withheld, conflicting or malformed provider entries);
+    * future evidence boundary: proving that a well-formed list is the provider's whole answer (no omission, no
+      fabrication) needs independently verified acquisition; ``coverage_verified`` stays false.
+    """
+
+    def tg_job(self):
+        return job(types=(TG,), mode="scan", skip=("health",))
+
+    def refused(self, doc, j=None):
+        exc = refusal(validate, doc, j or self.tg_job())
+        self.assertIsNotNone(exc, "the forged complete claim was accepted")
+        return exc
+
+    def assert_b2_refusal(self, doc, j=None):
+        exc = self.refused(doc, j)
+        self.assertEqual((exc.code, exc.reason), (E.RESULT_INVALID, "coverage_outcome_invalid"))
+        self.assertIn("incomplete relationship evidence", str(exc))
+
+    def test_01_02_03_non_instance_groups_cannot_claim_complete(self):
+        for kind in ("ip", "lambda", "alb"):
+            tg = F.target_group(target_type=kind, protocol=None if kind == "lambda" else "HTTP",
+                                vpc=None if kind == "lambda" else VPC)
+            acc, doc, _raw, _tr = run(F.responses(tgs=[tg], health={}), self.tg_job())
+            self.assertEqual(cov(acc)[(TG, "relationships")], ("partial", "full_scan"), kind)  # truthful claim kept
+            self.assert_b2_refusal(forge_complete(doc))
+
+    def test_04_instance_group_without_member_evidence(self):
+        _acc, doc, _raw, _tr = run(j=self.tg_job())
+        forged = forge_complete(doc)
+        del forged["resources"][0]["native"]["Targets"]
+        self.assertEqual(self.refused(forged).code, E.RELATIONSHIP_REJECTED)  # its edge no longer derives
+        forged["relationships"] = [e for e in forged["relationships"] if e["name"] != "has_target"]
+        self.assert_b2_refusal(forged)
+        partial = json.loads(json.dumps(doc))
+        del partial["resources"][0]["native"]["Targets"]
+        partial["relationships"] = [e for e in partial["relationships"] if e["name"] != "has_target"]
+        for c in partial["coverage"]:
+            if c["capability"] == "relationships":
+                c["outcome"] = "partial"
+        partial["gaps"].append({"type": TG, "sub_scope": None, "capability": "relationships",
+                                "reason": "permission_denied"})
+        partial["status"] = "partial"
+        self.assertIsNone(refusal(validate, partial, self.tg_job()))  # the same evidence, claimed truthfully
+
+    def test_05_failed_target_health_then_forged_completeness(self):
+        for responses in ((F.err(403, "AccessDenied"),), (F.err(500, "HealthUnavailable"),) * A.MAX_ATTEMPTS,
+                          (F.err(400, "ThrottlingException"),) * A.MAX_ATTEMPTS):
+            _acc, doc, _raw, _tr = run(F.responses(health={F.tg_arn(): responses}), self.tg_job())
+            self.assertNotIn("Targets", doc["resources"][0]["native"])
+            self.assert_b2_refusal(forge_complete(doc))
+
+    def test_06_call_cap_exhaustion(self):
+        tgs = [F.target_group(), F.target_group(F.tg_arn("api-tg", 2))]
+        with mock.patch.object(A2, "MAX_HEALTH_CALLS", 1):
+            acc, doc, _raw, _tr = run(F.responses(tgs=tgs), self.tg_job())
+        self.assertIn((TG, "relationships", "limit_reached"), gapset(acc))
+        self.assert_b2_refusal(forge_complete(doc))
+
+    def test_07_malformed_target_records(self):
+        # host-refusable: a malformed record in the accepted projection fails the allowlist
+        _acc, doc, _raw, _tr = run(j=self.tg_job())
+        for bad in ({"Id": "10.0.1.10", "State": "healthy"}, {"Id": I1, "State": "warming"},
+                    {"Id": I1, "State": "healthy", "Description": "x"}, {"State": "healthy"}, "i-0123"):
+            forged = forge_complete(doc)
+            forged["resources"][0]["native"]["Targets"] = [bad]
+            self.assertEqual(self.refused(forged).code, E.RESULT_FIELD_NOT_ALLOWED, bad)
+        # adapter-assertion only: a malformed provider entry withheld by the adapter leaves a well-formed list
+        health = {F.tg_arn(): [F.target(I1), {"Target": {"Id": 7}, "TargetHealth": {"State": "healthy"}}]}
+        acc, doc, _raw, _tr = run(F.responses(health=health), self.tg_job())
+        self.assertIn((TG, "relationships", "invalid_response"), gapset(acc))
+        self.assertIsNone(refusal(validate, forge_complete(doc), self.tg_job()))
+
+    def test_08_withheld_or_conflicting_targets(self):
+        # host-refusable: contradictory readings for one (Id, Port) in the accepted projection
+        _acc, doc, _raw, _tr = run(j=self.tg_job())
+        forged = forge_complete(doc)
+        forged["resources"][0]["native"]["Targets"] = [{"Id": I1, "State": "healthy", "Port": 80},
+                                                       {"Id": I1, "State": "unhealthy", "Port": 80}]
+        self.assert_b2_refusal(forged)
+        # one instance on two ports is not a contradiction
+        legit = json.loads(json.dumps(doc))
+        legit["resources"][0]["native"]["Targets"] = [{"Id": I1, "State": "healthy", "Port": 80},
+                                                      {"Id": I1, "State": "healthy", "Port": 8080}]
+        self.assertIsNone(refusal(validate, legit, self.tg_job()))
+        # adapter-assertion only: withheld (IP) and conflicting entries are dropped by the adapter with a gap;
+        # a forger that also drops the gap leaves a list the host cannot tell from a full one
+        for health in ({F.tg_arn(): [F.target(I1), F.target("198.51.100.78")]},
+                       {F.tg_arn(): [F.target(I1), F.target(I2), F.target(I2, "unhealthy", "Target.Timeout")]}):
+            acc, doc, _raw, _tr = run(F.responses(health=health), self.tg_job())
+            self.assertIn((TG, "relationships", "invalid_response"), gapset(acc))
+            self.assertEqual([t["Id"] for t in doc["resources"][0]["native"]["Targets"]], [I1])
+            self.assertIsNone(refusal(validate, forge_complete(doc), self.tg_job()))
+
+    def test_09_truncated_membership(self):
+        health = {F.tg_arn(): [F.target(I1), F.target(I2), F.target("i-0c000000000000003")]}
+        with mock.patch.object(S2, "MAX_TARGETS", 2):
+            acc, doc, _raw, _tr = run(F.responses(health=health), self.tg_job())
+            self.assertEqual(len(doc["resources"][0]["native"]["Targets"]), 2)
+            self.assertIn((TG, "relationships", "limit_reached"), gapset(acc))
+            self.assert_b2_refusal(forge_complete(doc))
+            # a list exactly at the bound cannot be told from a truncated one: fail closed, truthfully
+            acc, doc, _raw, _tr = run(F.responses(health={F.tg_arn(): [F.target(I1), F.target(I2)]}), self.tg_job())
+            self.assertEqual(cov(acc)[(TG, "relationships")], ("partial", "full_scan"))
+            self.assertIn((TG, "relationships", "limit_reached"), gapset(acc))
+            self.assert_b2_refusal(forge_complete(doc))
+        self.assertEqual(S2.MAX_TARGETS, 1000)
+
+    def test_10_observed_empty_instance_group_is_complete(self):
+        acc, doc, _raw, _tr = run(F.responses(health={F.tg_arn(): []}), self.tg_job())
+        self.assertEqual(doc["resources"][0]["native"]["Targets"], [])
+        self.assertEqual(cov(acc)[(TG, "relationships")], ("complete", "full_scan"))
+        self.assertEqual(acc.status, "complete")
+        self.assertFalse(acc.coverage_verified)
+
+    def test_11_fully_observed_instance_group_is_complete(self):
+        acc, doc, _raw, _tr = run(F.responses(health={F.tg_arn(): [F.target(I1), F.target(I2)]}), self.tg_job())
+        self.assertEqual(cov(acc)[(TG, "relationships")], ("complete", "full_scan"))
+        self.assertEqual({e for e in edges(doc) if e[1] == "has_target"},
+                         {(TG, "has_target", I1), (TG, "has_target", I2)})
+        self.assertFalse(acc.coverage_verified)
+
+    def test_12_13_mixed_groups_keep_valid_partial_edges(self):
+        ok, ip, denied = F.tg_arn("ok-tg", 1), F.tg_arn("ip-tg", 2), F.tg_arn("dn-tg", 3)
+        tgs = [F.target_group(ok), F.target_group(ip, target_type="ip"), F.target_group(denied)]
+        health = {ok: [F.target(I1)], denied: (F.err(403, "AccessDenied"),)}
+        acc, doc, _raw, _tr = run(F.responses(tgs=tgs, health=health), self.tg_job())
+        self.assertEqual(cov(acc)[(TG, "relationships")], ("partial", "full_scan"))
+        self.assertTrue({(TG, "relationships", "resource_type_unsupported"),
+                         (TG, "relationships", "permission_denied")} <= gapset(acc))
+        self.assertIn((TG, "has_target", I1), edges(doc))
+        self.assertEqual(len([e for e in acc.relationships if e.name == "has_target"]), 1)  # kept by the host
+        self.assertEqual(len([e for e in acc.relationships if e.name == "in_vpc"]), 3)
+        self.assert_b2_refusal(forge_complete(doc))
+
+    def test_14_missing_operation_authorization(self):
+        b = binding()
+        caps = [{"type": TG, "capability": "inventory"}, {"type": TG, "capability": "relationships"}]
+        j = P3.authorize_job(MAN, REG, b, JOB_ID, [TG], ["aws.elbv2_describe_target_groups"], caps, (), None,
+                             acquisition_scope="cluster", mode="scan", watch_window_ms=0,
+                             grant=P2.ClusterGrant(b.tenant_id, b.binding_id, frozenset({TG})), time_window=None)
+        with self.assertRaises(ValueError):
+            A2.Context(j.document)  # the adapter does not run without DescribeTargetHealth
+        _acc, doc, _raw, _tr = run(F.responses(health={F.tg_arn(): []}), self.tg_job())
+        forged = forge_complete(doc)
+        forged["resources"][0]["native"]["Targets"] = []
+        forged["job_id"] = j.document["job_id"]
+        exc = refusal(validate, forged, j)
+        self.assertIsNotNone(exc)
+        self.assertEqual(exc.reason, "coverage_outcome_invalid")
+        self.assertIn("every required operation", str(exc))
+
+    def test_the_predicate_preserves_existing_profiles_and_other_types(self):
+        self.assertTrue(P3.ProviderProfileV3().relationships_observed(INST, {}))  # increment-1 rule unchanged
+        self.assertTrue(AV.PROFILE.relationships_observed(INST, {"InstanceId": I1}))
+        profile = P.PROFILE.for_binding(binding())
+        _acc, doc, _raw, _tr = run()
+        for r in doc["resources"]:
+            expected = r["type"] != TG or "Targets" in r["native"]
+            self.assertEqual(profile.relationships_observed(r["type"], r["native"]), expected, r["type"])
+
+    def test_coverage_is_never_marked_verified(self):
+        for _name, resp, j in scenarios():
+            self.assertFalse(run(resp, j)[0].coverage_verified)
 
 
 # --------------------------------------------------------------------------------------------- auto scaling

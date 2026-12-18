@@ -389,6 +389,10 @@ class ProviderProfileV3:
     ``state_supports(type, change, effect, resource_native)``    does an observed state support the claim?
     ``admits_coverage(type, capability, outcome, basis, mode)``  may narrow, never widen, the P-2 rules
     ``health_observed(type, native)``                            does this projection carry a health reading?
+    ``relationships_observed(type, native)``                     is this projection free of evidence that its
+                                                                 relationship discovery was incomplete?
+                                                                 Structural only: it proves nothing about the
+                                                                 source. Defaults to True, the increment-1 rule.
     ``occurrence_required(source)``, ``occurrence_kinds(source)``, ``recording_kinds(source)``  time inputs
     ``clock_domains(source)``                                    ``{id: ClockDomain}``; empty means unknown (D-3)
     ``time_invariants(source)``                                  ``("recorded_not_before_occurred", ...)``
@@ -433,6 +437,9 @@ class ProviderProfileV3:
 
     def health_observed(self, type_key, native):
         return False
+
+    def relationships_observed(self, type_key, native):
+        return True  # no structural indicator of incompleteness: complete relationships keep the edge rule only
 
     def occurrence_required(self, source):
         return True
@@ -932,6 +939,10 @@ def _check_unit(unit, claims, gaps, job, manifest, profile, resources_by_key, ed
         expected = {canonical.digest(e) for e in derived if (e["source"]["type"], e["source"]["uid"]) in uids}
         if inventory != "complete" or not expected <= edges:
             raise _refuse(bad, "coverage_outcome_invalid", "complete relationships need every derived edge")
+        if not all(profile.relationships_observed(t, raw) for r, sub, raw in resources_by_key.values()
+                   if r.type_key == t and sub == s):
+            raise _refuse(bad, "coverage_outcome_invalid",
+                          "complete relationships are contradicted by incomplete relationship evidence")
     elif cap == "changes" and basis != "event_continuity":
         raise _refuse(bad, "coverage_outcome_invalid", "complete changes need admitted event continuity")
 

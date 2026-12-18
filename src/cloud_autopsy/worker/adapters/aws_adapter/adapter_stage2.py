@@ -216,7 +216,7 @@ def _members(caller, groups, members):
             else:
                 members.counts["duplicates"] += 1
         targets = sorted((t for t in seen.values() if t is not None), key=lambda t: (t["Id"], t.get("Port", 0)))
-        if len(targets) > S2.MAX_TARGETS:
+        if len(targets) >= S2.MAX_TARGETS:  # at the bound a full list cannot be told from a truncated one (B-2)
             targets = targets[:S2.MAX_TARGETS]
             members.gap("limit_reached")
         native["Targets"] = targets

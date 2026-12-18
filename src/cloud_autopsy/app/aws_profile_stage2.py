@@ -26,11 +26,11 @@ What the host admits:
 * **Actors and time**: as the WP4-A profile (``restricted-1``: no actor scheme, no principal, occurrence
   ``aws.cloudtrail.event_time`` only, no clock domain declared).
 
-Limitation (recorded, B-2): the host's ``complete`` relationships check is ``derived <= reported`` over the
-accepted projections; it has no per-resource completeness predicate, so it cannot by itself refuse a
-``complete`` claim for a target group whose members were withheld or not acquired. The adapter never makes
-that claim (tests), the projection makes the condition visible (``TargetType``, absent ``Targets``), and
-coverage stays an adapter assertion (``coverage_verified`` is false), as for every listing.
+B-2 (corrected): ``relationships_observed`` refuses a ``complete`` target-group relationships claim when the
+accepted projection shows incomplete member discovery (``specs_stage2.targets_observed``: non-instance type,
+no ``Targets``, a list at the bound, contradictory entries). This is a structural check on received evidence,
+not proof of acquisition completeness: omitted or fabricated well-formed members are not detectable here, and
+``coverage_verified`` stays false.
 """
 
 import os
@@ -142,6 +142,12 @@ class AwsProfileStage2(P3.ProviderProfileV3):
 
     def admits_coverage(self, type_key, capability, outcome, basis, mode):
         return basis not in ("event_continuity", "sampled")
+
+    def relationships_observed(self, type_key, native):
+        """B-2: a target group's members must be observably complete for a complete relationships claim."""
+        if type_key == S2.TARGET_GROUP:
+            return S2.targets_observed(native)
+        return AP3.PROFILE.relationships_observed(type_key, native)
 
     def health_observed(self, type_key, native):
         return AP3.PROFILE.health_observed(type_key, native)
