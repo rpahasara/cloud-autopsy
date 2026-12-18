@@ -1,0 +1,37 @@
+{
+  "contract_version": "ca-adapter-protocol/0.3",
+  "kind": "adapter-manifest",
+  "adapter_id": "aws-ec2",
+  "adapter_version": "0.1.0",
+  "provider": "aws",
+  "partitions": ["aws"],
+  "registry": {
+    "registry_id": "aws-ec2-registry",
+    "registry_digest": "ca-jcs-profile-sha256/0.1-provisional:abcd2b9fa5af0f328367d54b9a90bad0cb97882d3ef88e4250ab2bfe26f29256"
+  },
+  "resource_types": ["aws.ec2.instance", "aws.ec2.securityGroup", "aws.ec2.subnet", "aws.ec2.vpc"],
+  "operations": ["aws.cloudtrail_lookup_events", "aws.ec2_describe_instance_status", "aws.ec2_describe_instances", "aws.ec2_describe_security_groups", "aws.ec2_describe_subnets", "aws.ec2_describe_vpcs"],
+  "required_permissions": ["cloudtrail:LookupEvents", "ec2:DescribeInstanceStatus", "ec2:DescribeInstances", "ec2:DescribeSecurityGroups", "ec2:DescribeSubnets", "ec2:DescribeVpcs"],
+  "event_sources": ["aws.cloudtrail_lookup_events"],
+  "limits": {"max_resources": 2000, "max_output_bytes": 1048576, "max_runtime_ms": 120000},
+  "sensitive_fields": ["aws.ec2.instance#UserData"],
+  "dependencies": ["python-stdlib"],
+  "acquisition_scopes": ["cluster"],
+  "operation_permissions": {
+    "aws.cloudtrail_lookup_events": ["cloudtrail:LookupEvents"],
+    "aws.ec2_describe_instance_status": ["ec2:DescribeInstanceStatus"],
+    "aws.ec2_describe_instances": ["ec2:DescribeInstances"],
+    "aws.ec2_describe_security_groups": ["ec2:DescribeSecurityGroups"],
+    "aws.ec2_describe_subnets": ["ec2:DescribeSubnets"],
+    "aws.ec2_describe_vpcs": ["ec2:DescribeVpcs"]
+  },
+  "evidence_sources": [
+    {"operation": "aws.cloudtrail_lookup_events", "source": "aws.cloudtrail", "id_scheme": "aws.cloudtrail.event_id", "clock_domain_id": "aws.cloudtrail", "timestamp_kinds": ["aws.cloudtrail.event_time"], "actor_schemes": [], "projection": "aws.cloudtrail.ec2/0.1"}
+  ],
+  "capabilities": {
+    "aws.ec2.instance": {"changes": ["aws.cloudtrail_lookup_events"], "health": ["aws.ec2_describe_instance_status"], "inventory": ["aws.ec2_describe_instances"], "relationships": ["aws.ec2_describe_instances"]},
+    "aws.ec2.securityGroup": {"inventory": ["aws.ec2_describe_security_groups"], "relationships": ["aws.ec2_describe_security_groups"]},
+    "aws.ec2.subnet": {"inventory": ["aws.ec2_describe_subnets"], "relationships": ["aws.ec2_describe_subnets"]},
+    "aws.ec2.vpc": {"inventory": ["aws.ec2_describe_vpcs"]}
+  }
+}
