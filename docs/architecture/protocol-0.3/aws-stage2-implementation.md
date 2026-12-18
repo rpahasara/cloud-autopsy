@@ -267,7 +267,7 @@ The GO requires stopping where the existing protocol cannot accurately represent
 
 ## <a id="evidence"></a>14. Evidence
 
-- `tests/app/test_aws_stage2.py` has 93 tests in 13 classes. Every result is validated through the unchanged `protocol_v3.decode_result`:
+- `tests/app/test_aws_stage2.py` has 94 tests in 13 classes. Every result is validated through the unchanged `protocol_v3.decode_result`:
   - artefacts, pins, permissions, selection and runtime isolation;
   - success, empty listings and replay;
   - pagination per token style, repeated tokens and page limits;
@@ -284,6 +284,7 @@ The GO requires stopping where the existing protocol cannot accurately represent
   - baselines.
 - Expected outcomes come from the GO, the specification and the references in [§11](#sources).
 - Mutation checks: a permissive engine allowlist, a `complete` claim over withheld targets, an RDS binding without stated evidence, and a non-`requested` effect each make tests fail.
+- One existing test changed: the 0.3 activation guard in `tests/app/test_protocol_v3.py` is an exact set of the modules that reference `core.protocol_v3`. The separate trusted Stage 2 profile (D-S2-1) is the one addition, and the set stays exact. The Stage 2 tests additionally assert that no product module imports the Stage 2 profile or adapter path.
 - Full regression, preservation and CI results are reported with the draft pull request and its checkpoint.
 
 ## <a id="limitations"></a>15. Limitations and gates
