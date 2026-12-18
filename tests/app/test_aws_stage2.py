@@ -253,6 +253,9 @@ class ArtefactTests(unittest.TestCase):
             text = path.read_text(encoding="utf-8")
             self.assertNotIn("adapter_stage2", text, path)
             self.assertNotIn("specs_stage2", text, path)
+        users = {p.relative_to(REPO).as_posix() for p in (REPO / "src").rglob("*.py")
+                 if "aws_profile_stage2" in p.read_text(encoding="utf-8")}
+        self.assertEqual(users, set())  # the trusted Stage 2 profile is imported by tests only
 
     def test_new_product_source_is_ascii(self):
         for rel in ("src/cloud_autopsy/worker/adapters/aws_adapter/adapter_stage2.py",
