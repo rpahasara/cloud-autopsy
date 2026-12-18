@@ -43,7 +43,7 @@ Status values: implemented (an executable test exists and passes); deferred to W
 | Vectors | Status | Notes |
 |---|---|---|
 | V01, V02, V04, V07, V08, V10 to V14, V16, V17, V19 to V27, V29 to V39 | Implemented | V07 and V10 use a synthetic no-identity source; V33 a synthetic manifest without health operations; V20 and V48 a synthetic continuous-domain profile |
-| V03, V05 | Implemented, host-side only | Host refusal and quarantine are executable; adapter withholding needs the AWS adapter migration (WP4) |
+| V03, V05 | Implemented, host-side only | Host refusal and quarantine are executable; adapter withholding needs the AWS adapter migration (WP4). Updated 2026-12-18: the adapter side is executable under WP4-A ([WP4-A record section 10](wp4a-implementation.md#matrix)) |
 | V18 | Implemented, event identities only | Provider event identity separation across tenants and scopes is verified. This is not principal-reference verification, which is WP3 |
 | V15 | Deferred to WP3 | Principal canonicalization and keyed references |
 | V06, V40 | Deferred to persistence | Cross-result conflicts and replay of persisted 0.2 changes (CA-MS-08) |
