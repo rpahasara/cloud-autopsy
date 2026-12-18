@@ -2,6 +2,8 @@
 
 **Status: PROPOSED DESIGN FOR REVIEW. NOT IMPLEMENTED. [CA-DEC-010](../adr/CA-DEC-010.md) STAYS PROPOSED.** Prepared under the owner's "CA-MS-06 — Documentation Integration and Protocol 0.3 Architecture Design GO" (2026-12-17) on `main` `1b05385` (PR #64 integrated). This package is documentation only. It changes no executable contract, vector, test, migration, workflow, adapter or classification, and it grants no architecture, security or privacy acceptance.
 
+**Update 2026-12-18 (WP4-A, Stage 2):** WP4-A is integrated on `main` at `2f2c59d` ([integration record](aws-stage2-implementation.md#wp4a)). The AWS Stage 2 synthetic implementation is in a draft pull request and is not integrated ([record](aws-stage2-implementation.md)).
+
 **Update 2026-12-18:** the first implementation increment (`restricted-1`) is integrated on `main` at `2289cce`, synthetic only and not activated ([integration record](integration-record.md), [increment record](increment-1.md)). The design documents above are unchanged by it, and no acceptance is recorded.
 
 ## <a id="contents"></a>Contents
@@ -9,7 +11,8 @@
 | Document | Covers |
 |---|---|
 | [wp4a-implementation.md](wp4a-implementation.md) | WP4-A implementation record: the AWS synthetic adapter's in-process 0.3 output, version selection, coverage, 0.2 byte identity, limitations |
-| [aws-stage2-proposal.md](aws-stage2-proposal.md) | Proposed AWS Stage 2 receiving plan (Auto Scaling groups, ELBv2 load balancers and target groups, RDS DB instances); not authorized for implementation |
+| [aws-stage2-implementation.md](aws-stage2-implementation.md) | AWS Stage 2 synthetic implementation record (draft pull request, not integrated), including the WP4-A integration record, provider sources, assumptions and the architectural blockers B-1 and B-2 |
+| [aws-stage2-proposal.md](aws-stage2-proposal.md) | AWS Stage 2 receiving plan (Auto Scaling groups, ELBv2 load balancers and target groups, RDS DB instances); implemented synthetically under the Stage 2 GO, see the implementation record |
 | [integration-record.md](integration-record.md) | Controlled integration of the first increment: merge references, CI, preservation, follow-ups, remaining reviews, WP4-A receiving requirements |
 | [wp4a-proposal.md](wp4a-proposal.md) | Proposed WP4-A: AWS synthetic fixtures emit 0.3 (not started) |
 | [increment-1.md](increment-1.md) | First implementation increment (`restricted-1`): files, reused contracts, AWS profile, vector matrix, determinism, boundaries |

@@ -1,6 +1,8 @@
 # AWS Stage 2: proposed resource expansion (receiving plan)
 
-**Status: PROPOSED, NOT STARTED, NOT AUTHORIZED FOR IMPLEMENTATION.** Prepared under the "CA-MS-06 — WP4-A Final Integration Readiness" GO (2026-12-18), section 9. It needs its own GO. It builds on the [WP4-A implementation](wp4a-implementation.md) and on its [Stage 2 receiving requirements](wp4a-implementation.md#stage2). Nothing here is provider-specialist, security or privacy approval. Provider facts come from the official AWS API references, read 2026-12-18. Where those references are silent, this document says so instead of assuming.
+**Update 2026-12-18:** implemented synthetically under the "WP4-A Controlled Integration and AWS Stage 2 Synthetic Implementation GO" (draft pull request, not integrated). Where the implementation differs from this plan, the [implementation record](aws-stage2-implementation.md) governs. The text below is kept as the plan that was authorized.
+
+**Original status: PROPOSED, NOT STARTED, NOT AUTHORIZED FOR IMPLEMENTATION.** Prepared under the "CA-MS-06 — WP4-A Final Integration Readiness" GO (2026-12-18), section 9. It needs its own GO. It builds on the [WP4-A implementation](wp4a-implementation.md) and on its [Stage 2 receiving requirements](wp4a-implementation.md#stage2). Nothing here is provider-specialist, security or privacy approval. Provider facts come from the official AWS API references, read 2026-12-18. Where those references are silent, this document says so instead of assuming.
 
 ## <a id="scope"></a>1. Proposed scope
 

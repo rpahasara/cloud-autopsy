@@ -160,17 +160,17 @@ class Caller(A.Caller):
         super().__init__(*args)
         self.brackets, self.completed = {}, {}
 
-    def _request(self, op, token, stream):
+    def _request(self, op, token, stream, subject=None):
         lower = self.clock()
-        body = super()._request(op, token, stream)
+        body = super()._request(op, token, stream, subject)
         if isinstance(body, dict):
             if token is None:
                 self.brackets[op] = []  # a (re)started listing: earlier pages were discarded
             self.brackets.setdefault(op, []).append((SYNTHETIC_EPOCH_MS + lower, SYNTHETIC_EPOCH_MS + self.clock()))
         return body
 
-    def pages(self, op, stream, items_field):
-        out = super().pages(op, stream, items_field)
+    def pages(self, op, stream, items_field, token_field="NextToken", subject=None):
+        out = super().pages(op, stream, items_field, token_field, subject)
         self.completed[op] = out is not None
         return out
 

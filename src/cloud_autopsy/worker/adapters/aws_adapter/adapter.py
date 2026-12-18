@@ -146,16 +146,22 @@ def _retry_after_ms(headers):
 
 
 class Caller:
-    """Every provider call goes through here: read allowlist, retry budget, pagination and body checks."""
+    """Every provider call goes through here: read allowlist, retry budget, pagination and body checks.
+
+    ``CATALOGUE`` is the closed operation catalogue (a subclass may name a reviewed superset). ``subject`` names
+    the one resource a per-resource read is about (synthetic transport key only), and ``token_field`` the
+    response field carrying the next pagination token; both default to the 0.2 behaviour."""
+
+    CATALOGUE = S.READ_OPERATIONS
 
     def __init__(self, job, transport, clock, sleep, deadline):
-        self.allowed = frozenset(job["operations"]) & frozenset(S.READ_OPERATIONS)
+        self.allowed = frozenset(job["operations"]) & frozenset(self.CATALOGUE)
         self.transport, self.clock, self.sleep, self.deadline = transport, clock, sleep, deadline
 
-    def _request(self, op, token, stream):
+    def _request(self, op, token, stream, subject=None):
         if op not in self.allowed:
             raise RequestRefused(op)
-        service, action = S.READ_OPERATIONS[op]
+        service, action = self.CATALOGUE[op]
         attempt = 0
         while True:
             if self.clock() >= self.deadline:
@@ -163,7 +169,8 @@ class Caller:
                 return None
             hint = 0
             try:
-                resp = self.transport.call(service, action, token)
+                resp = self.transport.call(service, action, token) if subject is None else \
+                    self.transport.call(service, action, token, subject)
             except T.TransportFailure as exc:
                 reason = "timeout" if exc.kind == "timeout" else "api_unavailable"
             else:
@@ -198,13 +205,14 @@ class Caller:
                 return None
             self.sleep(wait)
 
-    def pages(self, op, stream, items_field):
+    def pages(self, op, stream, items_field, token_field="NextToken", subject=None):
         """All pages' item arrays of one listing, or ``None`` after recording the typed gap."""
         restarts = 0
         while True:
             pages, seen, token = [], set(), None
             for _ in range(MAX_PAGES):
-                body = self._request(op, token, stream)
+                body = self._request(op, token, stream) if subject is None else \
+                    self._request(op, token, stream, subject)
                 if body is _EXPIRED:
                     break
                 if body is None:
@@ -214,7 +222,7 @@ class Caller:
                     stream.gap("invalid_response")
                     return None
                 pages.append(items)
-                nxt = body.get("NextToken")
+                nxt = body.get(token_field) if token_field is not None else None  # None: one page
                 if nxt is None:
                     return pages
                 if not isinstance(nxt, str) or not TOKEN.fullmatch(nxt) or nxt in seen:
@@ -353,10 +361,13 @@ def _event(entry, account, region, start_us, end_us):
     return event_id, when.micros, EVENT_CHANGES[name], tuple(sorted(set(ids))), "userIdentity" in record
 
 
-def consistent_record(entry, account, region, start_us, end_us):
+def consistent_record(entry, account, region, start_us, end_us, sources=(EVENT_SOURCE_NAME,), mutating=None):
     """``(event_id, name, Timestamp, record)`` for one CloudTrail ``LookupEvents`` entry whose outer fields and
     embedded record agree (AWS-GPT-001 to 004), or ``S.ItemInvalid(code)``. Shared by the 0.2 and 0.3 encodings;
-    it decides nothing about changes. ``record`` is the parsed embedded record: it never leaves the adapter."""
+    it decides nothing about changes. ``record`` is the parsed embedded record: it never leaves the adapter.
+    ``sources`` are the admitted event sources (the record's must equal the outer one) and ``mutating`` the
+    names that may never be read-only; both default to the reviewed EC2 values."""
+    mutating = EVENT_CHANGES if mutating is None else mutating
     if not isinstance(entry, dict):
         _reject("event_not_object")
     event_id, name, when = entry.get("EventId"), entry.get("EventName"), S.parse_timestamp(entry.get("EventTime"))
@@ -366,7 +377,7 @@ def consistent_record(entry, account, region, start_us, end_us):
         _reject("event_name_invalid")
     if when is None:
         _reject("event_time_invalid")
-    if entry.get("EventSource") != EVENT_SOURCE_NAME:
+    if entry.get("EventSource") not in sources:
         _reject("event_source_mismatch")
     read_only = entry.get("ReadOnly")
     if read_only not in ("true", "false"):
@@ -384,7 +395,7 @@ def consistent_record(entry, account, region, start_us, end_us):
         _reject("event_id_mismatch")
     if record.get("eventName") != name:
         _reject("event_name_mismatch")
-    if record.get("eventSource") != EVENT_SOURCE_NAME:
+    if record.get("eventSource") != entry["EventSource"]:
         _reject("event_source_mismatch")
     recorded = S.parse_timestamp(record.get("eventTime"))
     if recorded is None or not recorded.consistent(when):
@@ -403,7 +414,7 @@ def consistent_record(entry, account, region, start_us, end_us):
         _reject("event_error_invalid")
     if error is None and "errorMessage" in record:
         _reject("event_error_invalid")
-    if name in EVENT_CHANGES and record["readOnly"]:
+    if name in mutating and record["readOnly"]:
         _reject("event_read_only_mismatch")  # a mutating API call recorded as read-only is contradictory
     return event_id, name, when, record
 
