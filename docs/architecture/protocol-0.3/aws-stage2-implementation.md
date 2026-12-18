@@ -267,7 +267,7 @@ The GO requires stopping where the existing protocol cannot accurately represent
 
 ## <a id="evidence"></a>14. Evidence
 
-- `tests/app/test_aws_stage2.py` has 94 tests in 13 classes. Every result is validated through the unchanged `protocol_v3.decode_result`:
+- `tests/app/test_aws_stage2.py` has 93 tests in 13 classes. Every result is validated through the unchanged `protocol_v3.decode_result`:
   - artefacts, pins, permissions, selection and runtime isolation;
   - success, empty listings and replay;
   - pagination per token style, repeated tokens and page limits;
