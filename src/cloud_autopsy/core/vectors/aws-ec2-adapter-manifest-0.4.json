@@ -1,0 +1,43 @@
+{
+  "contract_version": "ca-adapter-protocol/0.4",
+  "kind": "adapter-manifest",
+  "adapter_id": "aws-ec2",
+  "adapter_version": "0.3.0",
+  "provider": "aws",
+  "partitions": ["aws"],
+  "registry": {"registry_id": "aws-relationship-identity-registry", "registry_digest": "ca-jcs-profile-sha256/0.1-provisional:98f82f57a95da6c69fa5028f578a413ef9b6cb7c8bdd0f96c49bb82942cc9e13"},
+  "resource_types": ["aws.autoscaling.group", "aws.ec2.instance", "aws.ec2.securityGroup", "aws.ec2.subnet", "aws.ec2.vpc", "aws.elbv2.loadBalancer", "aws.elbv2.targetGroup", "aws.rds.dbInstance"],
+  "operations": ["aws.autoscaling_describe_auto_scaling_groups", "aws.cloudtrail_lookup_events", "aws.ec2_describe_instance_status", "aws.ec2_describe_instances", "aws.ec2_describe_security_groups", "aws.ec2_describe_subnets", "aws.ec2_describe_vpcs", "aws.elbv2_describe_load_balancers", "aws.elbv2_describe_target_groups", "aws.elbv2_describe_target_health", "aws.rds_describe_db_instances"],
+  "required_permissions": ["autoscaling:DescribeAutoScalingGroups", "cloudtrail:LookupEvents", "ec2:DescribeInstanceStatus", "ec2:DescribeInstances", "ec2:DescribeSecurityGroups", "ec2:DescribeSubnets", "ec2:DescribeVpcs", "elasticloadbalancing:DescribeLoadBalancers", "elasticloadbalancing:DescribeTargetGroups", "elasticloadbalancing:DescribeTargetHealth", "rds:DescribeDBInstances"],
+  "event_sources": ["aws.cloudtrail_lookup_events"],
+  "limits": {"max_resources": 2000, "max_output_bytes": 1048576, "max_runtime_ms": 120000},
+  "sensitive_fields": ["aws.autoscaling.group#Context", "aws.autoscaling.group#LaunchConfigurationName", "aws.autoscaling.group#LaunchTemplate", "aws.autoscaling.group#MixedInstancesPolicy", "aws.autoscaling.group#ServiceLinkedRoleARN", "aws.autoscaling.group#Tags", "aws.ec2.instance#UserData", "aws.elbv2.loadBalancer#CanonicalHostedZoneId", "aws.elbv2.loadBalancer#CustomerOwnedIpv4Pool", "aws.elbv2.loadBalancer#DNSName", "aws.elbv2.loadBalancer#IpamPools", "aws.elbv2.targetGroup#HealthCheckPath", "aws.elbv2.targetGroup#Matcher", "aws.rds.dbInstance#ActivityStreamKmsKeyId", "aws.rds.dbInstance#AssociatedRoles", "aws.rds.dbInstance#CACertificateIdentifier", "aws.rds.dbInstance#CertificateDetails", "aws.rds.dbInstance#DBName", "aws.rds.dbInstance#DomainMemberships", "aws.rds.dbInstance#Endpoint", "aws.rds.dbInstance#KmsKeyId", "aws.rds.dbInstance#ListenerEndpoint", "aws.rds.dbInstance#MasterUserSecret", "aws.rds.dbInstance#MasterUsername", "aws.rds.dbInstance#MonitoringRoleArn", "aws.rds.dbInstance#PerformanceInsightsKMSKeyId", "aws.rds.dbInstance#PubliclyAccessible", "aws.rds.dbInstance#TagList"],
+  "dependencies": ["python-stdlib"],
+  "acquisition_scopes": ["cluster"],
+  "operation_permissions": {
+    "aws.autoscaling_describe_auto_scaling_groups": ["autoscaling:DescribeAutoScalingGroups"],
+    "aws.cloudtrail_lookup_events": ["cloudtrail:LookupEvents"],
+    "aws.ec2_describe_instance_status": ["ec2:DescribeInstanceStatus"],
+    "aws.ec2_describe_instances": ["ec2:DescribeInstances"],
+    "aws.ec2_describe_security_groups": ["ec2:DescribeSecurityGroups"],
+    "aws.ec2_describe_subnets": ["ec2:DescribeSubnets"],
+    "aws.ec2_describe_vpcs": ["ec2:DescribeVpcs"],
+    "aws.elbv2_describe_load_balancers": ["elasticloadbalancing:DescribeLoadBalancers"],
+    "aws.elbv2_describe_target_groups": ["elasticloadbalancing:DescribeTargetGroups"],
+    "aws.elbv2_describe_target_health": ["elasticloadbalancing:DescribeTargetHealth"],
+    "aws.rds_describe_db_instances": ["rds:DescribeDBInstances"]
+  },
+  "evidence_sources": [
+    {"operation": "aws.cloudtrail_lookup_events", "source": "aws.cloudtrail", "id_scheme": "aws.cloudtrail.event_id", "clock_domain_id": "aws.cloudtrail", "timestamp_kinds": ["aws.cloudtrail.event_time"], "actor_schemes": [], "projection": "aws.cloudtrail.stage2/0.1"}
+  ],
+  "capabilities": {
+    "aws.autoscaling.group": {"changes": ["aws.cloudtrail_lookup_events"], "health": [], "inventory": ["aws.autoscaling_describe_auto_scaling_groups"], "relationships": ["aws.autoscaling_describe_auto_scaling_groups"]},
+    "aws.ec2.instance": {"changes": ["aws.cloudtrail_lookup_events"], "health": ["aws.ec2_describe_instance_status"], "inventory": ["aws.ec2_describe_instances"], "relationships": ["aws.ec2_describe_instances"]},
+    "aws.ec2.securityGroup": {"inventory": ["aws.ec2_describe_security_groups"], "relationships": ["aws.ec2_describe_security_groups"]},
+    "aws.ec2.subnet": {"inventory": ["aws.ec2_describe_subnets"], "relationships": ["aws.ec2_describe_subnets"]},
+    "aws.ec2.vpc": {"inventory": ["aws.ec2_describe_vpcs"]},
+    "aws.elbv2.loadBalancer": {"changes": ["aws.cloudtrail_lookup_events"], "health": [], "inventory": ["aws.elbv2_describe_load_balancers"], "relationships": ["aws.elbv2_describe_load_balancers"]},
+    "aws.elbv2.targetGroup": {"changes": ["aws.cloudtrail_lookup_events"], "health": [], "inventory": ["aws.elbv2_describe_target_groups"], "relationships": ["aws.elbv2_describe_target_groups", "aws.elbv2_describe_target_health"]},
+    "aws.rds.dbInstance": {"changes": ["aws.cloudtrail_lookup_events"], "health": [], "inventory": ["aws.rds_describe_db_instances"], "relationships": ["aws.rds_describe_db_instances"]}
+  }
+}

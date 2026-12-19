@@ -151,11 +151,15 @@ def _exact(value, fields, code, reason, what):
         raise _refuse(code, reason, f"{what} must have exactly: " + ", ".join(sorted(fields)))
 
 
-def _envelope(doc, kind, fields, invalid):
+def _label(version):
+    return version.rsplit("/", 1)[1]
+
+
+def _envelope(doc, kind, fields, invalid, version=PROTOCOL_VERSION):
     if not isinstance(doc, dict):
         raise _refuse(invalid, "shape_invalid", f"{kind} must be an object")
-    if doc.get("contract_version") != PROTOCOL_VERSION:
-        raise ProtocolError(E.PROTOCOL_VERSION_MISMATCH, f"expected {PROTOCOL_VERSION}")
+    if doc.get("contract_version") != version:
+        raise ProtocolError(E.PROTOCOL_VERSION_MISMATCH, f"expected {version}")
     if doc.get("kind") != kind:
         raise _refuse(invalid, "shape_invalid", f"kind must be {kind}")
     if set(doc) != set(fields):
@@ -226,8 +230,14 @@ class Manifest:
 
 def decode_manifest(doc, registry):
     """Validate a 0.3 manifest: every 0.2 rule on the shared fields, then the 0.3 additions."""
+    return _decode_manifest(doc, registry, PROTOCOL_VERSION)
+
+
+def _decode_manifest(doc, registry, version):
+    """Shared by exact protocol versions with the 0.3 manifest shape (0.3, and 0.4, which changes only the
+    relationship target form); ``version`` is the one exact ``contract_version`` accepted."""
     bad = E.MANIFEST_INVALID
-    _envelope(doc, "adapter-manifest", _MANIFEST, bad)
+    _envelope(doc, "adapter-manifest", _MANIFEST, bad, version)
     m2 = P2.decode_manifest(_base(doc, ("evidence_sources", "capabilities"), P2.PROTOCOL_VERSION), registry)
     sources = doc["evidence_sources"]
     if not isinstance(sources, list) or len(sources) > P1.MAX_ITEMS:
@@ -343,26 +353,42 @@ def authorize_job(manifest, registry, binding, job_id, resource_types, operation
                   sub_scopes=(), limits=None, *, acquisition_scope="cluster", mode="scan", watch_window_ms=0,
                   grant=None, actor_policy="withhold", time_window=None, expected_manifest_digest=None):
     """Build a 0.3 job only inside the manifest, registry, binding, grant and restricted-1 acceptance."""
-    if not isinstance(manifest, Manifest):
-        raise _refuse(E.JOB_NOT_AUTHORIZED, "shape_invalid", "a 0.3 manifest is required")
+    return _authorize_job(PROTOCOL_VERSION, manifest, registry, binding, job_id, resource_types, operations,
+                          requested_capabilities, sub_scopes, limits, acquisition_scope=acquisition_scope, mode=mode,
+                          watch_window_ms=watch_window_ms, grant=grant, actor_policy=actor_policy,
+                          time_window=time_window, expected_manifest_digest=expected_manifest_digest)
+
+
+def _manifest_of(manifest, version):
+    if not isinstance(manifest, Manifest) or manifest.document.get("contract_version") != version:
+        raise _refuse(E.JOB_NOT_AUTHORIZED, "shape_invalid", f"a {_label(version)} manifest is required")
+
+
+def _authorize_job(version, manifest, registry, binding, job_id, resource_types, operations, requested_capabilities,
+                   sub_scopes=(), limits=None, *, acquisition_scope="cluster", mode="scan", watch_window_ms=0,
+                   grant=None, actor_policy="withhold", time_window=None, expected_manifest_digest=None):
+    _manifest_of(manifest, version)
     if expected_manifest_digest is not None and manifest.digest != expected_manifest_digest:
         raise ProtocolError(E.MANIFEST_DIGEST_MISMATCH, "manifest digest differs from the approved digest")
     j2 = P2.authorize_job(manifest.base, registry, binding, job_id, resource_types, operations, sub_scopes, limits,
                           acquisition_scope=acquisition_scope, mode=mode, watch_window_ms=watch_window_ms,
                           grant=grant)
-    doc = dict(j2.document, contract_version=PROTOCOL_VERSION, manifest_digest=manifest.digest,
+    doc = dict(j2.document, contract_version=version, manifest_digest=manifest.digest,
                actor_policy=actor_policy,
                requested_capabilities=[{"type": t, "capability": c} for t, c in
                                        sorted((r["type"], r["capability"]) for r in requested_capabilities)],
                time_window=time_window)
-    return decode_job(doc, manifest, registry, binding, grant=grant)
+    return _decode_job(version, doc, manifest, registry, binding, grant=grant)
 
 
 def decode_job(doc, manifest, registry, binding, grant=None):
     """Re-validate an untrusted 0.3 job: every 0.2 authorization invariant, then the 0.3 additions."""
-    _envelope(doc, "job", _JOB, E.JOB_INVALID)
-    if not isinstance(manifest, Manifest):
-        raise _refuse(E.JOB_NOT_AUTHORIZED, "shape_invalid", "a 0.3 manifest is required")
+    return _decode_job(PROTOCOL_VERSION, doc, manifest, registry, binding, grant=grant)
+
+
+def _decode_job(version, doc, manifest, registry, binding, grant=None):
+    _envelope(doc, "job", _JOB, E.JOB_INVALID, version)
+    _manifest_of(manifest, version)
     if doc["manifest_digest"] != manifest.digest:
         raise ProtocolError(E.MANIFEST_DIGEST_MISMATCH, "job names another manifest")
     base = _base(doc, ("actor_policy", "requested_capabilities", "time_window"), P2.PROTOCOL_VERSION)
@@ -401,6 +427,7 @@ class ProviderProfileV3:
     """
 
     provider = None
+    protocols = (PROTOCOL_VERSION,)  # the exact protocol versions whose results this profile may validate
 
     def conforms(self, type_key, native):
         raise NotImplementedError
@@ -975,12 +1002,21 @@ def _trusted_boundary(job, manifest, binding, profile):
 
 def validate_result(doc, job, manifest, registry, binding, profile):
     """Accept a 0.3 result only inside its job, manifest, registry, binding and the trusted 0.3 profile."""
+    return _validate_result(PROTOCOL_VERSION, doc, job, manifest, registry, binding, profile)
+
+
+def _validate_result(version, doc, job, manifest, registry, binding, profile, relationships=None):
+    """Shared result rules for exact versions with the 0.3 result shape. ``relationships`` (None: the 0.3 rule,
+    legacy targets through the 0.2 edge rules) is the version's edge rule:
+    ``relationships(items, job, manifest, registry, binding, profile, by_uid) -> edges``."""
     bad = E.RESULT_INVALID
-    _envelope(doc, "result", _RESULT, bad)
+    _envelope(doc, "result", _RESULT, bad, version)
     if not isinstance(job, Job) or not isinstance(manifest, Manifest) or \
-            manifest.digest != job.document["manifest_digest"]:
-        raise ProtocolError(E.RESULT_JOB_MISMATCH, "a 0.3 job and its manifest are required")
-    if not isinstance(profile, ProviderProfileV3) or profile.provider != binding.provider:
+            manifest.digest != job.document["manifest_digest"] or \
+            job.document.get("contract_version") != version or manifest.document.get("contract_version") != version:
+        raise ProtocolError(E.RESULT_JOB_MISMATCH, f"a {_label(version)} job and its manifest are required")
+    if not isinstance(profile, ProviderProfileV3) or profile.provider != binding.provider or \
+            version not in profile.protocols:
         raise _refuse(bad, "shape_invalid", "a trusted 0.3 provider profile for the binding's provider is required")
     for name in ("job_id", "tenant_id", "binding_id", "adapter_id", "adapter_version", "manifest_digest"):
         if doc[name] != job.document[name]:
@@ -1022,8 +1058,11 @@ def validate_result(doc, job, manifest, registry, binding, profile):
 
     if doc["relationships"] and not any(c == "relationships" for _, c in job.requested_capabilities):
         raise _refuse(E.RESULT_OUT_OF_SCOPE, "coverage_unit_unrequested", "edges need the relationships capability")
-    _edge_shapes(doc["relationships"])
-    edges = P2._edges(doc["relationships"], job, registry, binding, profile, by_uid)
+    if relationships is None:
+        _edge_shapes(doc["relationships"])
+        edges = P2._edges(doc["relationships"], job, registry, binding, profile, by_uid)
+    else:
+        edges = relationships(doc["relationships"], job, manifest, registry, binding, profile, by_uid)
     edge_keys = {canonical.digest(item) for item in doc["relationships"]}
     derived = profile.derive([(t, native) for (t, _uid), (_i, _s, native) in sorted(by_uid.items())]) \
         if by_uid else []
@@ -1057,6 +1096,10 @@ def validate_result(doc, job, manifest, registry, binding, profile):
 def decode_result(data, job, manifest, registry, binding, profile):
     """Parse 0.3 result bytes within the job's output limit (canonical profile: no floats, no lone
     surrogates, bounded depth and size) and validate them."""
+    return validate_result(_parse_result(data, job), job, manifest, registry, binding, profile)
+
+
+def _parse_result(data, job):
     limits = canonical.Limits(max_bytes=min(job.limits["max_output_bytes"], canonical.CEILING_BYTES))
     try:
         doc = canonical.loads(data, limits)
@@ -1064,15 +1107,19 @@ def decode_result(data, job, manifest, registry, binding, profile):
         code = E.RESULT_LIMIT_EXCEEDED if exc.code == CE.DOCUMENT_TOO_LARGE else E.RESULT_INVALID
         raise _refuse(code, "limit_exceeded" if code == E.RESULT_LIMIT_EXCEEDED else "shape_invalid",
                       "result is not canonical-profile JSON within the job limit: " + exc.code) from None
-    return validate_result(doc, job, manifest, registry, binding, profile)
+    return doc
 
 
 def failed_result(job, reason):
     """A platform-side failed 0.3 result for a job whose adapter produced no acceptable output."""
+    return _failed_result(PROTOCOL_VERSION, job, reason)
+
+
+def _failed_result(version, job, reason):
     if reason not in GAP_REASONS:
         raise _refuse(E.RESULT_INVALID, "shape_invalid", "gap reason is not a protocol gap reason")
     d = job.document
-    return {"contract_version": PROTOCOL_VERSION, "kind": "result", "job_id": d["job_id"],
+    return {"contract_version": version, "kind": "result", "job_id": d["job_id"],
             "tenant_id": d["tenant_id"], "binding_id": d["binding_id"], "adapter_id": d["adapter_id"],
             "adapter_version": d["adapter_version"], "manifest_digest": d["manifest_digest"], "status": "failed",
             "resources": [], "coverage": [],
