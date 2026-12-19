@@ -125,8 +125,10 @@ def strict_loads(data):
     return doc
 
 
-def request_key(service, action, token=None):
-    return f"{service}:{action}" + (f"#{token}" if token is not None else "")
+def request_key(service, action, token=None, subject=None):
+    """``service:Action[?subject][#token]``; ``subject`` names the resource of a per-resource read."""
+    return f"{service}:{action}" + (f"?{subject}" if subject is not None else "") + \
+        (f"#{token}" if token is not None else "")
 
 
 class FixtureTransport:
@@ -140,9 +142,9 @@ class FixtureTransport:
         self._clock = clock
         self.requests = []
 
-    def call(self, service, action, token=None):
+    def call(self, service, action, token=None, subject=None):
         """One API call. Returns a ``Response`` whose ``body`` is raw bytes (never parsed here)."""
-        key = request_key(service, action, token)
+        key = request_key(service, action, token, subject)
         self.requests.append(key)
         self._clock.now += 1
         queue = self._responses.get(key)

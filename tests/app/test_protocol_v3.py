@@ -1132,7 +1132,9 @@ class CompatibilityTests(unittest.TestCase):
         self.assertEqual(P2.validate_result(r2, j2, REGISTRY, b, AP.PROFILE.for_binding(b)).status, "failed")
 
     def test_v03_is_not_activated_in_the_worker_or_runtime(self):
-        allowed = {Path("src/cloud_autopsy/core/protocol_v3.py"), Path("src/cloud_autopsy/app/aws_profile_v3.py")}
+        # AWS Stage 2 GO (D-S2-1): the separate trusted Stage 2 profile is the one addition; still an exact set.
+        allowed = {Path("src/cloud_autopsy/core/protocol_v3.py"), Path("src/cloud_autopsy/app/aws_profile_v3.py"),
+                   Path("src/cloud_autopsy/app/aws_profile_stage2.py")}
         users = {p.relative_to(REPO) for p in (REPO / "src").rglob("*.py")
                  if "protocol_v3" in p.read_text(encoding="utf-8")}
         self.assertEqual(users, allowed)

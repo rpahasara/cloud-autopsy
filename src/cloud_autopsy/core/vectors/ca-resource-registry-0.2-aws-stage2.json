@@ -1,0 +1,210 @@
+{
+  "contract_version": "ca-resource-registry/0.2",
+  "registry_id": "aws-stage2-registry",
+  "types": [
+    {
+      "type": "aws.ec2.instance",
+      "provider": "aws",
+      "native_type": "AWS::EC2::Instance",
+      "category": "compute",
+      "identity": {"native_id": "InstanceId", "kind": "immutable", "case": "sensitive", "sub_scope": null, "generation": null},
+      "native_schema": "aws:ec2#Instance",
+      "normalized_attributes": [
+        {"name": "state", "path": "State.Name", "type": "string"},
+        {"name": "instance_type", "path": "InstanceType", "type": "string"},
+        {"name": "availability_zone", "path": "Placement.AvailabilityZone", "type": "string"},
+        {"name": "subnet_id", "path": "SubnetId", "type": "string"},
+        {"name": "vpc_id", "path": "VpcId", "type": "string"},
+        {"name": "launch_time", "path": "LaunchTime", "type": "string"},
+        {"name": "instance_status", "path": "StatusChecks.InstanceStatus", "type": "string"},
+        {"name": "system_status", "path": "StatusChecks.SystemStatus", "type": "string"}
+      ],
+      "sensitive_fields": [
+        {"path": "UserData", "handling": "drop"}
+      ],
+      "relationships": [
+        {"name": "in_subnet", "target": "aws.ec2.subnet", "cardinality": "one"},
+        {"name": "in_vpc", "target": "aws.ec2.vpc", "cardinality": "one"},
+        {"name": "uses_security_group", "target": "aws.ec2.securityGroup", "cardinality": "many"}
+      ],
+      "capabilities": {"declared": ["change_events", "inventory"]},
+      "acquisition": ["aws.cloudtrail_lookup_events", "aws.ec2_describe_instance_status", "aws.ec2_describe_instances"]
+    },
+    {
+      "type": "aws.ec2.vpc",
+      "provider": "aws",
+      "native_type": "AWS::EC2::VPC",
+      "category": "network",
+      "identity": {"native_id": "VpcId", "kind": "immutable", "case": "sensitive", "sub_scope": null, "generation": null},
+      "native_schema": "aws:ec2#Vpc",
+      "normalized_attributes": [
+        {"name": "cidr_block", "path": "CidrBlock", "type": "string"},
+        {"name": "state", "path": "State", "type": "string"},
+        {"name": "is_default", "path": "IsDefault", "type": "boolean"}
+      ],
+      "sensitive_fields": [],
+      "relationships": [],
+      "capabilities": {"declared": ["inventory"]},
+      "acquisition": ["aws.ec2_describe_vpcs"]
+    },
+    {
+      "type": "aws.ec2.subnet",
+      "provider": "aws",
+      "native_type": "AWS::EC2::Subnet",
+      "category": "network",
+      "identity": {"native_id": "SubnetId", "kind": "immutable", "case": "sensitive", "sub_scope": null, "generation": null},
+      "native_schema": "aws:ec2#Subnet",
+      "normalized_attributes": [
+        {"name": "vpc_id", "path": "VpcId", "type": "string"},
+        {"name": "cidr_block", "path": "CidrBlock", "type": "string"},
+        {"name": "availability_zone", "path": "AvailabilityZone", "type": "string"},
+        {"name": "state", "path": "State", "type": "string"}
+      ],
+      "sensitive_fields": [],
+      "relationships": [
+        {"name": "in_vpc", "target": "aws.ec2.vpc", "cardinality": "one"}
+      ],
+      "capabilities": {"declared": ["inventory"]},
+      "acquisition": ["aws.ec2_describe_subnets"]
+    },
+    {
+      "type": "aws.ec2.securityGroup",
+      "provider": "aws",
+      "native_type": "AWS::EC2::SecurityGroup",
+      "category": "network",
+      "identity": {"native_id": "GroupId", "kind": "immutable", "case": "sensitive", "sub_scope": null, "generation": null},
+      "native_schema": "aws:ec2#SecurityGroup",
+      "normalized_attributes": [
+        {"name": "group_name", "path": "GroupName", "type": "string"},
+        {"name": "vpc_id", "path": "VpcId", "type": "string"}
+      ],
+      "sensitive_fields": [],
+      "relationships": [
+        {"name": "in_vpc", "target": "aws.ec2.vpc", "cardinality": "one"}
+      ],
+      "capabilities": {"declared": ["inventory"]},
+      "acquisition": ["aws.ec2_describe_security_groups"]
+    },
+    {
+      "type": "aws.elbv2.loadBalancer",
+      "provider": "aws",
+      "native_type": "AWS::ElasticLoadBalancingV2::LoadBalancer",
+      "category": "network",
+      "identity": {"native_id": "LoadBalancerArn", "kind": "immutable", "case": "sensitive", "sub_scope": null, "generation": null},
+      "native_schema": "aws:elasticloadbalancing#LoadBalancer",
+      "normalized_attributes": [
+        {"name": "type", "path": "Type", "type": "string"},
+        {"name": "scheme", "path": "Scheme", "type": "string"},
+        {"name": "state", "path": "State.Code", "type": "string"},
+        {"name": "vpc_id", "path": "VpcId", "type": "string"}
+      ],
+      "sensitive_fields": [
+        {"path": "CanonicalHostedZoneId", "handling": "drop"},
+        {"path": "CustomerOwnedIpv4Pool", "handling": "drop"},
+        {"path": "DNSName", "handling": "drop"},
+        {"path": "IpamPools", "handling": "drop"}
+      ],
+      "relationships": [
+        {"name": "in_subnet", "target": "aws.ec2.subnet", "cardinality": "many"},
+        {"name": "in_vpc", "target": "aws.ec2.vpc", "cardinality": "one"},
+        {"name": "uses_security_group", "target": "aws.ec2.securityGroup", "cardinality": "many"}
+      ],
+      "capabilities": {"declared": ["change_events", "inventory"]},
+      "acquisition": ["aws.cloudtrail_lookup_events", "aws.elbv2_describe_load_balancers"]
+    },
+    {
+      "type": "aws.elbv2.targetGroup",
+      "provider": "aws",
+      "native_type": "AWS::ElasticLoadBalancingV2::TargetGroup",
+      "category": "network",
+      "identity": {"native_id": "TargetGroupArn", "kind": "immutable", "case": "sensitive", "sub_scope": null, "generation": null},
+      "native_schema": "aws:elasticloadbalancing#TargetGroup",
+      "normalized_attributes": [
+        {"name": "target_type", "path": "TargetType", "type": "string"},
+        {"name": "protocol", "path": "Protocol", "type": "string"},
+        {"name": "port", "path": "Port", "type": "integer"},
+        {"name": "vpc_id", "path": "VpcId", "type": "string"}
+      ],
+      "sensitive_fields": [
+        {"path": "HealthCheckPath", "handling": "drop"},
+        {"path": "Matcher", "handling": "drop"}
+      ],
+      "relationships": [
+        {"name": "has_target", "target": "aws.ec2.instance", "cardinality": "many"},
+        {"name": "in_vpc", "target": "aws.ec2.vpc", "cardinality": "one"}
+      ],
+      "capabilities": {"declared": ["change_events", "inventory"]},
+      "acquisition": ["aws.cloudtrail_lookup_events", "aws.elbv2_describe_target_groups", "aws.elbv2_describe_target_health"]
+    },
+    {
+      "type": "aws.autoscaling.group",
+      "provider": "aws",
+      "native_type": "AWS::AutoScaling::AutoScalingGroup",
+      "category": "compute",
+      "identity": {"native_id": "AutoScalingGroupARN", "kind": "immutable", "case": "sensitive", "sub_scope": null, "generation": null},
+      "native_schema": "aws:autoscaling#AutoScalingGroup",
+      "normalized_attributes": [
+        {"name": "min_size", "path": "MinSize", "type": "integer"},
+        {"name": "max_size", "path": "MaxSize", "type": "integer"},
+        {"name": "desired_capacity", "path": "DesiredCapacity", "type": "integer"},
+        {"name": "vpc_zone_identifier", "path": "VPCZoneIdentifier", "type": "string"}
+      ],
+      "sensitive_fields": [
+        {"path": "Context", "handling": "drop"},
+        {"path": "LaunchConfigurationName", "handling": "drop"},
+        {"path": "LaunchTemplate", "handling": "drop"},
+        {"path": "MixedInstancesPolicy", "handling": "drop"},
+        {"path": "ServiceLinkedRoleARN", "handling": "drop"},
+        {"path": "Tags", "handling": "drop"}
+      ],
+      "relationships": [
+        {"name": "has_member", "target": "aws.ec2.instance", "cardinality": "many"},
+        {"name": "in_subnet", "target": "aws.ec2.subnet", "cardinality": "many"}
+      ],
+      "capabilities": {"declared": ["change_events", "inventory"]},
+      "acquisition": ["aws.autoscaling_describe_auto_scaling_groups", "aws.cloudtrail_lookup_events"]
+    },
+    {
+      "type": "aws.rds.dbInstance",
+      "provider": "aws",
+      "native_type": "AWS::RDS::DBInstance",
+      "category": "database",
+      "identity": {"native_id": "DbiResourceId", "kind": "immutable", "case": "sensitive", "sub_scope": null, "generation": null},
+      "native_schema": "aws:rds#DBInstance",
+      "normalized_attributes": [
+        {"name": "db_instance_arn", "path": "DBInstanceArn", "type": "string"},
+        {"name": "engine", "path": "Engine", "type": "string"},
+        {"name": "engine_version", "path": "EngineVersion", "type": "string"},
+        {"name": "instance_class", "path": "DBInstanceClass", "type": "string"},
+        {"name": "status", "path": "DBInstanceStatus", "type": "string"},
+        {"name": "availability_zone", "path": "AvailabilityZone", "type": "string"},
+        {"name": "multi_az", "path": "MultiAZ", "type": "boolean"},
+        {"name": "vpc_id", "path": "DBSubnetGroup.VpcId", "type": "string"}
+      ],
+      "sensitive_fields": [
+        {"path": "ActivityStreamKmsKeyId", "handling": "drop"},
+        {"path": "AssociatedRoles", "handling": "drop"},
+        {"path": "CACertificateIdentifier", "handling": "drop"},
+        {"path": "CertificateDetails", "handling": "drop"},
+        {"path": "DBName", "handling": "drop"},
+        {"path": "DomainMemberships", "handling": "drop"},
+        {"path": "Endpoint", "handling": "drop"},
+        {"path": "KmsKeyId", "handling": "drop"},
+        {"path": "ListenerEndpoint", "handling": "drop"},
+        {"path": "MasterUserSecret", "handling": "drop"},
+        {"path": "MasterUsername", "handling": "drop"},
+        {"path": "MonitoringRoleArn", "handling": "drop"},
+        {"path": "PerformanceInsightsKMSKeyId", "handling": "drop"},
+        {"path": "PubliclyAccessible", "handling": "drop"},
+        {"path": "TagList", "handling": "drop"}
+      ],
+      "relationships": [
+        {"name": "in_subnet", "target": "aws.ec2.subnet", "cardinality": "many"},
+        {"name": "in_vpc", "target": "aws.ec2.vpc", "cardinality": "one"},
+        {"name": "uses_security_group", "target": "aws.ec2.securityGroup", "cardinality": "many"}
+      ],
+      "capabilities": {"declared": ["change_events", "inventory"]},
+      "acquisition": ["aws.cloudtrail_lookup_events", "aws.rds_describe_db_instances"]
+    }
+  ]
+}
