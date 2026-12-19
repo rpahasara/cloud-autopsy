@@ -2,6 +2,8 @@
 
 **Status: PROPOSED FOR REVIEW. NOT IMPLEMENTED, NOT AUTHORIZED FOR IMPLEMENTATION.** Prepared under the owner's "CA-MS-06 — AWS Stage 2 Final Security and Integration Readiness GO" (2026-12-18), section 2. Under that GO the relationship identifier format is not widened. Nothing here changes a contract, vector, test or classification. It is not architecture acceptance, and CA-DEC-010 stays Proposed.
 
+**Update 2026-12-19:** under the owner's "CA-MS-06 — AWS Stage 2 Controlled Integration and B-1 Canonical Relationship Identity GO", Option 2 is implemented as the restricted `ca-adapter-protocol/0.4` increment in a draft pull request. It is not integrated. See the [implementation record](relationship-identity-implementation.md), which also answers the open questions on global types ([§11](relationship-identity-implementation.md#global)) and on dangling references ([§6](relationship-identity-implementation.md#dangling)). The proposal below is kept as reviewed.
+
 ## <a id="problem"></a>1. Problem
 
 Protocol 0.2 relationship rules are reused unchanged by 0.3 (`protocol_v2._edges`). They require a relationship target `uid` to match `NATIVE_UID = [A-Za-z0-9][A-Za-z0-9._:-]{0,127}`. That pattern fits Kubernetes UIDs and EC2 IDs (`i-…`, `vpc-…`), but not identities that contain `/` or exceed 128 characters:
