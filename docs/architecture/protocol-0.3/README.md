@@ -2,6 +2,8 @@
 
 **Status: PROPOSED DESIGN FOR REVIEW. NOT IMPLEMENTED. [CA-DEC-010](../adr/CA-DEC-010.md) STAYS PROPOSED.** Prepared under the owner's "CA-MS-06 — Documentation Integration and Protocol 0.3 Architecture Design GO" (2026-12-17) on `main` `1b05385` (PR #64 integrated). This package is documentation only. It changes no executable contract, vector, test, migration, workflow, adapter or classification, and it grants no architecture, security or privacy acceptance.
 
+**Update 2026-12-21 (B-1 boundary hardening):** Three 0.4 boundary defects were reproduced and corrected in the draft pull request: an absent reference list read as an observed empty list (F-1), a profile partition not compared with the binding (F-2), and duplicate edges compared by optional names rather than resolved identity (F-3). 0.1 to 0.3 outputs are unchanged. The 0.3 partition residual is recorded for an owner decision ([record](relationship-identity-implementation.md#hardening)). Nothing is integrated or activated.
+
 **Update 2026-12-19 (Stage 2 integration, B-1):** AWS Stage 2 is integrated on `main` at `03926c7` ([integration record](relationship-identity-implementation.md#integration70)). B-1 is implemented as the restricted `ca-adapter-protocol/0.4` relationship-identity increment in a draft pull request. It is not integrated and not activated ([record](relationship-identity-implementation.md)).
 
 **Update 2026-12-18 (WP4-A, Stage 2):** WP4-A is integrated on `main` at `2f2c59d` ([integration record](aws-stage2-implementation.md#wp4a)). The AWS Stage 2 synthetic implementation is in a draft pull request and is not integrated ([record](aws-stage2-implementation.md)). On 2026-12-19, B-2 was corrected by an additive host check, and the B-1 and Stage 3 proposals were added.

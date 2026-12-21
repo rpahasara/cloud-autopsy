@@ -8,6 +8,7 @@
 - **No acceptance.** Nothing here is a formal architecture, security, privacy or provider-specialist acceptance, and AI review is not an approval authority.
 - **Unchanged decisions and gaps.** CA-DEC-006, CA-DEC-009 and CA-DEC-010 stay Proposed. G11, G12 and G13 stay open. No feature classification changes.
 - **Residual risk and reviews.** No High or Critical residual risk is accepted, and all outstanding specialist reviews remain open.
+- **Boundary hardening.** The "B-1 Final Boundary Hardening and Integration Readiness" GO (2026-12-21) found and corrected three boundary defects in the 0.4 path (F-1 to F-3). See [§16](#hardening). Merging is still not authorized.
 
 ## <a id="integration70"></a>1. PR #70 integration record (permanent record; integrated scope)
 
@@ -210,7 +211,10 @@ This needs the CA-MS-08 persistence review ([persistence.md](persistence.md)) an
 - `relationships_observed` for target groups is still `specs_stage2.targets_observed`. A non-instance group, missing `Targets`, a list at the bound or contradictory entries cannot claim complete relationships (`B2PreservationTests`).
 - The valid partial `attached_to` edge is still emitted when member discovery is incomplete.
 
-**Additional, independent line.** The 0.4 profile also requires the reference list behind each restored edge to be present: absence is never "no references". In practice the inventory projection already requires these lists, so a result without one is refused before coverage (`result_field_not_allowed`). The predicate is defence in depth and is tested directly.
+**Additional, independent line.** The 0.4 profile also requires the reference list behind each restored edge to be present: absence is never "no references".
+
+- Before F-1 ([§16.1](#f1)), the shared inventory rule required these lists, so the predicate could not fire. The adapter also turned an absent list into `[]`, so an absent list reached the host as an observed empty one.
+- Since F-1, the 0.4 adapter keeps an absent list absent and reports the relationships unit `partial`. The 0.4 profile admits that inventory resource, and the predicate is the line that refuses a forged `complete` claim (`result_invalid`, "contradicted by incomplete relationship evidence").
 
 **No verified-coverage claim.** `coverage_verified` stays false. The B-2 limitation also still applies: an adapter that omits or fabricates well-formed entries is not detectable structurally.
 
@@ -352,7 +356,7 @@ The [Stage 3 plan](aws-stage3-proposal.md#reconciliation) has been updated to ma
 
 ## <a id="evidence"></a>13. Test evidence and documented extensions
 
-**New tests.** `tests/app/test_relationship_identity.py` adds 49 tests: compatibility and baselines, formatter equivalence, conformance vectors, restored relationships, dangling references, canonical-target refusals, B-2 preservation, privacy and activation.
+**New tests.** `tests/app/test_relationship_identity.py` adds 49 tests: compatibility and baselines, formatter equivalence, conformance vectors, restored relationships, dangling references, canonical-target refusals, B-2 preservation, privacy and activation. The boundary hardening adds 18 more (67 in total): `ReferenceEvidenceTests` (10), `PartitionBoundaryTests` (4) and `IdentityDuplicateTests` (4). See [§16](#hardening).
 
 **Documented extensions of existing tests.** Both stay exact sets, and neither removes or weakens an assertion:
 
@@ -377,6 +381,8 @@ The [Stage 3 plan](aws-stage3-proposal.md#reconciliation) has been updated to ma
 - **Dangling references are references, not evidence of existence.** Their resolution is CA-MS-08 work, which is not designed in detail here.
 - **Compatibility evidence only.** The Azure, GCP and Kubernetes vectors test the grammar and scope rules, not providers. CA-MS-07 needs the Azure canonical-case and resource-ID rules reviewed.
 - **Specialist reviews open.** The receiving-boundary security review, the privacy review and the provider reviews remain open.
+- **Reference-list authenticity (F-1).** The host refuses a `complete` relationships claim over an absent reference list. It cannot tell an adapter that read an absent field as `[]` from one that observed `[]`; that still depends on truthful acquisition.
+- **0.3 partition boundary (F-2).** The 0.3 Stage 2 path keeps the shared boundary check (account and region only). A 0.3 Stage 2 profile bound to another partition still validates a result with ARNs of that partition. This predates B-1 and is left unchanged; it needs a separate owner decision ([§16.2](#f2)).
 
 ## <a id="procedure"></a>15. Integration procedure (proposed; not authorized)
 
@@ -387,3 +393,173 @@ The [Stage 3 plan](aws-stage3-proposal.md#reconciliation) has been updated to ma
    - verify the merge commit, its parents, tree equality with the approved head, and push CI (executed vs skipped jobs);
    - record the integration in the pull-request conversation and in the next documentation increment.
 3. Stop if any verification fails.
+
+## <a id="hardening"></a>16. Final boundary hardening (F-1 to F-3)
+
+Prepared under the owner's "CA-MS-06 — B-1 Final Boundary Hardening and Integration Readiness GO" (2026-12-21) on draft PR #71.
+
+**Starting state (verified)**
+
+| Item | Value |
+|---|---|
+| `main` | `03926c731e784989ea875419964d01cdc1256359` |
+| PR #71 head | `2e0f0d0c0c7f83ba5d54e4671ebb30b740e7228b` |
+| Tree | `6027343f0810870c898a4a2e65ea8673b0f9bd64` |
+| Branch position and size | 2 commits ahead, 0 behind; 18 files |
+| Working tree | clean |
+
+Each defect was reproduced before it was corrected, with scratch scripts run against `2e0f0d0`. The corrections are in commit `73e04af`, and the same cases are now regression tests.
+
+### <a id="f1"></a>16.1 F-1: missing versus explicitly empty reference evidence
+
+**Finding: reproduced.** The Stage 2 projections (`specs_stage2.project_asg` and `project_target_group`) read an absent `TargetGroupARNs` or `LoadBalancerArns` field as `[]`. The 0.4 adapter therefore asserted `complete` relationships when the raw list was absent. The test used raw synthetic `DescribeAutoScalingGroups` and `DescribeTargetGroups` items, through the 0.4 adapter and the 0.4 host:
+
+| Raw field (Auto Scaling group or target group) | Before (`2e0f0d0`) | After |
+|---|---|---|
+| absent | relationships `complete`, no gap, accepted `complete`. Same output as `[]` | field absent from the projection, resource kept (inventory `complete`), relationships `partial` with an `invalid_response` gap. A forged `complete` claim is refused |
+| `[]` | `complete`, no edges | unchanged |
+| valid list | `complete`, one CAR edge per reference | unchanged |
+| two to sixteen references (`MAX_REFS`) | `complete`, sixteen edges at the bound | unchanged |
+| `null`, a string, an object, a non-string member | item refused; inventory and relationships `partial`, `invalid_response` | unchanged |
+| duplicate references | item refused | unchanged |
+| seventeen references (over `MAX_REFS`) | item refused | unchanged |
+| another account, region or partition | item refused | unchanged |
+| one valid group and one with the field absent | relationships `complete` | valid edges kept, relationships `partial` with the gap |
+
+**Provider assumptions.** From the AWS API reference, read on 2026-12-21:
+
+- [`AutoScalingGroup`](https://docs.aws.amazon.com/autoscaling/ec2/APIReference/API_AutoScalingGroup.html) `TargetGroupARNs` and [`TargetGroup`](https://docs.aws.amazon.com/elasticloadbalancing/latest/APIReference/API_TargetGroup.html) `LoadBalancerArns` are both arrays of strings, `Required: No`.
+- Neither page, nor [`DescribeAutoScalingGroups`](https://docs.aws.amazon.com/autoscaling/ec2/APIReference/API_DescribeAutoScalingGroups.html) nor [`DescribeTargetGroups`](https://docs.aws.amazon.com/elasticloadbalancing/latest/APIReference/API_DescribeTargetGroups.html), states what an absent field means. The `DescribeAutoScalingGroups` example shows an empty `<TargetGroupARNs />` element, but that is an example, not a rule.
+- No convention found states that an empty list is always serialized or always omitted. Optionality is therefore not read as proof that absence means an observed empty collection, and no stronger documented semantics exist to justify that reading.
+- Quotas, recorded and not acted on here:
+  - [Auto Scaling](https://docs.aws.amazon.com/autoscaling/ec2/userguide/ec2-auto-scaling-quotas.html) allows 50 ELB target groups per group, above the provisional `MAX_REFS` of 16. A group with 17 to 50 target groups is refused whole, as in Stage 2.
+  - The [Application Load Balancer quotas](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-limits.html) allow one load balancer per target group. The projection still accepts up to 16 and does not tighten this.
+
+**Correction (0.4 only)**
+
+- `relationships_v4.project` is the 0.4 projection. It is the Stage 2 projection, except that a reference list absent from the provider item is left out of the projection. Only key absence counts: `null` and malformed values keep the Stage 2 refusal.
+- `adapter_v4.Context.relationship_gaps` adds `invalid_response` to the relationships unit of a type whose accepted items lack the list. The inventory unit is unaffected.
+  - `invalid_response` is the closest existing gap reason: the response did not carry the evidence a complete claim needs.
+  - The restricted increment adds no protocol vocabulary. A dedicated reason would be a protocol change for the owner to decide.
+- `aws_profile_v4.AwsProfileV4.admits_resource` admits an Auto Scaling group or target-group inventory projection without its list, and still requires every other inventory field. The existing `relationships_observed` line then refuses any `complete` claim.
+- Shared code: `adapter_stage2.Context` gains two hooks, `project` and `relationship_gaps`. Their defaults are the Stage 2 behaviour (the `specs_stage2` projector, no extra gap), and `_list` and `_coverage` call them. The Stage 2 0.3 projection functions and output are unchanged: 45 of 45 digests, and the `ReferenceEvidenceTests` 0.3 case.
+
+**Host-independent versus acquisition-dependent**
+
+| The host can refuse, from the received result | Still depends on truthful acquisition |
+|---|---|
+| a `complete` relationships claim when an accepted projection lacks its reference list | whether a present `[]` was observed or invented from an absent field |
+| a reference list that is malformed, duplicated, over the bound or out of scope (allowlist and scope check) | whether a well-formed list is complete: omitted references are not detectable |
+| an edge not derived from the accepted list, or a CAR that is not the host's spelling | whether the provider item really carried the references |
+
+A test pins the right-hand column: an adapter patched to read absence as `[]` produces a result that the host accepts as `complete`.
+
+**Changed expectation (explicit).** `B2PreservationTests.test_missing_reference_lists_refuse_complete` forges a complete result with the list deleted.
+
+- Before: refused as `result_field_not_allowed`, because the inventory rule required the field.
+- After: refused as `result_invalid` ("complete relationships are contradicted by incomplete relationship evidence"), because the inventory rule now admits it.
+
+The forgery is still refused; only the refusing line changed. The assertion was not weakened: it now also checks the refusal detail.
+
+### <a id="f2"></a>16.2 F-2: trusted profile partition consistency
+
+**Finding: reproduced.** `protocol_v3._trusted_boundary` compares `profile.bound_scope()` with `binding.scope`. For AWS that is `(account, region)`; the partition is not part of it, and `AwsProfileStage2.bound_scope` and `AwsProfileV4` return only those two. A profile bound to `aws-cn` with the binding's account and region therefore passed the shared check.
+
+The forged result rewrote every ARN to `arn:aws-cn:` and had no CAR relationships. Under an `aws` binding and an `aws-cn` profile, the 0.4 host accepted it `complete`, with resource identities such as `car:aws:aws:…:arn%3Aaws-cn%3Aautoscaling…`: the binding partition and the native ARN partition contradict each other. With CAR relationships, the same forgery was refused only because the profile's CARs carried `aws-cn` ("not derivable").
+
+**Correction (0.4 only)**
+
+- `ProviderProfileV4.bound_partition()` is deny-by-default (`None`); `AwsProfileV4` returns the bound scope's partition.
+- `protocol_v4._partition_boundary` refuses (`result_invalid`, `binding_inconsistent`) unless the profile is a `ProviderProfileV4` bound to the binding's partition.
+- It runs through a new optional `boundary` hook of `protocol_v3._validate_result`, called right after `_trusted_boundary`. 0.3 passes no hook, so its behaviour is unchanged. This is the only change to shared boundary code.
+
+**Tested combinations (`PartitionBoundaryTests`)**
+
+- A partition-mismatched profile refuses each of these, as received, with `aws-cn` ARNs, and without CAR edges:
+  - results with CAR targets;
+  - results without relationships;
+  - results with explicitly empty reference lists;
+  - legacy-only EC2 results.
+- The correct profile refuses `aws-cn` ARNs as `result_field_not_allowed`.
+- A binding in another partition than the job is refused as `result_job_mismatch`.
+- An unbound profile, a 0.3 profile claiming 0.4 without the 0.4 interface, and the 0.3-only Stage 2 profile are each refused as `result_invalid`.
+
+**0.3 residual, left unchanged.** The same forgery is still accepted by the 0.3 host with a Stage 2 profile bound to `aws-cn`. This predates B-1, and correcting it would change shared 0.3 boundary behaviour, so it is left for a separate owner decision. `test_the_03_boundary_is_unchanged` pins it. EC2-only paths (0.2 and WP4-A 0.3) carry no partition in their native identifiers.
+
+### <a id="f3"></a>16.3 F-3: identity-level duplicate semantics
+
+**Finding: reproduced.** `protocol_v4._edge_key` included `target_name` even when the target had a resolved `ResourceIdentity`. A test-only profile derived three `has_member` edges to the same instance, differing only in the optional legacy name (`None`, `node-a`, `node-b`), and the host accepted all three as distinct edges.
+
+**Correction.** A resolved target is keyed by its identity alone (`ResourceIdentity.key()`: tenant, CAR, generation). An unresolved target is keyed by its name, and a resolved and an unresolved target never share a key.
+
+- The 0.2 rules already pin an unresolved target's namespace to the source's sub-scope, which the source identity carries, so the name-and-scope distinction is kept.
+- No name-based canonical target contract is introduced: name-based types still cannot be canonical targets.
+
+**Tests (`IdentityDuplicateTests`).** Direct `_edge_key` cases:
+
+- identical canonical edges;
+- legacy and canonical forms of one identity;
+- resolved targets with different optional names;
+- different identities, and the same CAR under another tenant;
+- distinct and identical unresolved names;
+- unresolved versus resolved.
+
+Result-level cases through a test-only subclass of the 0.4 profile, which adds fixed extra derived edges and is never used outside tests:
+
+- named variants are refused as duplicates;
+- legacy plus canonical forms, with and without a name, are refused;
+- distinct unresolved names (`a`, `b`, and `web-tg` beside the canonical target-group edge) are accepted;
+- the same unresolved name twice is refused.
+
+### <a id="mutation"></a>16.4 Mutation checks
+
+Each corrected safeguard was mutated in a separate worktree at `73e04af`, and `test_relationship_identity` was run once per mutation. All ten mutations were detected (killed), and the restored worktree passed.
+
+| Mutation | Detected by |
+|---|---|
+| M1: the 0.4 projection reads absence as `[]` | 3 `ReferenceEvidenceTests` |
+| M2: the 0.4 adapter drops the relationships gap | 2 `ReferenceEvidenceTests` (the host refuses the adapter's complete claim) |
+| M3: the 0.4 inventory rule requires the list | 4 `ReferenceEvidenceTests`, `B2PreservationTests` |
+| M4: the 0.4 predicate ignores an absent list | 2 `ReferenceEvidenceTests`, `B2PreservationTests` |
+| M5: the 0.4 boundary hook is not passed | 2 `PartitionBoundaryTests` |
+| M6: the partition comparison is removed | `PartitionBoundaryTests` |
+| M7: the profile type check is removed | `PartitionBoundaryTests` |
+| M8: the name-sensitive key is restored | 2 `IdentityDuplicateTests` |
+| M9: the resolved key ignores the identity | 31 tests across the module |
+| M10: the unresolved key ignores the name | 2 `IdentityDuplicateTests` |
+
+### <a id="compatibility16"></a>16.5 Compatibility evidence
+
+Each digest set was computed with one script in both worktrees, and the sets were compared entry by entry:
+
+| Evidence | `2e0f0d0` | `73e04af` |
+|---|---|---|
+| AWS 0.2: 17 scenarios × 7 configurations (119) | aggregate `3ffcf739…` | identical (also `V02ByteIdentityTests`) |
+| AWS 0.2: 17 scenarios × {scan, watch} (34) | aggregate `fe87b11f…` | identical |
+| WP4-A 0.3 (138) | `8a5384b3…`, the pinned `WP4A_BASELINE` | identical |
+| Stage 2 0.3 (45) | `d0c06c6d…`, the pinned `STAGE2_03_BASELINE` | identical |
+| B-1 0.4 outputs over the same 45 configurations | `eba75915…` | identical: no baseline response set omits a reference list |
+| Collector list-mode outputs (147) | listing `c42a1aaf…` | identical |
+| Six replay digests | as recorded in the CA-MS-05 record | identical |
+
+The repository holds no pinned constant for the 34-digest AWS 0.2 set. The set above is its recomputation, as defined in the table, compared between the two commits.
+
+Preservation against `main` `03926c7` passed (`fail=0`):
+
+- contracts, engine, collector, API, identity, registry, `protocol.py`, every existing vector, migrations 0001–0014 (no new migration), `.github`, product kit and prototype are all byte-identical;
+- DeepSeek SHA256SUMS and the archived evaluation evidence are OK;
+- candidate tag `7796c08` and its manifest are unchanged;
+- CA-DEC-006 stays Proposed.
+
+Both activation guard sets are unchanged:
+
+- `test_v03_is_not_activated_in_the_worker_or_runtime`;
+- `test_nothing_in_the_runtime_reaches_the_stage2_path`, together with the 0.4 module guards of `ActivationTests`.
+
+The new docstrings were written so that the text-based guards still see exactly the reviewed sets. `coverage_verified` stays false.
+
+### <a id="candidate"></a>16.6 Integration candidate
+
+- **Correction commit:** `73e04af`.
+- **Integration candidate:** the commit that adds this section, the final head of PR #71. A commit cannot record its own SHA or tree, so the final head SHA, its tree, and the fresh pull-request and manual-dispatch CI runs on it are recorded in the PR #71 conversation and at the controlled integration checkpoint.
+- **Still not authorized, and not done:** merging, marking ready, auto-merge, AWS Stage 3, Azure or GCP, activation, persistence or migrations, dependencies, live cloud access, residual-risk approval, closing review gates, and formal acceptance.
