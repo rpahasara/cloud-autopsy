@@ -43,7 +43,16 @@ lists them; their later resolution is CA-MS-08 work (see the relationship-identi
 **Derivation and duplicates.** Every accepted edge must be one the trusted profile derives from the accepted
 objects (byte-for-byte in its wire form). Duplicates are refused by accepted identity, not by spelling: a legacy
 and a canonical target naming the same resource for the same source and relationship are one edge, refused as
-a duplicate.
+a duplicate. A target resolved to a ``ResourceIdentity`` is compared by that identity alone, so differing
+optional target names do not make two edges (F-3). A target unresolved by name (legacy, no uid) is compared by
+its name: the 0.2 rules already pin its namespace to the source's sub-scope, which the source identity carries.
+A resolved and an unresolved target are never the same edge. Names are never canonical targets.
+
+**Trusted boundary (F-2).** In addition to the shared 0.3 check (binding, job and manifest agree; the profile is
+bound to the binding's account and region), the trusted 0.4 profile must be bound to the binding's partition
+(``ProviderProfileV4.bound_partition``). ``bound_scope`` carries no partition, so without this check a profile
+bound to another partition with the same account and region would admit native identifiers of that partition
+under identities formed in the binding's partition. 0.3 is unchanged (see the implementation record).
 """
 
 import sys
@@ -71,12 +80,17 @@ class ProviderProfileV4(P3.ProviderProfileV3):
 
     ``car_target_native(type_key, native_id)``  True when ``native_id`` is a valid native identifier of
                                                 ``type_key`` inside this profile's bound scope (default: none)
+    ``bound_partition()``                       the partition of the trusted binding this profile was bound to;
+                                                ``None`` (default, unbound) is refused
     """
 
     protocols = (PROTOCOL_VERSION,)
 
     def car_target_native(self, type_key, native_id):
         return False
+
+    def bound_partition(self):
+        return None
 
 
 def _reject(detail, code=E.RELATIONSHIP_REJECTED):
@@ -170,8 +184,11 @@ def _target_shape(item):
 
 
 def _edge_key(edge):
-    return (edge.name, edge.source.key(), edge.target_type, edge.target.key() if edge.target else None,
-            edge.target_name)
+    """Duplicate key of an accepted edge: the target identity when resolved (optional names ignored), else the
+    target name (an unresolved reference by name)."""
+    if edge.target is not None:
+        return (edge.name, edge.source.key(), edge.target_type, "identity", edge.target.key())
+    return (edge.name, edge.source.key(), edge.target_type, "name", edge.target_name)
 
 
 def _edges(items, job, manifest, registry, binding, profile, by_uid):
@@ -220,10 +237,18 @@ def _edges(items, job, manifest, registry, binding, profile, by_uid):
     return [by_item[k] for k in sorted(by_item, key=order.__getitem__)]
 
 
+def _partition_boundary(binding, profile):
+    """F-2: the trusted 0.4 profile is bound to the binding's partition (``bound_scope`` has none)."""
+    if not isinstance(profile, ProviderProfileV4):
+        raise ProtocolError(E.RESULT_INVALID, "a trusted 0.4 provider profile is required")
+    if profile.bound_partition() != binding.partition:
+        raise P3._refuse(E.RESULT_INVALID, "binding_inconsistent", "profile is not bound to the binding's partition")
+
+
 def validate_result(doc, job, manifest, registry, binding, profile):
     """Accept a 0.4 result only inside its job, manifest, registry, binding and the trusted 0.4 profile."""
     return P3._validate_result(PROTOCOL_VERSION, doc, job, manifest, registry, binding, profile,
-                               relationships=_edges)
+                               relationships=_edges, boundary=_partition_boundary)
 
 
 def decode_result(data, job, manifest, registry, binding, profile):

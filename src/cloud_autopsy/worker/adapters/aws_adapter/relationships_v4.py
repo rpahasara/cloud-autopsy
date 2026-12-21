@@ -16,6 +16,14 @@ or load balancer named here but absent from the result is a dangling reference, 
 
 **Supported subset.** Completeness stays relative to these rules: the Stage 2 subset plus the two edges above.
 Classic load balancers, listeners, rules, warm pools and traffic sources are out of scope.
+
+**Absent reference lists (F-1).** Both fields are optional in the AWS API reference (``Required: No``), and it
+documents no meaning for an absent field. The Stage 2 0.3 projection reads an absent field as ``[]``, which
+cannot be told from an observed empty list. ``project`` (0.4 only) keeps the difference: a field absent from the
+provider item is left out of the projection instead of being read as "no references", and the adapter then
+reports the type's relationships as not complete (the 0.4 adapter context's ``relationship_gaps``). An explicit ``[]``
+is an observed empty list and stays ``[]``. A null, malformed, duplicated, over-bound or out-of-scope list keeps
+the Stage 2 rule (the item is refused). The 0.3 projection and its pinned output are unchanged.
 """
 
 from . import car as C
@@ -28,6 +36,18 @@ CAR_RULES = {
     S2.ASG: (("registers_with", S2.TARGET_GROUP, "TargetGroupARNs", "autoScalingGroup.targetGroupARNs"),),
     S2.TARGET_GROUP: (("attached_to", S2.LOAD_BALANCER, "LoadBalancerArns", "targetGroup.loadBalancerArns"),),
 }
+
+REFERENCE_FIELDS = {t: field for t, rules in CAR_RULES.items() for _n, _t, field, _e in rules}
+
+
+def project(type_key, item, scope):
+    """The 0.4 projection: the Stage 2 projection, except that a reference list absent from the provider item
+    is absent from the projection (never an observed empty list). Raises ``S.ItemInvalid`` as the Stage 2 one."""
+    native = S2.PROJECTORS[type_key](item, scope)
+    field = REFERENCE_FIELDS.get(type_key)
+    if field is not None and field not in item:
+        del native[field]
+    return native
 
 
 def target_car(scope, type_key, arn):

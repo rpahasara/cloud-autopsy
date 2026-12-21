@@ -1005,10 +1005,12 @@ def validate_result(doc, job, manifest, registry, binding, profile):
     return _validate_result(PROTOCOL_VERSION, doc, job, manifest, registry, binding, profile)
 
 
-def _validate_result(version, doc, job, manifest, registry, binding, profile, relationships=None):
+def _validate_result(version, doc, job, manifest, registry, binding, profile, relationships=None, boundary=None):
     """Shared result rules for exact versions with the 0.3 result shape. ``relationships`` (None: the 0.3 rule,
     legacy targets through the 0.2 edge rules) is the version's edge rule:
-    ``relationships(items, job, manifest, registry, binding, profile, by_uid) -> edges``."""
+    ``relationships(items, job, manifest, registry, binding, profile, by_uid) -> edges``. ``boundary`` (None: the
+    0.3 rule) is a version's additional trusted-boundary check, ``boundary(binding, profile)``, run right after
+    ``_trusted_boundary``."""
     bad = E.RESULT_INVALID
     _envelope(doc, "result", _RESULT, bad, version)
     if not isinstance(job, Job) or not isinstance(manifest, Manifest) or \
@@ -1024,6 +1026,8 @@ def _validate_result(version, doc, job, manifest, registry, binding, profile, re
     if (binding.tenant_id, binding.binding_id) != (job.tenant_id, job.binding_id):
         raise ProtocolError(E.RESULT_JOB_MISMATCH, "binding differs from the originating job")
     _trusted_boundary(job, manifest, binding, profile)
+    if boundary is not None:
+        boundary(binding, profile)
     if doc["status"] not in STATUSES:
         raise _refuse(bad, "shape_invalid", "status must be complete, partial or failed")
     for name in ("resources", "coverage", "gaps", "changes", "relationships", "events", "principals"):

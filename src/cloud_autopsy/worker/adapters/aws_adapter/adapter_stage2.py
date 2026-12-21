@@ -149,6 +149,16 @@ class Context(V.Context):
         self.contested = set()
         self.refusals = {k: 0 for k in V.REFUSAL_CODES}
 
+    def project(self, type_key, item):
+        """The reviewed projection of one listed item (``specs_stage2``), or ``S.ItemInvalid``. A version may
+        narrow it (the 0.4 path keeps an absent reference list absent); the Stage 2 0.3 projection is unchanged."""
+        return S2.PROJECTORS[type_key](item, self.scope)
+
+    def relationship_gaps(self, stream):
+        """Extra gap reasons on ``stream``'s relationships unit. None in Stage 2 0.3 (the 0.4 path adds one for
+        an absent reference list)."""
+        return []
+
 
 class Caller(V.Caller):
     """The WP4-A caller over the Stage 2 catalogue (the EC2 reads plus exactly the five Stage 2 reads)."""
@@ -174,7 +184,7 @@ def _list(caller, spec, stream, ctx):
                 stream.refuse("item_invalid")
                 continue
             try:
-                native = S2.PROJECTORS[spec.type_key](item, ctx.scope)
+                native = ctx.project(spec.type_key, item)
             except S.ItemInvalid as exc:
                 if exc.code in S2.EXCLUDED_CODES:
                     _exclude(stream, exc.code)
@@ -433,7 +443,7 @@ def _coverage(ctx, caller, streams, health, history, members, resources, edge_cu
         report(t, "inventory", *V._scanned(listed, reasons), reasons)
         if "relationships" in caps:
             rel = V._merge(reasons, members.gaps if t == S2.TARGET_GROUP else [],
-                           ["limit_reached"] if edge_cut else [])
+                           ["limit_reached"] if edge_cut else [], ctx.relationship_gaps(stream))
             report(t, "relationships", *V._scanned(listed, rel), rel)
         if "health" in caps:
             if t != S.INSTANCE:

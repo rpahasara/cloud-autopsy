@@ -638,9 +638,13 @@ class B2PreservationTests(unittest.TestCase):
             forged = json.loads(json.dumps(doc))
             del forged["resources"][0]["native"][field]
             forged["relationships"] = [e for e in forged["relationships"] if e["name"] != name]
-            # The inventory projection requires the list, so the host refuses the resource before coverage; the
-            # profile predicate is the second, independent line (absence is never "no references").
-            self.assertEqual(refusal(validate4, forged, j).code, E.RESULT_FIELD_NOT_ALLOWED, type_key)
+            # F-1: the 0.4 inventory rule admits a projection without its reference list (the adapter leaves an
+            # absent provider field out), so the refusal now comes from the profile predicate: a complete
+            # relationships claim over an absent list is contradicted (absence is never "no references").
+            # Before F-1 the same forgery was refused earlier, as result_field_not_allowed.
+            exc = refusal(validate4, forged, j)
+            self.assertEqual(exc.code, E.RESULT_INVALID, type_key)
+            self.assertIn("contradicted by incomplete relationship evidence", str(exc), type_key)
             native = forged["resources"][0]["native"]
             self.assertFalse(bound.relationships_observed(type_key, native), type_key)
             self.assertTrue(bound.relationships_observed(type_key, doc["resources"][0]["native"]), type_key)
@@ -667,6 +671,299 @@ class B2PreservationTests(unittest.TestCase):
     def test_coverage_is_never_marked_verified(self):
         for r in ("default", "health-denied", "multi-tg-asg"):
             self.assertFalse(run4(RESPONSES[r]())[0].coverage_verified)
+
+
+# --------------------------------------------------------------------------------------------- F-1
+
+MISSING = object()
+
+
+def raw_asg(targets, arn=None):
+    """A raw ``DescribeAutoScalingGroups`` item; ``targets`` is the ``TargetGroupARNs`` value or ``MISSING``."""
+    item = F.asg(arn=arn)
+    if targets is MISSING:
+        del item["TargetGroupARNs"]
+    else:
+        item["TargetGroupARNs"] = targets
+    return item
+
+
+def raw_tg(balancers, arn=None):
+    """A raw ``DescribeTargetGroups`` item; ``balancers`` is the ``LoadBalancerArns`` value or ``MISSING``."""
+    item = F.target_group(arn=arn)
+    if balancers is MISSING:
+        del item["LoadBalancerArns"]
+    else:
+        item["LoadBalancerArns"] = balancers
+    return item
+
+
+class ReferenceEvidenceTests(unittest.TestCase):
+    """F-1: missing versus explicitly empty reference lists, from raw synthetic provider responses."""
+
+    REL = job4(types=(ASG, TG, LB, INST, SUBNET), mode="scan", skip=("health",))
+
+    def acquire(self, j=None, **responses):
+        j = j or self.REL
+        doc = produce4(F.responses(**responses), j.document)
+        return validate4(doc, j), doc
+
+    def native(self, doc, type_key, uid):
+        field = S2.SPECS[type_key].id_field
+        return next(r["native"] for r in doc["resources"] if r["type"] == type_key and r["native"][field] == uid)
+
+    def gaps(self, doc):
+        return {(g["type"], g["capability"], g["reason"]) for g in doc["gaps"]}
+
+    def test_a_missing_list_is_not_an_observed_empty_list(self):
+        for type_key, field, kw, uid in ((ASG, "TargetGroupARNs", {"asgs": [raw_asg(MISSING)]}, F.asg_arn()),
+                                         (TG, "LoadBalancerArns", {"tgs": [raw_tg(MISSING)]}, F.tg_arn())):
+            acc, doc = self.acquire(**kw)
+            self.assertNotIn(field, self.native(doc, type_key, uid), type_key)  # kept, never read as []
+            self.assertEqual(cov(acc)[(type_key, "inventory")][0], "complete", type_key)  # the resource stays
+            self.assertEqual(cov(acc)[(type_key, "relationships")], ("partial", "full_scan"), type_key)
+            self.assertIn((type_key, "relationships", "invalid_response"), self.gaps(doc), type_key)
+            self.assertEqual(acc.status, "partial", type_key)
+            self.assertFalse(any(e["source"]["uid"] == uid and "car" in e["target"] for e in doc["relationships"]))
+            forged = M.forge_complete(doc, ((type_key, "relationships"),))
+            exc = refusal(validate4, forged, self.REL)  # a complete claim is refused by the host
+            self.assertEqual(exc.code, E.RESULT_INVALID, type_key)
+            self.assertIn("contradicted by incomplete relationship evidence", str(exc), type_key)
+
+    def test_an_explicitly_empty_list_stays_complete(self):
+        acc, doc = self.acquire(asgs=[raw_asg([])], tgs=[raw_tg([])])
+        self.assertEqual(self.native(doc, ASG, F.asg_arn())["TargetGroupARNs"], [])
+        self.assertEqual(self.native(doc, TG, F.tg_arn())["LoadBalancerArns"], [])
+        self.assertEqual((acc.status, car_edges(doc)), ("complete", set()))
+        self.assertEqual(cov(acc)[(ASG, "relationships")][0], "complete")
+        self.assertEqual(cov(acc)[(TG, "relationships")][0], "complete")
+
+    def test_valid_lists_keep_their_edges(self):
+        acc, doc = self.acquire(asgs=[raw_asg([F.tg_arn()])], tgs=[raw_tg([F.lb_arn()])])
+        self.assertEqual(car_edges(doc), {(ASG, "registers_with", host_car(TG, F.tg_arn())),
+                                          (TG, "attached_to", host_car(LB, F.lb_arn()))})
+        self.assertEqual(acc.status, "complete")
+
+    def test_null_malformed_duplicate_over_bound_and_out_of_scope_lists_refuse_the_item(self):
+        tgs17 = [F.tg_arn("t", n) for n in range(1, 18)]
+        lbs17 = [F.lb_arn("l", n) for n in range(1, 18)]
+        asg_cases = (None, F.tg_arn(), {"x": 1}, [F.tg_arn(), 7], [F.tg_arn(), F.tg_arn()], tgs17,
+                     [F.tg_arn(account=M.OTHER)], [F.tg_arn(region="eu-west-1")], [F.tg_arn(partition="aws-cn")])
+        tg_cases = (None, F.lb_arn(), {"x": 1}, [F.lb_arn(), 7], [F.lb_arn(), F.lb_arn()], lbs17,
+                    [F.lb_arn(account=M.OTHER)], [F.lb_arn(region="eu-west-1")], [F.lb_arn(partition="aws-cn")])
+        for type_key, cases, build in ((ASG, asg_cases, lambda v: {"asgs": [raw_asg(v)]}),
+                                       (TG, tg_cases, lambda v: {"tgs": [raw_tg(v)]})):
+            for value in cases:
+                acc, doc = self.acquire(**build(value))
+                self.assertFalse([r for r in doc["resources"] if r["type"] == type_key], repr(value))
+                self.assertEqual(cov(acc)[(type_key, "inventory")][0], "partial", repr(value))
+                self.assertEqual(cov(acc)[(type_key, "relationships")][0], "partial", repr(value))
+                self.assertIn((type_key, "relationships", "invalid_response"), self.gaps(doc), repr(value))
+
+    def test_lists_at_the_bound_are_observed_lists(self):
+        tgs16 = [F.tg_arn("t", n) for n in range(1, 17)]
+        lbs16 = [F.lb_arn("l", n) for n in range(1, 17)]
+        acc, doc = self.acquire(asgs=[raw_asg(tgs16)], tgs=[raw_tg(lbs16)])
+        self.assertEqual(S2.MAX_REFS, 16)
+        self.assertEqual(sum(1 for _s, n, _c in car_edges(doc) if n == "registers_with"), 16)
+        self.assertEqual(sum(1 for _s, n, _c in car_edges(doc) if n == "attached_to"), 16)
+        self.assertEqual(acc.status, "complete")  # the provider returns the whole list; nothing is truncated here
+
+    def test_mixed_valid_resources_and_incomplete_reference_evidence(self):
+        other = F.asg_arn("other-asg", 2)
+        acc, doc = self.acquire(asgs=[raw_asg([F.tg_arn()]), raw_asg(MISSING, arn=other)],
+                                tgs=[raw_tg([F.lb_arn()]), raw_tg(MISSING, arn=F.tg_arn("api-tg", 2))])
+        self.assertEqual({r["native"].get("AutoScalingGroupARN") for r in doc["resources"] if r["type"] == ASG},
+                         {F.asg_arn(), other})
+        self.assertEqual(car_edges(doc), {(ASG, "registers_with", host_car(TG, F.tg_arn())),
+                                          (TG, "attached_to", host_car(LB, F.lb_arn()))})
+        self.assertEqual(cov(acc)[(ASG, "relationships")][0], "partial")
+        self.assertEqual(cov(acc)[(TG, "relationships")][0], "partial")
+        self.assertEqual(cov(acc)[(ASG, "inventory")][0], "complete")
+        forged = M.forge_complete(doc, ((ASG, "relationships"), (TG, "relationships")))
+        self.assertEqual(refusal(validate4, forged, self.REL).code, E.RESULT_INVALID)
+
+    def test_without_the_relationships_capability_a_missing_list_is_inventory_only(self):
+        j = job4(types=(ASG, TG), mode="scan", skip=("health", "relationships"))
+        acc, doc = self.acquire(j, asgs=[raw_asg(MISSING)], tgs=[raw_tg(MISSING)])
+        self.assertEqual((acc.status, doc["relationships"], doc["gaps"]), ("complete", [], []))
+        self.assertNotIn("TargetGroupARNs", self.native(doc, ASG, F.asg_arn()))
+
+    def test_the_03_projection_and_output_are_unchanged(self):
+        self.assertEqual(S2.project_asg(raw_asg(MISSING), S2.Scope("aws", ACCOUNT, REGION))["TargetGroupARNs"], [])
+        self.assertEqual(S2.project_target_group(raw_tg(MISSING), S2.Scope("aws", ACCOUNT, REGION))["LoadBalancerArns"],
+                         [])
+        j3 = M.job(types=(ASG, TG), mode="scan", skip=("health",))
+        acc3, doc3, _raw, _tr = M.run(F.responses(asgs=[raw_asg(MISSING)], tgs=[raw_tg(MISSING)]), j3)
+        self.assertEqual(acc3.status, "complete")  # pinned 0.3 behaviour (no restored edges in 0.3)
+
+    def test_the_host_cannot_detect_an_adapter_that_reads_absence_as_empty(self):
+        # Depends on truthful acquisition: an adapter that spells an absent field as [] produces a projection the
+        # host cannot tell from an observed empty list. Recorded as a limitation, not hidden.
+        with mock.patch.object(A4.Context, "project", lambda self, t, item: S2.PROJECTORS[t](item, self.scope)), \
+                mock.patch.object(A4.Context, "relationship_gaps", lambda self, stream: []):
+            acc, _doc = self.acquire(asgs=[raw_asg(MISSING)])
+        self.assertEqual(acc.status, "complete")
+
+    def test_profile_and_adapter_agree_on_the_reference_lists(self):
+        self.assertEqual(RL4.REFERENCE_FIELDS, AP4.REFERENCE_LISTS)
+        bound = AP4.PROFILE.for_binding(binding())
+        native = S2.project_asg(F.asg(), S2.Scope("aws", ACCOUNT, REGION))
+        op = S2.SPECS[ASG].list_operation
+        self.assertTrue(bound.admits_resource(ASG, op, native))
+        partial = dict(native)
+        del partial["TargetGroupARNs"]
+        self.assertTrue(bound.admits_resource(ASG, op, partial))
+        self.assertFalse(M.P.PROFILE.for_binding(binding()).admits_resource(ASG, op, partial))  # 0.3 unchanged
+        for required in S2.INVENTORY_FIELDS[ASG] - {"TargetGroupARNs"}:
+            self.assertFalse(bound.admits_resource(ASG, op, {k: v for k, v in partial.items() if k != required}))
+        self.assertFalse(bound.admits_resource(ASG, S2.SPECS[TG].list_operation, partial))
+
+
+# --------------------------------------------------------------------------------------------- F-2
+
+class PartitionBoundaryTests(unittest.TestCase):
+    """F-2: a profile bound to another partition (same account and region) never validates a 0.4 result."""
+
+    CN = S2.Scope("aws-cn", ACCOUNT, REGION)
+
+    def cases(self):
+        rel = job4(types=(ASG, TG, LB, INST, SUBNET), mode="scan", skip=("health",))
+        norel = job4(types=(ASG, TG, LB), mode="scan", skip=("health", "relationships"))
+        empty = F.responses(asgs=[F.asg(tgs=[])], tgs=[F.target_group(lbs=[])])
+        legacy = job4(types=(INST, SUBNET, M.S.VPC, M.S.SECURITY_GROUP), mode="scan", skip=("health",))
+        out = []
+        for label, j, src in (("car", rel, None), ("no-relationships", norel, None), ("empty-lists", rel, empty),
+                              ("legacy-only", legacy, None)):
+            _acc, doc, _raw = run4(src, j)
+            out.append((label, j, doc))
+        return out
+
+    @staticmethod
+    def to_cn(doc):
+        text = json.dumps(doc).replace("arn:aws:", "arn:aws-cn:").replace("arn%3Aaws%3A", "arn%3Aaws-cn%3A")
+        return json.loads(text)
+
+    def test_a_partition_mismatched_profile_is_refused(self):
+        cn = AP4.AwsProfileV4(self.CN)
+        self.assertEqual(cn.bound_scope(), AP4.PROFILE.for_binding(binding()).bound_scope())  # the old blind spot
+        for label, j, doc in self.cases():
+            self.assertIsNone(refusal(validate4, doc, j), label)
+            for candidate in (doc, self.to_cn(doc), without_car_edges(self.to_cn(doc))):
+                exc = refusal(validate4, candidate, j, binding(), cn)
+                self.assertEqual(exc.code, E.RESULT_INVALID, label)
+                self.assertIn("partition", str(exc), label)
+
+    def test_contradictory_arn_partitions_are_refused_by_the_correct_profile(self):
+        for label, j, doc in self.cases():
+            if label == "legacy-only":
+                continue  # EC2 identifiers carry no partition
+            self.assertEqual(refusal(validate4, self.to_cn(doc), j).code, E.RESULT_FIELD_NOT_ALLOWED, label)
+
+    def test_contradictory_binding_manifest_and_profile_combinations(self):
+        _label, j, doc = self.cases()[0]
+        cn_binding = binding(partition="aws-cn")
+        self.assertEqual(refusal(validate4, doc, j, cn_binding, AP4.PROFILE.for_binding(cn_binding)).code,
+                         E.RESULT_JOB_MISMATCH)  # binding vs job
+        self.assertEqual(refusal(validate4, doc, j, cn_binding, AP4.AwsProfileV4(self.CN)).code, E.RESULT_JOB_MISMATCH)
+        self.assertEqual(refusal(validate4, doc, j, binding(), AP4.PROFILE).code, E.RESULT_INVALID)  # unbound
+        self.assertIsNone(AP4.PROFILE.bound_partition())
+        self.assertEqual(AP4.PROFILE.for_binding(binding()).bound_partition(), "aws")
+        self.assertIsNone(P4.ProviderProfileV4().bound_partition())  # deny by default
+
+        class NotV4(M.P.AwsProfileStage2):  # a 0.3 profile that claims 0.4 without the 0.4 interface
+            protocols = (P4.PROTOCOL_VERSION,)
+        exc = refusal(validate4, doc, j, binding(), NotV4(S2.Scope("aws", ACCOUNT, REGION)))
+        self.assertEqual(exc.code, E.RESULT_INVALID)
+        self.assertIn("0.4 provider profile", str(exc))
+        self.assertEqual(refusal(validate4, doc, j, binding(), M.P.PROFILE.for_binding(binding())).code,
+                         E.RESULT_INVALID)  # the Stage 2 profile is 0.3-only
+
+    def test_the_03_boundary_is_unchanged(self):
+        # 0.3 keeps the shared check (account and region only). This pins that 0.3 is untouched here; the residual
+        # is recorded in the implementation record for a separate owner decision.
+        j3 = M.job(types=(ASG, TG, LB), mode="scan", skip=("health", "relationships"))
+        _acc, doc3, _raw, _tr = M.run(None, j3)
+        b = binding()
+        accepted = P3.validate_result(self.to_cn(doc3), j3, MAN3, REG3, b, M.P.AwsProfileStage2(self.CN))
+        self.assertEqual(accepted.status, "complete")
+
+
+# --------------------------------------------------------------------------------------------- F-3
+
+class IdentityDuplicateTests(unittest.TestCase):
+    """F-3: duplicates are compared by resolved identity; unresolved name references keep their names."""
+
+    def edge(self, target, name=None, rel="has_member", target_type=INST):
+        source = I.make_identity(binding(), ASG, F.asg_arn())
+        return P4.AcceptedEdge(rel, source, target_type, target, name, "declared", "autoScalingGroup.instances")
+
+    def test_edge_keys(self):
+        i1, i2 = I.make_identity(binding(), INST, I1), I.make_identity(binding(), INST, I2)
+        key = P4._edge_key
+        self.assertEqual(key(self.edge(i1)), key(self.edge(i1)))  # identical canonical edges
+        self.assertEqual(key(self.edge(i1)), key(self.edge(I.make_identity(binding(), INST, I1))))  # legacy/canonical
+        self.assertEqual(key(self.edge(i1, "node-a")), key(self.edge(i1, "node-b")))  # differing optional names
+        self.assertEqual(key(self.edge(i1, "node-a")), key(self.edge(i1)))
+        self.assertNotEqual(key(self.edge(i1)), key(self.edge(i2)))  # different identities
+        self.assertNotEqual(key(self.edge(None, "a")), key(self.edge(None, "b")))  # distinct unresolved names
+        self.assertEqual(key(self.edge(None, "a")), key(self.edge(None, "a")))
+        self.assertNotEqual(key(self.edge(None, "a")), key(self.edge(i1, "a")))  # resolved is never unresolved
+        other_tenant = I.make_identity(binding(tenant="44444444-4444-4444-8444-444444444444"), INST, I1)
+        self.assertNotEqual(key(self.edge(i1)), key(self.edge(other_tenant)))
+
+    class Extra(AP4.AwsProfileV4):
+        """Test-only: the 0.4 AWS derivation plus fixed extra edges (synthetic, never used outside tests)."""
+
+        extra = ()
+
+        def derive(self, objects):
+            return super().derive(objects) + [json.loads(json.dumps(e)) for e in self.extra]
+
+    def outcome(self, make_extra):
+        j = job4(types=(ASG, TG, LB, INST, SUBNET), mode="scan", skip=("health",))
+        _acc, doc, _raw = run4(j=j)
+        member = next(e for e in doc["relationships"] if e["name"] == "has_member")
+        canonical = next(e for e in doc["relationships"] if e["name"] == "registers_with")
+        extra = make_extra(member, canonical)
+        profile = type("P", (self.Extra,), {"extra": extra})(S2.Scope("aws", ACCOUNT, REGION))
+        doc = json.loads(json.dumps(doc))
+        doc["relationships"] += json.loads(json.dumps(extra))
+        return refusal(validate4, doc, j, binding(), profile), doc, j, profile
+
+    @staticmethod
+    def named(edge, name):
+        return dict(edge, target=dict(edge["target"], name=name))
+
+    def test_resolved_targets_with_differing_optional_names_are_one_edge(self):
+        for extra in (lambda m, c: [self.named(m, "node-a")],
+                      lambda m, c: [self.named(m, "node-a"), self.named(m, "node-b")]):
+            exc, *_ = self.outcome(extra)
+            self.assertEqual(exc.code, E.RELATIONSHIP_REJECTED)
+            self.assertIn("duplicate", str(exc))
+
+    def test_legacy_and_canonical_forms_of_one_identity_are_one_edge(self):
+        def canonical_member(m, _c):
+            return [dict(m, target={"type": INST, "car": host_car(INST, m["target"]["uid"])})]
+        for extra in (canonical_member,
+                      lambda m, c: [self.named(m, "node-a"),
+                                    dict(m, target={"type": INST, "car": host_car(INST, m["target"]["uid"])})]):
+            exc, *_ = self.outcome(extra)
+            self.assertEqual(exc.code, E.RELATIONSHIP_REJECTED)
+            self.assertIn("duplicate", str(exc))
+
+    def test_distinct_unresolved_name_references_are_kept(self):
+        def unresolved(m, c):
+            return [dict(m, target={"type": INST, "uid": None, "name": "a", "namespace": None}),
+                    dict(m, target={"type": INST, "uid": None, "name": "b", "namespace": None}),
+                    dict(c, target={"type": TG, "uid": None, "name": "web-tg", "namespace": None})]
+        exc, doc, j, profile = self.outcome(unresolved)
+        self.assertIsNone(exc)
+        acc = validate4(doc, j, binding(), profile)
+        names = sorted((e.name, e.target_name) for e in acc.relationships if e.target is None)
+        self.assertEqual(names, [("has_member", "a"), ("has_member", "b"), ("registers_with", "web-tg")])
+        exc, *_ = self.outcome(lambda m, c: unresolved(m, c) + [unresolved(m, c)[0]])
+        self.assertEqual(exc.code, E.RELATIONSHIP_REJECTED)  # the same unresolved name twice is a duplicate
 
 
 # --------------------------------------------------------------------------------------------- privacy

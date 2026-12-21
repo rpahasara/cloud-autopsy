@@ -1,6 +1,6 @@
 """Trusted AWS profile for protocol 0.4 relationship-identity results (CA-MS-06, B-1). Synthetic; provisional.
 
-The Stage 2 profile (``aws_profile_stage2``) with three additions, all trusted configuration rather than adapter
+The Stage 2 profile (``aws_profile_stage2``) with five additions, all trusted configuration rather than adapter
 input:
 
 * ``derive`` is ``relationships_v4.derive`` bound to the trusted binding scope: the Stage 2 edges plus Auto
@@ -13,7 +13,14 @@ input:
   Any other type is refused;
 * ``relationships_observed`` keeps the B-2 target-group predicate unchanged and also requires the reference
   list behind each restored edge (``TargetGroupARNs``, ``LoadBalancerArns``) to be present in the accepted
-  projection: absence is never "no references". Structural only; ``coverage_verified`` stays false.
+  projection: absence is never "no references". Structural only; ``coverage_verified`` stays false;
+* ``admits_resource`` (F-1) admits an Auto Scaling group or target group inventory projection without its
+  reference list, which the 0.4 adapter leaves out when the provider item has none; every other inventory
+  field is still required. Such a resource never supports a ``complete`` relationships claim
+  (``relationships_observed``). The host can refuse a complete claim over an absent list; it cannot tell an
+  adapter that read an absent field as ``[]`` from one that observed ``[]`` (truthful acquisition);
+* ``bound_partition`` (F-2) reports the partition of the bound scope, which the 0.4 host compares with the
+  trusted binding's partition (``protocol_v4``): ``bound_scope`` carries only the account and region.
 
 Bound to exactly one protocol version (0.4): the 0.3 host refuses this profile, and the 0.4 host refuses the
 Stage 2 profile. Not used by the worker, the scheduler, an agent or the runtime.
@@ -69,6 +76,16 @@ class AwsProfileV4(AP2.AwsProfileStage2, P4.ProviderProfileV4):
         if field is not None and not isinstance(native.get(field), list):
             return False
         return super().relationships_observed(type_key, native)
+
+    def admits_resource(self, type_key, operation, native):
+        field = REFERENCE_LISTS.get(type_key)
+        if field is None or not isinstance(native, dict) or field in native:
+            return super().admits_resource(type_key, operation, native)
+        return operation == S2.SPECS[type_key].list_operation and \
+            S2.INVENTORY_FIELDS[type_key] - {field} <= set(native)
+
+    def bound_partition(self):
+        return None if self._scope is None else self._scope.partition
 
 
 PROFILE = AwsProfileV4()
