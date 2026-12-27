@@ -95,11 +95,13 @@ _SKIP = A._SKIP
 class Context(V.Context):
     """The parts of a Stage 2 job this adapter uses, checked before any request is made."""
 
+    PROTOCOL, VERSION, LABEL = PROTOCOL_VERSION, ADAPTER_VERSION, "Stage 2"  # one exact pair per subclass
+
     def __init__(self, job):  # noqa: C901 - one linear checklist
-        if not isinstance(job, dict) or job.get("contract_version") != PROTOCOL_VERSION or job.get("kind") != "job":
-            raise ValueError("not a ca-adapter-protocol/0.3 job")
-        if (job.get("adapter_id"), job.get("adapter_version")) != (ADAPTER_ID, ADAPTER_VERSION):
-            raise ValueError("not a Stage 2 job (adapter version 0.2.0)")
+        if not isinstance(job, dict) or job.get("contract_version") != self.PROTOCOL or job.get("kind") != "job":
+            raise ValueError(f"not a {self.PROTOCOL} job")
+        if (job.get("adapter_id"), job.get("adapter_version")) != (ADAPTER_ID, self.VERSION):
+            raise ValueError(f"not a {self.LABEL} job (adapter version {self.VERSION})")
         if job.get("actor_policy") != V.ACTOR_POLICY:
             raise ValueError("restricted-1: only the withhold actor policy is supported")
         scope, types, ops = job.get("scope"), job.get("resource_types"), job.get("operations")
@@ -147,6 +149,16 @@ class Context(V.Context):
         self.contested = set()
         self.refusals = {k: 0 for k in V.REFUSAL_CODES}
 
+    def project(self, type_key, item):
+        """The reviewed projection of one listed item (``specs_stage2``), or ``S.ItemInvalid``. A version may
+        narrow it (the 0.4 path keeps an absent reference list absent); the Stage 2 0.3 projection is unchanged."""
+        return S2.PROJECTORS[type_key](item, self.scope)
+
+    def relationship_gaps(self, stream):
+        """Extra gap reasons on ``stream``'s relationships unit. None in Stage 2 0.3 (the 0.4 path adds one for
+        an absent reference list)."""
+        return []
+
 
 class Caller(V.Caller):
     """The WP4-A caller over the Stage 2 catalogue (the EC2 reads plus exactly the five Stage 2 reads)."""
@@ -172,7 +184,7 @@ def _list(caller, spec, stream, ctx):
                 stream.refuse("item_invalid")
                 continue
             try:
-                native = S2.PROJECTORS[spec.type_key](item, ctx.scope)
+                native = ctx.project(spec.type_key, item)
             except S.ItemInvalid as exc:
                 if exc.code in S2.EXCLUDED_CODES:
                     _exclude(stream, exc.code)
@@ -378,7 +390,17 @@ def _lookup(caller, stream, ctx):
 
 def acquire(job, transport, clock, sleep):
     """Acquire one Stage 2 job. ``clock()`` returns milliseconds; ``sleep(ms)`` waits (both injected)."""
-    ctx = Context(job)
+    return _acquire(job, transport, clock, sleep, Context, _stage2_edges)
+
+
+def _stage2_edges(objects, ctx):
+    return RL2.derive(objects)
+
+
+def _acquire(job, transport, clock, sleep, context, derive):
+    """The Stage 2 acquisition for one exact (protocol, adapter version) pair: ``context`` checks the job and
+    ``derive(objects, ctx)`` is that pair's relationship rule. Requests and projections are identical."""
+    ctx = context(job)
     start = clock()
     budget = max(1, job["limits"]["max_runtime_ms"] - A.RUNTIME_MARGIN_MS)
     caller = Caller(job, transport, clock, sleep, start + budget)
@@ -405,7 +427,7 @@ def acquire(job, transport, clock, sleep):
         window = min(job["watch_window_ms"], max(0, start + budget - clock()))
         sleep(window)
         events = _lookup(caller, history, ctx)
-    return _assemble(job, ctx, caller, streams, health, history, members, events)
+    return _assemble(job, ctx, caller, streams, health, history, members, events, derive)
 
 
 def _coverage(ctx, caller, streams, health, history, members, resources, edge_cut, events, changes_dropped):
@@ -421,7 +443,7 @@ def _coverage(ctx, caller, streams, health, history, members, resources, edge_cu
         report(t, "inventory", *V._scanned(listed, reasons), reasons)
         if "relationships" in caps:
             rel = V._merge(reasons, members.gaps if t == S2.TARGET_GROUP else [],
-                           ["limit_reached"] if edge_cut else [])
+                           ["limit_reached"] if edge_cut else [], ctx.relationship_gaps(stream))
             report(t, "relationships", *V._scanned(listed, rel), rel)
         if "health" in caps:
             if t != S.INSTANCE:
@@ -505,7 +527,7 @@ def _history(ctx, history, events, resources, max_resources):
     return docs, changes
 
 
-def _assemble(job, ctx, caller, streams, health, history, members, events):
+def _assemble(job, ctx, caller, streams, health, history, members, events, derive):
     max_resources = job["limits"]["max_resources"]
     resources, diag = [], {k: 0 for k in A.DIAGNOSTICS}
     for stream in streams:
@@ -522,7 +544,7 @@ def _assemble(job, ctx, caller, streams, health, history, members, events):
             diag[key] += stream.counts[key]
         diag["retry_after_ms"] = max(diag["retry_after_ms"], stream.retry_after_ms)
     related = {t for t in ctx.types if "relationships" in ctx.caps[t]}
-    edges = [e for e in RL2.derive([(r["type"], r["native"]) for r in resources]) if e["source"]["type"] in related]
+    edges = [e for e in derive([(r["type"], r["native"]) for r in resources], ctx) if e["source"]["type"] in related]
     edge_cut = len(edges) > 8 * max_resources
     edges = edges[:8 * max_resources]
     docs, changes = _history(ctx, history, events, resources, max_resources)

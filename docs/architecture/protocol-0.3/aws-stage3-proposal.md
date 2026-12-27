@@ -79,6 +79,30 @@
 - **Privacy:** canaries in every forbidden category, including environment variables, object keys, owner display names and policies, absent from result bytes, evidence, diagnostics, refusals, exceptions and logs.
 - **Coverage and baselines:** independent coverage per unit; host refusal of tampered results; Stage 2, WP4-A and 0.2 baselines unchanged.
 
+## <a id="reconciliation"></a>5a. Reconciliation with the relationship-identity increment (2026-12-19, documentation only)
+
+The B-1 increment ([record](relationship-identity-implementation.md)) adds canonical relationship targets under `ca-adapter-protocol/0.4`. It does not authorize Stage 3. This plan is reconciled with it as follows:
+
+- **EBS.**
+  - **Identity and scope.** Identity stays `VolumeId` under account and region; the `vol-` pattern is still to be verified. The zone must be in the region and `ownerId` must equal the binding account.
+  - **Multi-attach.** `attached_to` instance edges keep the legacy form (plain EC2 IDs). A volume with several attachments has one edge per instance.
+  - **Completeness.** AWS-managed attachments without `instanceId` make relationships partial under the B-2 pattern. Completeness is conservative.
+  - **Health.** `DescribeVolumeStatus` stays a separate review candidate, `unsupported` until reviewed.
+- **S3.**
+  - **Identity.** S3 follows the [global identity disposition](relationship-identity-implementation.md#global): identity scope is partition plus owning account, and the region is metadata or the acquisition filter, never identity.
+  - **Acquisition and ownership.** Account-wide acquisition, filtered by `bucket-region`. Ownership comes from the credentials, never from response text.
+  - **Incarnation.** Name reuse is not identity, and `CreationDate` is not an incarnation, so a bucket is a name-based type with a host-assigned generation.
+  - **Change binding.** No change is bound by a current name match.
+  - **References.** Canonical relationship targets to buckets are refused until a generation rule for references is reviewed.
+  - **Gate.** The owner's global-scope decision is a prerequisite.
+- **Lambda.**
+  - **Identity.** The unqualified ARN is a reusable alias and never establishes continuity; incarnation ambiguity is handled as for RDS names. CloudTrail event names are versioned API names, still to be verified.
+  - **Sensitive responses.** `ListFunctions` returns `Environment.Variables`. Whether metadata can be collected without exposing them cannot be shown on the documented API, because dropping fields from the output does not prove they were never read.
+  - **Gate.** Lambda sensitive-response admission remains a security review gate, before any Lambda acquisition.
+- **Sequencing.**
+  - Stage 3 can use the 0.4 target form for any ARN-valued association it is later authorized to add. None is proposed.
+  - The relationship-identity increment, once integrated, removes the B-1 precondition for CA-MS-07, subject to the Azure canonical-case review.
+
 ## <a id="sources"></a>6. Sources (official AWS references, read 2026-12-18)
 
 - EBS: [API_Volume](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_Volume.html), [API_DescribeVolumes](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_DescribeVolumes.html), [API_VolumeAttachment](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_VolumeAttachment.html), [API_DescribeVolumeStatus](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_DescribeVolumeStatus.html)

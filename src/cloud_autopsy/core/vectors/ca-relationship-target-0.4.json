@@ -1,0 +1,381 @@
+{
+ "contract": "ca-adapter-protocol/0.4 relationship targets",
+ "status": "Provisional, synthetic and hand-derived (CA-MS-06 B-1). AWS cases are checked with the trusted 0.4 AWS profile; Kubernetes, Azure and GCP cases are compatibility evidence for the identity grammar and scope rules only, with no provider validation or implementation. These vectors do not constitute provider integration or verified coverage.",
+ "identity_vectors": "ca-resource-identity-0.1.json",
+ "registries": {
+  "aws-rel04": "ca-resource-registry-0.2-aws-rel04.json",
+  "synthetic": "ca-resource-registry-0.1-synthetic.json"
+ },
+ "valid": [
+  {
+   "id": "aws-target-group-arn",
+   "registry": "aws-rel04",
+   "binding": "aws-use1",
+   "type": "aws.elbv2.targetGroup",
+   "car": "car:aws:aws:000000000000/us-east-1:aws.elbv2.targetGroup:arn%3Aaws%3Aelasticloadbalancing%3Aus-east-1%3A000000000000%3Atargetgroup%2Fweb-tg%2F0000000000000001",
+   "evidence": "aws"
+  },
+  {
+   "id": "aws-load-balancer-arn",
+   "registry": "aws-rel04",
+   "binding": "aws-use1",
+   "type": "aws.elbv2.loadBalancer",
+   "car": "car:aws:aws:000000000000/us-east-1:aws.elbv2.loadBalancer:arn%3Aaws%3Aelasticloadbalancing%3Aus-east-1%3A000000000000%3Aloadbalancer%2Fapp%2Fweb%2F0000000000000001",
+   "evidence": "aws"
+  },
+  {
+   "id": "aws-auto-scaling-group-arn",
+   "registry": "aws-rel04",
+   "binding": "aws-use1",
+   "type": "aws.autoscaling.group",
+   "car": "car:aws:aws:000000000000/us-east-1:aws.autoscaling.group:arn%3Aaws%3Aautoscaling%3Aus-east-1%3A000000000000%3AautoScalingGroup%3A00000000-0000-4000-8000-000000000001%3AautoScalingGroupName%2Fweb-asg",
+   "evidence": "aws"
+  },
+  {
+   "id": "aws-ec2-instance-native-uid",
+   "registry": "aws-rel04",
+   "binding": "aws-use1",
+   "type": "aws.ec2.instance",
+   "car": "car:aws:aws:000000000000/us-east-1:aws.ec2.instance:i-0abc123def4567890",
+   "evidence": "aws"
+  },
+  {
+   "id": "aws-ec2-subnet-native-uid",
+   "registry": "aws-rel04",
+   "binding": "aws-use1",
+   "type": "aws.ec2.subnet",
+   "car": "car:aws:aws:000000000000/us-east-1:aws.ec2.subnet:subnet-0abc123def4567890",
+   "evidence": "aws"
+  },
+  {
+   "id": "aws-rds-dbi-resource-id",
+   "registry": "aws-rel04",
+   "binding": "aws-use1",
+   "type": "aws.rds.dbInstance",
+   "car": "car:aws:aws:000000000000/us-east-1:aws.rds.dbInstance:db-ABCDEFGHIJKLMNOPQRSTUVWXY0",
+   "evidence": "aws"
+  },
+  {
+   "id": "k8s-pod-namespaced",
+   "registry": "synthetic",
+   "binding": "k8s-a",
+   "type": "k8s.core.pod",
+   "car": "car:k8s:kind-synthetic:c0ffee00-0000-4000-8000-000000000001/payments:k8s.core.pod:7d0f6c2e-0000-4000-8000-000000000101",
+   "source_sub": "payments",
+   "job_sub_scopes": [
+    "payments"
+   ],
+   "evidence": "compatibility"
+  },
+  {
+   "id": "k8s-node-cluster-scoped",
+   "registry": "synthetic",
+   "binding": "k8s-a",
+   "type": "k8s.core.node",
+   "car": "car:k8s:kind-synthetic:c0ffee00-0000-4000-8000-000000000001:k8s.core.node:9e1a0000-0000-4000-8000-000000000201",
+   "source_sub": "payments",
+   "job_sub_scopes": [
+    "payments"
+   ],
+   "evidence": "compatibility"
+  },
+  {
+   "id": "azure-vm-resource-group",
+   "registry": "synthetic",
+   "binding": "azure",
+   "type": "azure.compute.virtualMachine",
+   "car": "car:azure:azurecloud:00000000-0000-4000-8000-0000000000aa/rg-app:azure.compute.virtualMachine:5b3c0000-0000-4000-8000-0000000000cc",
+   "source_sub": "rg-app",
+   "job_sub_scopes": [
+    "rg-app"
+   ],
+   "evidence": "compatibility"
+  },
+  {
+   "id": "gcp-instance-zone",
+   "registry": "synthetic",
+   "binding": "gcp",
+   "type": "gcp.compute.instance",
+   "car": "car:gcp:gcp:100000000001/us-central1-a:gcp.compute.instance:4096000000000000001",
+   "source_sub": "us-central1-a",
+   "job_sub_scopes": [
+    "us-central1-a"
+   ],
+   "evidence": "compatibility"
+  }
+ ],
+ "invalid": [
+  {
+   "id": "malformed-too-few-fields",
+   "registry": "aws-rel04",
+   "binding": "aws-use1",
+   "type": "aws.elbv2.targetGroup",
+   "car": "car:aws:aws",
+   "error": "relationship_rejected",
+   "detail": "identity_malformed"
+  },
+  {
+   "id": "malformed-wrong-scheme",
+   "registry": "aws-rel04",
+   "binding": "aws-use1",
+   "type": "aws.elbv2.targetGroup",
+   "car": "urn:aws:aws:000000000000/us-east-1:aws.elbv2.targetGroup:arn%3Aaws%3Aelasticloadbalancing%3Aus-east-1%3A000000000000%3Atargetgroup%2Fweb-tg%2F0000000000000001",
+   "error": "relationship_rejected",
+   "detail": "identity_malformed"
+  },
+  {
+   "id": "noncanonical-lowercase-hex",
+   "registry": "aws-rel04",
+   "binding": "aws-use1",
+   "type": "aws.elbv2.targetGroup",
+   "car": "car:aws:aws:000000000000/us-east-1:aws.elbv2.targetGroup:arn%3aaws%3aelasticloadbalancing%3aus-east-1%3a000000000000%3atargetgroup%2Fweb-tg%2F0000000000000001",
+   "error": "relationship_rejected",
+   "detail": "identity_encoding_invalid"
+  },
+  {
+   "id": "noncanonical-encoded-unreserved",
+   "registry": "aws-rel04",
+   "binding": "aws-use1",
+   "type": "aws.ec2.instance",
+   "car": "car:aws:aws:000000000000/us-east-1:aws.ec2.instance:%69-0abc123def4567890",
+   "error": "relationship_rejected",
+   "detail": "identity_encoding_invalid"
+  },
+  {
+   "id": "noncanonical-raw-colon",
+   "registry": "aws-rel04",
+   "binding": "aws-use1",
+   "type": "aws.elbv2.targetGroup",
+   "car": "car:aws:aws:000000000000/us-east-1:aws.elbv2.targetGroup:arn:aws:elasticloadbalancing:us-east-1:000000000000:targetgroup/web-tg/0000000000000001",
+   "error": "relationship_rejected",
+   "detail": "identity_malformed"
+  },
+  {
+   "id": "overlong",
+   "registry": "aws-rel04",
+   "binding": "aws-use1",
+   "type": "aws.ec2.instance",
+   "car": "car:aws:aws:000000000000/us-east-1:aws.ec2.instance:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "error": "relationship_rejected",
+   "detail": "exceeds 1024 bytes"
+  },
+  {
+   "id": "non-string",
+   "registry": "aws-rel04",
+   "binding": "aws-use1",
+   "type": "aws.elbv2.targetGroup",
+   "car": null,
+   "error": "relationship_rejected",
+   "detail": "strings"
+  },
+  {
+   "id": "type-mismatch",
+   "registry": "aws-rel04",
+   "binding": "aws-use1",
+   "type": "aws.elbv2.loadBalancer",
+   "car": "car:aws:aws:000000000000/us-east-1:aws.elbv2.targetGroup:arn%3Aaws%3Aelasticloadbalancing%3Aus-east-1%3A000000000000%3Atargetgroup%2Fweb-tg%2F0000000000000001",
+   "error": "relationship_rejected",
+   "detail": "does not agree"
+  },
+  {
+   "id": "native-scope-contradiction",
+   "registry": "aws-rel04",
+   "binding": "aws-use1",
+   "type": "aws.elbv2.targetGroup",
+   "car": "car:aws:aws:000000000000/us-east-1:aws.elbv2.targetGroup:arn%3Aaws%3Aelasticloadbalancing%3Aus-east-1%3A000000000001%3Atargetgroup%2Fweb-tg%2F0000000000010001",
+   "error": "relationship_rejected",
+   "detail": "native identifier"
+  },
+  {
+   "id": "native-wrong-type-arn",
+   "registry": "aws-rel04",
+   "binding": "aws-use1",
+   "type": "aws.elbv2.targetGroup",
+   "car": "car:aws:aws:000000000000/us-east-1:aws.elbv2.targetGroup:arn%3Aaws%3Aelasticloadbalancing%3Aus-east-1%3A000000000000%3Aloadbalancer%2Fapp%2Fweb%2F0000000000000001",
+   "error": "relationship_rejected",
+   "detail": "native identifier"
+  },
+  {
+   "id": "native-query-string-channel",
+   "registry": "aws-rel04",
+   "binding": "aws-use1",
+   "type": "aws.elbv2.targetGroup",
+   "car": "car:aws:aws:000000000000/us-east-1:aws.elbv2.targetGroup:arn%3Aaws%3Aelasticloadbalancing%3Aus-east-1%3A000000000000%3Atargetgroup%2Fweb-tg%2F0000000000000001%3Ftoken%3DPLANTED-secret",
+   "error": "relationship_rejected",
+   "detail": "native identifier"
+  },
+  {
+   "id": "native-free-text-channel",
+   "registry": "aws-rel04",
+   "binding": "aws-use1",
+   "type": "aws.ec2.instance",
+   "car": "car:aws:aws:000000000000/us-east-1:aws.ec2.instance:i-0abc123def4567890%3Bpassword%3DPLANTED",
+   "error": "relationship_rejected",
+   "detail": "native identifier"
+  },
+  {
+   "id": "unauthorized-account",
+   "registry": "aws-rel04",
+   "binding": "aws-use1",
+   "type": "aws.elbv2.targetGroup",
+   "car": "car:aws:aws:000000000001/us-east-1:aws.elbv2.targetGroup:arn%3Aaws%3Aelasticloadbalancing%3Aus-east-1%3A000000000001%3Atargetgroup%2Fweb-tg%2F0000000000010001",
+   "error": "result_out_of_scope",
+   "detail": "scope is outside the binding"
+  },
+  {
+   "id": "unauthorized-region",
+   "registry": "aws-rel04",
+   "binding": "aws-use1",
+   "type": "aws.elbv2.targetGroup",
+   "car": "car:aws:aws:000000000000/eu-west-1:aws.elbv2.targetGroup:arn%3Aaws%3Aelasticloadbalancing%3Aeu-west-1%3A000000000000%3Atargetgroup%2Fweb-tg%2F0000000000000001",
+   "error": "result_out_of_scope",
+   "detail": "scope is outside the binding"
+  },
+  {
+   "id": "unauthorized-partition",
+   "registry": "aws-rel04",
+   "binding": "aws-use1",
+   "type": "aws.elbv2.targetGroup",
+   "car": "car:aws:aws-cn:000000000000/us-east-1:aws.elbv2.targetGroup:arn%3Aaws-cn%3Aelasticloadbalancing%3Aus-east-1%3A000000000000%3Atargetgroup%2Fweb-tg%2F0000000000000001",
+   "error": "result_out_of_scope",
+   "detail": "provider or partition"
+  },
+  {
+   "id": "scope-widening-extra-segment",
+   "registry": "aws-rel04",
+   "binding": "aws-use1",
+   "type": "aws.elbv2.targetGroup",
+   "car": "car:aws:aws:000000000000/us-east-1/x:aws.elbv2.targetGroup:arn%3Aaws%3Aelasticloadbalancing%3Aus-east-1%3A000000000000%3Atargetgroup%2Fweb-tg%2F0000000000000001",
+   "error": "result_out_of_scope",
+   "detail": "scope is outside the binding"
+  },
+  {
+   "id": "scope-narrowing-account-only",
+   "registry": "aws-rel04",
+   "binding": "aws-use1",
+   "type": "aws.elbv2.targetGroup",
+   "car": "car:aws:aws:000000000000:aws.elbv2.targetGroup:arn%3Aaws%3Aelasticloadbalancing%3Aus-east-1%3A000000000000%3Atargetgroup%2Fweb-tg%2F0000000000000001",
+   "error": "result_out_of_scope",
+   "detail": "scope is outside the binding"
+  },
+  {
+   "id": "unregistered-type",
+   "registry": "aws-rel04",
+   "binding": "aws-use1",
+   "type": "aws.lambda.function",
+   "car": "car:aws:aws:000000000000/us-east-1:aws.lambda.function:arn%3Aaws%3Alambda%3Aus-east-1%3A000000000000%3Afunction%3Af",
+   "error": "relationship_rejected",
+   "detail": "not registered"
+  },
+  {
+   "id": "cross-provider",
+   "registry": "synthetic",
+   "binding": "aws-use1",
+   "type": "gcp.compute.instance",
+   "car": "car:gcp:gcp:100000000001/us-central1-a:gcp.compute.instance:1234567",
+   "error": "result_out_of_scope",
+   "detail": "provider or partition"
+  },
+  {
+   "id": "k8s-namespace-not-in-job",
+   "registry": "synthetic",
+   "binding": "k8s-a",
+   "type": "k8s.core.pod",
+   "car": "car:k8s:kind-synthetic:c0ffee00-0000-4000-8000-000000000001/default:k8s.core.pod:7d0f6c2e-0000-4000-8000-000000000101",
+   "error": "result_out_of_scope",
+   "detail": "outside the job",
+   "source_sub": "default",
+   "job_sub_scopes": [
+    "payments"
+   ]
+  },
+  {
+   "id": "k8s-cross-namespace",
+   "registry": "synthetic",
+   "binding": "k8s-a",
+   "type": "k8s.core.pod",
+   "car": "car:k8s:kind-synthetic:c0ffee00-0000-4000-8000-000000000001/default:k8s.core.pod:7d0f6c2e-0000-4000-8000-000000000101",
+   "error": "relationship_rejected",
+   "detail": "cross-sub-scope",
+   "source_sub": "payments",
+   "job_sub_scopes": [
+    "default",
+    "payments"
+   ]
+  },
+  {
+   "id": "k8s-namespace-not-in-binding",
+   "registry": "synthetic",
+   "binding": "k8s-a",
+   "type": "k8s.core.pod",
+   "car": "car:k8s:kind-synthetic:c0ffee00-0000-4000-8000-000000000001/kube-system:k8s.core.pod:7d0f6c2e-0000-4000-8000-000000000101",
+   "error": "relationship_rejected",
+   "detail": "identity_scope_violation",
+   "source_sub": "kube-system",
+   "job_sub_scopes": [
+    "kube-system"
+   ]
+  },
+  {
+   "id": "k8s-other-cluster",
+   "registry": "synthetic",
+   "binding": "k8s-a",
+   "type": "k8s.core.pod",
+   "car": "car:k8s:kind-synthetic:c0ffee00-0000-4000-8000-000000000002/payments:k8s.core.pod:7d0f6c2e-0000-4000-8000-000000000101",
+   "error": "result_out_of_scope",
+   "detail": "scope is outside the binding",
+   "source_sub": "payments",
+   "job_sub_scopes": [
+    "payments"
+   ]
+  },
+  {
+   "id": "azure-mixed-case-alias",
+   "registry": "synthetic",
+   "binding": "azure",
+   "type": "azure.compute.virtualMachine",
+   "car": "car:azure:azurecloud:00000000-0000-4000-8000-0000000000aa/rg-app:azure.compute.virtualMachine:5B3C0000-0000-4000-8000-0000000000CC",
+   "error": "relationship_rejected",
+   "detail": "host's canonical identifier",
+   "source_sub": "rg-app",
+   "job_sub_scopes": [
+    "rg-app"
+   ]
+  },
+  {
+   "id": "azure-name-based-target",
+   "registry": "synthetic",
+   "binding": "azure",
+   "type": "azure.storage.storageAccount",
+   "car": "car:azure:azurecloud:00000000-0000-4000-8000-0000000000aa/rg-app:azure.storage.storageAccount:synthsa",
+   "error": "relationship_rejected",
+   "detail": "name-based",
+   "source_sub": "rg-app",
+   "job_sub_scopes": [
+    "rg-app"
+   ]
+  },
+  {
+   "id": "aws-s3-name-reuse-is-not-identity",
+   "registry": "synthetic",
+   "binding": "aws-use1",
+   "type": "aws.s3.bucket",
+   "car": "car:aws:aws:000000000000/us-east-1:aws.s3.bucket:synthetic-bucket",
+   "error": "relationship_rejected",
+   "detail": "name-based"
+  },
+  {
+   "id": "gcp-zone-not-in-binding",
+   "registry": "synthetic",
+   "binding": "gcp",
+   "type": "gcp.compute.instance",
+   "car": "car:gcp:gcp:100000000001/europe-west1-b:gcp.compute.instance:1234567",
+   "error": "relationship_rejected",
+   "detail": "identity_scope_violation",
+   "source_sub": "europe-west1-b",
+   "job_sub_scopes": [
+    "europe-west1-b"
+   ]
+  }
+ ]
+}
