@@ -1,6 +1,16 @@
 # AWS Stage 3: proposed receiving plan (EBS volumes, S3 buckets, Lambda functions)
 
-**Status: PROPOSED, NOT STARTED, NOT AUTHORIZED FOR IMPLEMENTATION.** Prepared under the owner's "CA-MS-06 — AWS Stage 2 Final Security and Integration Readiness GO" (2026-12-18), section 12. It needs its own GO. It builds on the [Stage 2 implementation](aws-stage2-implementation.md) and the [B-1 proposal](relationship-identity-proposal.md). Provider facts come from the official AWS references listed in [§6](#sources), read 2026-12-18. Where those references are silent, this plan says so and records an assumption to verify. No identity or scope assumption from Stage 2 is carried over silently.
+**Status (2026-12-31, owner decision): split into three separately authorized increments.**
+
+| Increment | Type | State |
+|---|---|---|
+| **Stage 3A** | EBS volumes ([§2](#ebs)) | Authorized, synthetic only. Implemented for review in a draft pull request, not integrated ([record](aws-stage3a-ebs-implementation.md)) |
+| **Stage 3B** | S3 buckets ([§3](#s3)) | **Not authorized, not started.** Needs its own GO |
+| **Stage 3C** | Lambda functions ([§4](#lambda)) | **Not authorized, not started.** Needs its own GO and the sensitive-response security review |
+
+For EBS, the implementation record governs wherever it differs from this plan ([§5b](#reconciliation3a)). The text below is kept as the proposal that was reviewed.
+
+**Original status: PROPOSED, NOT STARTED, NOT AUTHORIZED FOR IMPLEMENTATION.** Prepared under the owner's "CA-MS-06 — AWS Stage 2 Final Security and Integration Readiness GO" (2026-12-18), section 12. It needs its own GO. It builds on the [Stage 2 implementation](aws-stage2-implementation.md) and the [B-1 proposal](relationship-identity-proposal.md). Provider facts come from the official AWS references listed in [§6](#sources), read 2026-12-18. Where those references are silent, this plan says so and records an assumption to verify. No identity or scope assumption from Stage 2 is carried over silently.
 
 ## <a id="common"></a>1. Rules common to the three types
 
@@ -102,6 +112,19 @@ The B-1 increment ([record](relationship-identity-implementation.md)) adds canon
 - **Sequencing.**
   - Stage 3 can use the 0.4 target form for any ARN-valued association it is later authorized to add. None is proposed.
   - The relationship-identity increment, once integrated, removes the B-1 precondition for CA-MS-07, subject to the Azure canonical-case review.
+
+## <a id="reconciliation3a"></a>5b. Reconciliation with the EBS provider review (2026-12-31)
+
+| This plan said | Stage 3A does | Why |
+|---|---|---|
+| Adapter version `0.3.0` | `0.4.0` under protocol 0.4 | `0.3.0` is the B-1 adapter |
+| `ownerId` must equal the bound account | At least one of `OwnerId` and `VolumeArn`, each checked | Both are optional in the reference; the impact is recorded |
+| The zone must be in the region | Standard zones only; Multi-AZ, Local and Wavelength Zone volumes excluded, coverage partial | Different zone models |
+| Plain `DescribeVolumes` listing | Always with `IncludeManagedResources=true` | AWS-managed volumes can be hidden without any sign |
+| `DescribeVolumeStatus` as a health candidate | Not added; health `unsupported` | Owner decision |
+| Five CloudTrail calls mapped as `requested` | All five deferred; changes `unsupported` | The references do not state the resource references of these events |
+
+**Lesson for 3B and 3C.** Check each listing for documented conditions under which it leaves resources out, before any completeness claim.
 
 ## <a id="sources"></a>6. Sources (official AWS references, read 2026-12-18)
 
