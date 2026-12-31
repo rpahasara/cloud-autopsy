@@ -1029,11 +1029,16 @@ class ActivationTests(unittest.TestCase):
                 if needle in p.read_text(encoding="utf-8")}
 
     def test_04_is_not_activated_in_the_worker_scheduler_agent_or_runtime(self):
-        self.assertEqual(self.users("protocol_v4"), {"src/cloud_autopsy/app/aws_profile_v4.py"})
-        self.assertEqual(self.users("aws_profile_v4"), set())
-        self.assertEqual(self.users("adapter_v4"), set())
-        self.assertEqual(self.users("relationships_v4"), {"src/cloud_autopsy/app/aws_profile_v4.py",
-                                                          "src/cloud_autopsy/worker/adapters/aws_adapter/adapter_v4.py"})
+        # Extended for the inactive Stage 3A modules (documented in the Stage 3A record): they build on the 0.4 path
+        # and are themselves used by tests only.
+        profile, adapters = "src/cloud_autopsy/app/", "src/cloud_autopsy/worker/adapters/aws_adapter/"
+        self.assertEqual(self.users("protocol_v4"), {profile + "aws_profile_v4.py", profile + "aws_profile_stage3a.py"})
+        self.assertEqual(self.users("aws_profile_v4"), {profile + "aws_profile_stage3a.py"})
+        self.assertEqual(self.users("adapter_v4"), {adapters + "adapter_stage3a.py"})
+        self.assertEqual(self.users("relationships_v4"), {profile + "aws_profile_v4.py", adapters + "adapter_v4.py",
+                                                          adapters + "relationships_stage3a.py"})
+        for unused in ("aws_profile_stage3a", "adapter_stage3a"):
+            self.assertEqual(self.users(unused), set())
         self.assertEqual(self.users("import car"), {"src/cloud_autopsy/worker/adapters/aws_adapter/relationships_v4.py"})
         self.assertEqual(self.users(P4.PROTOCOL_VERSION),
                          {"src/cloud_autopsy/core/protocol_v4.py",

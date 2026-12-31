@@ -257,9 +257,11 @@ class ArtefactTests(unittest.TestCase):
             return {p.relative_to(REPO).as_posix() for p in (REPO / "src").rglob("*.py")
                     if needle in p.read_text(encoding="utf-8")}
         # The trusted Stage 2 profile is imported by tests only, and by the B-1 0.4 profile that extends it
-        # (extension documented in the relationship-identity record), which is itself imported by tests only.
+        # (extension documented in the relationship-identity record). The Stage 3A profile extends the B-1 profile
+        # (extension documented in the Stage 3A record) and is itself imported by tests only.
         self.assertEqual(users("aws_profile_stage2"), {"src/cloud_autopsy/app/aws_profile_v4.py"})
-        self.assertEqual(users("aws_profile_v4"), set())
+        self.assertEqual(users("aws_profile_v4"), {"src/cloud_autopsy/app/aws_profile_stage3a.py"})
+        self.assertEqual(users("aws_profile_stage3a"), set())
 
     def test_new_product_source_is_ascii(self):
         for rel in ("src/cloud_autopsy/worker/adapters/aws_adapter/adapter_stage2.py",
