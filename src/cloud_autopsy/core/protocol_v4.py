@@ -48,11 +48,11 @@ optional target names do not make two edges (F-3). A target unresolved by name (
 its name: the 0.2 rules already pin its namespace to the source's sub-scope, which the source identity carries.
 A resolved and an unresolved target are never the same edge. Names are never canonical targets.
 
-**Trusted boundary (F-2).** In addition to the shared 0.3 check (binding, job and manifest agree; the profile is
-bound to the binding's account and region), the trusted 0.4 profile must be bound to the binding's partition
+**Trusted boundary (F-2).** The trusted profile must be a 0.4 profile bound to the binding's partition
 (``ProviderProfileV4.bound_partition``). ``bound_scope`` carries no partition, so without this check a profile
 bound to another partition with the same account and region would admit native identifiers of that partition
-under identities formed in the binding's partition. 0.3 is unchanged (see the implementation record).
+under identities formed in the binding's partition. The shared 0.3 boundary now makes the same comparison; this
+0.4 check is kept as an independent second layer (see the implementation record).
 """
 
 import sys

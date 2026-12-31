@@ -13,7 +13,8 @@ What the host admits:
   roles, certificates and tags cannot appear); an inventory resource comes from its type's listing operation
   and carries its full projection; a change names only the identifier.
 * **Scope**: bound to the trusted binding (``for_binding``), every ARN of a projection must carry the binding's
-  partition, region and account, and every zone must be in its region (EC2 types: the 0.2 rule).
+  partition, region and account, and every zone must be in its region (EC2 types: the 0.2 rule). The 0.3 host
+  compares this profile's own scope and partition with the binding (``bound_scope``, ``bound_partition``).
 * **Relationships**: derived by the host (``relationships_stage2.derive``); an adapter edge the host does not
   derive identically is refused.
 * **Events and lifecycle**: CloudTrail ``LookupEvents`` events of the reviewed table only (EC2, ELBv2, Auto
@@ -104,6 +105,9 @@ class AwsProfileStage2(P3.ProviderProfileV3):
 
     def bound_scope(self):
         return None if self._scope is None else (self._scope.account, self._scope.region)
+
+    def bound_partition(self):
+        return None if self._scope is None else self._scope.partition
 
     def conforms(self, type_key, native):
         if type_key in S.SPECS:

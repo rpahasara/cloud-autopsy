@@ -14,7 +14,7 @@ an AWS account, a credential or the runtime. It defines what the host admits fro
 * coverage: ``event_continuity`` and ``sampled`` never (CloudTrail ``LookupEvents`` can never make
   ``changes`` complete); health is observed only when a status reading exists (the 0.2 projection's
   ``unknown``/``unknown`` placeholder is indistinguishable from an unread status, so it never counts);
-* binding: the profile must be bound (``for_binding``) to the same scope as the trusted binding;
+* binding: the profile must be bound (``for_binding``) to the same partition and scope as the trusted binding;
 * time: occurrence ``aws.cloudtrail.event_time`` only; no recording time; no clock domain is declared, so
   every provider-time comparison is unordered (D-3: no real-provider continuity assumption is approved).
 """
@@ -50,17 +50,21 @@ EVENT_OUTCOMES = ("accepted", "failed")
 class AwsProfileV3(P3.ProviderProfileV3):
     provider = "aws"
 
-    def __init__(self, bound=None, scope=None):
+    def __init__(self, bound=None, scope=None, partition=None):
         self._v2 = bound or AP.PROFILE
         self._scope = scope
+        self._partition = partition
 
     def for_binding(self, binding):
-        """The profile the platform uses: region enforcement plus the bound scope (P3-GPT-009). An unbound
-        profile is refused by the 0.3 validator."""
-        return type(self)(AP.PROFILE.for_binding(binding), tuple(binding.scope))
+        """The profile the platform uses: region enforcement plus the bound scope and partition (P3-GPT-009).
+        An unbound profile is refused by the 0.3 validator."""
+        return type(self)(AP.PROFILE.for_binding(binding), tuple(binding.scope), binding.partition)
 
     def bound_scope(self):
         return self._scope
+
+    def bound_partition(self):
+        return self._partition
 
     # 0.2 meaning, reused unchanged
     def conforms(self, type_key, native):
