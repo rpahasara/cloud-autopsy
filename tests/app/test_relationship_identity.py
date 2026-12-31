@@ -879,14 +879,24 @@ class PartitionBoundaryTests(unittest.TestCase):
         self.assertEqual(refusal(validate4, doc, j, binding(), M.P.PROFILE.for_binding(binding())).code,
                          E.RESULT_INVALID)  # the Stage 2 profile is 0.3-only
 
-    def test_the_03_boundary_is_unchanged(self):
-        # 0.3 keeps the shared check (account and region only). This pins that 0.3 is untouched here; the residual
-        # is recorded in the implementation record for a separate owner decision.
+    def test_the_03_boundary_refuses_a_partition_mismatched_profile(self):
+        # Changed expectation: this case was pinned as accepted (test_the_03_boundary_is_unchanged) while the
+        # inherited 0.3 weakness awaited an owner decision. The defect is corrected; test_partition_boundary.py
+        # covers the 0.3 paths in full.
         j3 = M.job(types=(ASG, TG, LB), mode="scan", skip=("health", "relationships"))
         _acc, doc3, _raw, _tr = M.run(None, j3)
+        for candidate in (doc3, self.to_cn(doc3)):
+            exc = refusal(P3.validate_result, candidate, j3, MAN3, REG3, binding(), M.P.AwsProfileStage2(self.CN))
+            self.assertEqual((exc.code, exc.reason), (E.RESULT_INVALID, "binding_inconsistent"))
+            self.assertIn("partition", str(exc))
+
+    def test_the_04_partition_check_stands_on_its_own(self):
+        # The shared 0.3 boundary now makes the same comparison first; the 0.4 layer must not depend on it.
         b = binding()
-        accepted = P3.validate_result(self.to_cn(doc3), j3, MAN3, REG3, b, M.P.AwsProfileStage2(self.CN))
-        self.assertEqual(accepted.status, "complete")
+        self.assertIsNone(P4._partition_boundary(b, AP4.PROFILE.for_binding(b)))
+        for profile in (AP4.PROFILE, AP4.AwsProfileV4(self.CN)):
+            exc = refusal(P4._partition_boundary, b, profile)
+            self.assertEqual((exc.code, exc.reason), (E.RESULT_INVALID, "binding_inconsistent"))
 
 
 # --------------------------------------------------------------------------------------------- F-3

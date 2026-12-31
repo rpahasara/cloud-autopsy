@@ -424,6 +424,9 @@ class ProviderProfileV3:
     ``time_invariants(source)``                                  ``("recorded_not_before_occurred", ...)``
     ``bound_scope()``                                            the trusted binding scope this profile was bound
                                                                  to; ``None`` (unbound) is refused (P3-GPT-009)
+    ``bound_partition()``                                        the partition of that trusted binding, which
+                                                                 ``bound_scope`` does not carry; ``None``
+                                                                 (unbound or not declared) is refused
     """
 
     provider = None
@@ -484,6 +487,9 @@ class ProviderProfileV3:
         return ()
 
     def bound_scope(self):
+        return None
+
+    def bound_partition(self):
         return None
 
 
@@ -990,7 +996,9 @@ def _edge_shapes(items):
 def _trusted_boundary(job, manifest, binding, profile):
     """P3-GPT-009: the binding, job, manifest and profile must describe one trusted scope. Identifiers alone are
     not enough: a binding with the same tenant and binding IDs but another account, region or partition would
-    otherwise form identities and provider event identities under the substituted scope."""
+    otherwise form identities and provider event identities under the substituted scope. The profile's partition
+    is compared on its own, because ``bound_scope`` has none: a profile bound to another partition with the same
+    account and region would admit that partition's native identifiers under this binding's identities."""
     if not isinstance(binding, I.Binding) or \
             (binding.partition, list(binding.scope)) != (job.document["partition"], job.document["scope"]):
         raise _refuse(E.RESULT_JOB_MISMATCH, "binding_inconsistent", "binding scope differs from the job")
@@ -998,6 +1006,8 @@ def _trusted_boundary(job, manifest, binding, profile):
         raise _refuse(E.RESULT_JOB_MISMATCH, "binding_inconsistent", "binding is outside the manifest")
     if profile.bound_scope() != binding.scope:
         raise _refuse(E.RESULT_INVALID, "binding_inconsistent", "profile is not bound to the trusted binding")
+    if profile.bound_partition() != binding.partition:
+        raise _refuse(E.RESULT_INVALID, "binding_inconsistent", "profile is not bound to the binding's partition")
 
 
 def validate_result(doc, job, manifest, registry, binding, profile):

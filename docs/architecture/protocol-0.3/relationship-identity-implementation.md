@@ -1,6 +1,6 @@
 # B-1: canonical relationship identity, `ca-adapter-protocol/0.4` restricted increment (implementation record, with the PR #70 integration record)
 
-**Status: IMPLEMENTED FOR REVIEW, SYNTHETIC ONLY, NOT INTEGRATED, NOT ACTIVATED.**
+**Status: INTEGRATED ON `main` AT `67522ee` (PR #71), SYNTHETIC ONLY, NOT ACTIVATED.** The [integration record](partition-boundary-hardening.md#integration71) is in the partition-boundary record. The rest of this document is kept as written before the integration, except where an update is marked.
 
 - **Authority.** Prepared under the owner's "CA-MS-06 — AWS Stage 2 Controlled Integration and B-1 Canonical Relationship Identity GO" (2026-12-19).
 - **State.** The implementation is in a draft pull request and stops at the review checkpoint. Merging it is not authorized.
@@ -382,7 +382,7 @@ The [Stage 3 plan](aws-stage3-proposal.md#reconciliation) has been updated to ma
 - **Compatibility evidence only.** The Azure, GCP and Kubernetes vectors test the grammar and scope rules, not providers. CA-MS-07 needs the Azure canonical-case and resource-ID rules reviewed.
 - **Specialist reviews open.** The receiving-boundary security review, the privacy review and the provider reviews remain open.
 - **Reference-list authenticity (F-1).** The host refuses a `complete` relationships claim over an absent reference list. It cannot tell an adapter that read an absent field as `[]` from one that observed `[]`; that still depends on truthful acquisition.
-- **0.3 partition boundary (F-2).** The 0.3 Stage 2 path keeps the shared boundary check (account and region only). A 0.3 Stage 2 profile bound to another partition still validates a result with ARNs of that partition. This predates B-1 and is left unchanged; it needs a separate owner decision ([§16.2](#f2)).
+- **0.3 partition boundary (F-2).** The 0.3 Stage 2 path keeps the shared boundary check (account and region only). A 0.3 Stage 2 profile bound to another partition still validates a result with ARNs of that partition. This predates B-1 and is left unchanged; it needs a separate owner decision ([§16.2](#f2)). **Update:** the owner authorized the correction, which is in a separate draft pull request ([record](partition-boundary-hardening.md)).
 
 ## <a id="procedure"></a>15. Integration procedure (proposed; not authorized)
 
@@ -485,6 +485,8 @@ The forged result rewrote every ARN to `arn:aws-cn:` and had no CAR relationship
 - An unbound profile, a 0.3 profile claiming 0.4 without the 0.4 interface, and the 0.3-only Stage 2 profile are each refused as `result_invalid`.
 
 **0.3 residual, left unchanged.** The same forgery is still accepted by the 0.3 host with a Stage 2 profile bound to `aws-cn`. This predates B-1, and correcting it would change shared 0.3 boundary behaviour, so it is left for a separate owner decision. `test_the_03_boundary_is_unchanged` pins it. EC2-only paths (0.2 and WP4-A 0.3) carry no partition in their native identifiers.
+
+**Update.** The owner later authorized the correction. The WP4-A 0.3 path was found to share the boundary defect, and the pinning test was replaced by a strict rejection test ([record](partition-boundary-hardening.md)).
 
 ### <a id="f3"></a>16.3 F-3: identity-level duplicate semantics
 
