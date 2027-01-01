@@ -1,0 +1,68 @@
+{
+  "contract_version": "ca-adapter-protocol/0.5",
+  "kind": "adapter-manifest",
+  "adapter_id": "synthetic-beta",
+  "adapter_version": "0.1.0",
+  "provider": "beta",
+  "partitions": [
+    "synthetic"
+  ],
+  "registry": {
+    "registry_id": "synthetic-beta-registry",
+    "registry_digest": "ca-jcs-profile-sha256/0.1-provisional:e3096fbf1466c4cb28f3e982c7fdeb28d7e549882325c31edf9c012be990f69d"
+  },
+  "resource_types": [
+    "beta.run.task",
+    "beta.store.archive"
+  ],
+  "operations": [
+    "beta.list_archives",
+    "beta.list_tasks"
+  ],
+  "required_permissions": [
+    "beta:list_archives",
+    "beta:list_tasks"
+  ],
+  "event_sources": [],
+  "limits": {
+    "max_resources": 100,
+    "max_output_bytes": 65536,
+    "max_runtime_ms": 10000
+  },
+  "sensitive_fields": [
+    "beta.store.archive#CreatedAt"
+  ],
+  "dependencies": [
+    "python-stdlib"
+  ],
+  "acquisition_scopes": [
+    "cluster"
+  ],
+  "operation_permissions": {
+    "beta.list_archives": [
+      "beta:list_archives"
+    ],
+    "beta.list_tasks": [
+      "beta:list_tasks"
+    ]
+  },
+  "evidence_sources": [],
+  "capabilities": {
+    "beta.run.task": {
+      "changes": [],
+      "health": [],
+      "relationships": [],
+      "inventory": [
+        "beta.list_tasks"
+      ]
+    },
+    "beta.store.archive": {
+      "changes": [],
+      "health": [],
+      "relationships": [],
+      "inventory": [
+        "beta.list_archives"
+      ]
+    }
+  }
+}

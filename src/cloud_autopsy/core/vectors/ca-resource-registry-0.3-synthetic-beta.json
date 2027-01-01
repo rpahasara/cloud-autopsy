@@ -1,0 +1,72 @@
+{
+  "contract_version": "ca-resource-registry/0.3",
+  "registry_id": "synthetic-beta-registry",
+  "types": [
+    {
+      "type": "beta.store.archive",
+      "provider": "beta",
+      "native_type": "Beta/Archive",
+      "category": "storage",
+      "identity": {
+        "native_id": "Name",
+        "kind": "name",
+        "case": "sensitive",
+        "sub_scope": null,
+        "scope": "owner",
+        "generation": {
+          "source": "host",
+          "rule": "acquisition-scoped/0.1"
+        }
+      },
+      "native_schema": "beta:store#archive",
+      "normalized_attributes": [
+        {
+          "name": "zone",
+          "path": "Zone",
+          "type": "string"
+        }
+      ],
+      "sensitive_fields": [
+        {
+          "path": "CreatedAt",
+          "handling": "drop"
+        }
+      ],
+      "relationships": [],
+      "capabilities": {
+        "declared": [
+          "inventory"
+        ]
+      },
+      "acquisition": [
+        "beta.list_archives"
+      ]
+    },
+    {
+      "type": "beta.run.task",
+      "provider": "beta",
+      "native_type": "Beta/Task",
+      "category": "workload",
+      "identity": {
+        "native_id": "TaskId",
+        "kind": "immutable",
+        "case": "sensitive",
+        "sub_scope": null,
+        "scope": "binding",
+        "generation": null
+      },
+      "native_schema": "beta:run#task",
+      "normalized_attributes": [],
+      "sensitive_fields": [],
+      "relationships": [],
+      "capabilities": {
+        "declared": [
+          "inventory"
+        ]
+      },
+      "acquisition": [
+        "beta.list_tasks"
+      ]
+    }
+  ]
+}

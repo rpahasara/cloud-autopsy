@@ -1,0 +1,775 @@
+{
+  "contract": "ca-adapter-protocol/0.5, ca-resource-registry/0.3 and the invocation ledger",
+  "status": "Provisional and synthetic (CA-MS-06 Stage 3B-1). Two invented providers with scopes of different length; no real provider is described or contacted (the design illustration only hashes a type name). The generation and digest values were computed with SHA-256 and base32 over hand-formed JSON, not with the product code. The design-illustration values are those of the approved design. These vectors do not constitute provider integration, verified coverage or proof of an acquisition.",
+  "registries": {
+    "alpha": "ca-resource-registry-0.3-synthetic-alpha.json",
+    "beta": "ca-resource-registry-0.3-synthetic-beta.json"
+  },
+  "manifests": {
+    "alpha": "synthetic-alpha-adapter-manifest-0.5.json",
+    "beta": "synthetic-beta-adapter-manifest-0.5.json"
+  },
+  "registry_digests": {
+    "alpha": "ca-jcs-profile-sha256/0.1-provisional:1d2450fbb54c4b4480ddbd72e566d32c7b9baa5c282f31694ce36561b5462baf",
+    "beta": "ca-jcs-profile-sha256/0.1-provisional:e3096fbf1466c4cb28f3e982c7fdeb28d7e549882325c31edf9c012be990f69d"
+  },
+  "manifest_digests": {
+    "alpha": "ca-jcs-profile-sha256/0.1-provisional:a35852a877df63ad2407fe3f078f57ef82ef8ffa66c42da7411a6898fe06bd80",
+    "beta": "ca-jcs-profile-sha256/0.1-provisional:ae70198957dbec660395a23c1eedf0f28fda1ed87028ec0a100b9ec80d9584ac"
+  },
+  "bindings": {
+    "alpha": {
+      "tenant_id": "00000000-0000-4000-8000-000000000001",
+      "binding_id": "00000000-0000-4000-8000-000000000002",
+      "provider": "alpha",
+      "partition": "synthetic",
+      "scope": [
+        "owner-0001",
+        "zone-a"
+      ],
+      "sub_scopes": []
+    },
+    "beta": {
+      "tenant_id": "00000000-0000-4000-8000-000000000001",
+      "binding_id": "00000000-0000-4000-8000-000000000003",
+      "provider": "beta",
+      "partition": "synthetic",
+      "scope": [
+        "org-01",
+        "project-01",
+        "zone-b"
+      ],
+      "sub_scopes": []
+    }
+  },
+  "host_identity_rules": {
+    "alpha": {
+      "alpha.store.bucket": [
+        1,
+        "acquisition-scoped/0.1"
+      ]
+    },
+    "beta": {
+      "beta.store.archive": [
+        2,
+        "acquisition-scoped/0.1"
+      ]
+    }
+  },
+  "generation": [
+    {
+      "id": "design-illustration-b1",
+      "tenant_id": "00000000-0000-4000-8000-000000000001",
+      "binding_id": "00000000-0000-4000-8000-000000000002",
+      "job_id": "00000000-0000-4000-8000-0000000000a1",
+      "acquisition_id": "00000000-0000-4000-8000-0000000000b1",
+      "type": "aws.s3.bucket",
+      "generation": "a1.4ni7dtfmprxbhuoqhzcscrnnt3zt22qz2ipokvrropa7mjfwusda"
+    },
+    {
+      "id": "design-illustration-b2",
+      "tenant_id": "00000000-0000-4000-8000-000000000001",
+      "binding_id": "00000000-0000-4000-8000-000000000002",
+      "job_id": "00000000-0000-4000-8000-0000000000a1",
+      "acquisition_id": "00000000-0000-4000-8000-0000000000b2",
+      "type": "aws.s3.bucket",
+      "generation": "a1.ilnqd3etgctpebjdmt6czbliiy4iemsbmaqlskpwen6mfocxm55a"
+    },
+    {
+      "id": "base",
+      "tenant_id": "00000000-0000-4000-8000-000000000001",
+      "binding_id": "00000000-0000-4000-8000-000000000002",
+      "job_id": "00000000-0000-4000-8000-0000000000a1",
+      "acquisition_id": "00000000-0000-4000-8000-0000000000b1",
+      "type": "alpha.store.bucket",
+      "generation": "a1.ovpymkyfsk4wc65rcmiftyr5hpqydpnhe3hz4lnxgmpkurujqd7a"
+    },
+    {
+      "id": "other-acquisition",
+      "tenant_id": "00000000-0000-4000-8000-000000000001",
+      "binding_id": "00000000-0000-4000-8000-000000000002",
+      "job_id": "00000000-0000-4000-8000-0000000000a1",
+      "acquisition_id": "00000000-0000-4000-8000-0000000000b2",
+      "type": "alpha.store.bucket",
+      "generation": "a1.pfwrezztwhr6he7fauwfkyllhxt2mkhttv3mpznb5dl3takhj5wa"
+    },
+    {
+      "id": "other-job",
+      "tenant_id": "00000000-0000-4000-8000-000000000001",
+      "binding_id": "00000000-0000-4000-8000-000000000002",
+      "job_id": "00000000-0000-4000-8000-0000000000a2",
+      "acquisition_id": "00000000-0000-4000-8000-0000000000b1",
+      "type": "alpha.store.bucket",
+      "generation": "a1.jlrho6lpmxbzn6iiakvly4eqo6tkq7mxipxv6l5p5x2n2n4w3lwa"
+    },
+    {
+      "id": "other-binding",
+      "tenant_id": "00000000-0000-4000-8000-000000000001",
+      "binding_id": "00000000-0000-4000-8000-000000000003",
+      "job_id": "00000000-0000-4000-8000-0000000000a1",
+      "acquisition_id": "00000000-0000-4000-8000-0000000000b1",
+      "type": "alpha.store.bucket",
+      "generation": "a1.nkritquzc3sleo3gl2ooq3v675xn73yd7mowsvv4m7a4kdnr72cq"
+    },
+    {
+      "id": "other-tenant",
+      "tenant_id": "00000000-0000-4000-8000-0000000000f1",
+      "binding_id": "00000000-0000-4000-8000-000000000002",
+      "job_id": "00000000-0000-4000-8000-0000000000a1",
+      "acquisition_id": "00000000-0000-4000-8000-0000000000b1",
+      "type": "alpha.store.bucket",
+      "generation": "a1.tjp4xvmkkb2rkzllk2yjrltg7x3ut6hza4y2seb6tfam7ty4qf2a"
+    },
+    {
+      "id": "other-type",
+      "tenant_id": "00000000-0000-4000-8000-000000000001",
+      "binding_id": "00000000-0000-4000-8000-000000000002",
+      "job_id": "00000000-0000-4000-8000-0000000000a1",
+      "acquisition_id": "00000000-0000-4000-8000-0000000000b1",
+      "type": "beta.store.archive",
+      "generation": "a1.mnrxausfyxmxlzom3ywfmacihxbxjbopncwl2rxkksqrnpan42xq"
+    }
+  ],
+  "identity": [
+    {
+      "type": "alpha.store.bucket",
+      "binding": "alpha",
+      "native": {
+        "Name": "ca-synthetic-a",
+        "Zone": "zone-a"
+      },
+      "car": "car:alpha:synthetic:owner-0001:alpha.store.bucket:ca-synthetic-a",
+      "generation": "host"
+    },
+    {
+      "type": "alpha.compute.node",
+      "binding": "alpha",
+      "native": {
+        "NodeId": "node-1",
+        "NetworkId": "net-1"
+      },
+      "car": "car:alpha:synthetic:owner-0001/zone-a:alpha.compute.node:node-1",
+      "generation": null
+    },
+    {
+      "type": "alpha.compute.group",
+      "binding": "alpha",
+      "native": {
+        "Name": "group-1",
+        "CreatedAt": "g1"
+      },
+      "car": "car:alpha:synthetic:owner-0001/zone-a:alpha.compute.group:group-1",
+      "generation": "g1"
+    },
+    {
+      "type": "beta.store.archive",
+      "binding": "beta",
+      "native": {
+        "Name": "ca-synthetic-a",
+        "Zone": "zone-b"
+      },
+      "car": "car:beta:synthetic:org-01/project-01:beta.store.archive:ca-synthetic-a",
+      "generation": "host"
+    },
+    {
+      "type": "beta.run.task",
+      "binding": "beta",
+      "native": {
+        "TaskId": "task-1"
+      },
+      "car": "car:beta:synthetic:org-01/project-01/zone-b:beta.run.task:task-1",
+      "generation": null
+    }
+  ],
+  "registry_refused": [
+    {
+      "id": "owner-immutable",
+      "base": "alpha",
+      "set": [
+        [
+          [
+            "types",
+            0,
+            "identity",
+            "kind"
+          ],
+          "immutable"
+        ]
+      ],
+      "code": "registry_malformed"
+    },
+    {
+      "id": "owner-immutable-without-generation",
+      "base": "alpha",
+      "set": [
+        [
+          [
+            "types",
+            0,
+            "identity",
+            "kind"
+          ],
+          "immutable"
+        ],
+        [
+          [
+            "types",
+            0,
+            "identity",
+            "generation"
+          ],
+          null
+        ]
+      ],
+      "code": "registry_malformed"
+    },
+    {
+      "id": "owner-sub-scope",
+      "base": "alpha",
+      "set": [
+        [
+          [
+            "types",
+            0,
+            "identity",
+            "sub_scope"
+          ],
+          "Zone"
+        ]
+      ],
+      "code": "registry_malformed"
+    },
+    {
+      "id": "owner-generation-path",
+      "base": "alpha",
+      "set": [
+        [
+          [
+            "types",
+            0,
+            "identity",
+            "generation"
+          ],
+          "CreatedAt"
+        ]
+      ],
+      "code": "registry_malformed"
+    },
+    {
+      "id": "owner-generation-null",
+      "base": "alpha",
+      "set": [
+        [
+          [
+            "types",
+            0,
+            "identity",
+            "generation"
+          ],
+          null
+        ]
+      ],
+      "code": "registry_malformed"
+    },
+    {
+      "id": "owner-unknown-rule",
+      "base": "alpha",
+      "set": [
+        [
+          [
+            "types",
+            0,
+            "identity",
+            "generation"
+          ],
+          {
+            "source": "host",
+            "rule": "acquisition-scoped/0.2"
+          }
+        ]
+      ],
+      "code": "registry_malformed"
+    },
+    {
+      "id": "owner-unknown-source",
+      "base": "alpha",
+      "set": [
+        [
+          [
+            "types",
+            0,
+            "identity",
+            "generation"
+          ],
+          {
+            "source": "adapter",
+            "rule": "acquisition-scoped/0.1"
+          }
+        ]
+      ],
+      "code": "registry_malformed"
+    },
+    {
+      "id": "owner-rule-missing",
+      "base": "alpha",
+      "set": [
+        [
+          [
+            "types",
+            0,
+            "identity",
+            "generation"
+          ],
+          {
+            "source": "host"
+          }
+        ]
+      ],
+      "code": "registry_malformed"
+    },
+    {
+      "id": "owner-rule-extra",
+      "base": "alpha",
+      "set": [
+        [
+          [
+            "types",
+            0,
+            "identity",
+            "generation"
+          ],
+          {
+            "source": "host",
+            "rule": "acquisition-scoped/0.1",
+            "path": "Name"
+          }
+        ]
+      ],
+      "code": "registry_malformed"
+    },
+    {
+      "id": "host-generation-without-owner",
+      "base": "alpha",
+      "set": [
+        [
+          [
+            "types",
+            0,
+            "identity",
+            "scope"
+          ],
+          "binding"
+        ]
+      ],
+      "code": "registry_malformed"
+    },
+    {
+      "id": "scope-unknown",
+      "base": "alpha",
+      "set": [
+        [
+          [
+            "types",
+            0,
+            "identity",
+            "scope"
+          ],
+          "tenant"
+        ]
+      ],
+      "code": "registry_malformed"
+    },
+    {
+      "id": "scope-null",
+      "base": "alpha",
+      "set": [
+        [
+          [
+            "types",
+            0,
+            "identity",
+            "scope"
+          ],
+          null
+        ]
+      ],
+      "code": "registry_malformed"
+    },
+    {
+      "id": "scope-list",
+      "base": "alpha",
+      "set": [
+        [
+          [
+            "types",
+            0,
+            "identity",
+            "scope"
+          ],
+          [
+            "owner"
+          ]
+        ]
+      ],
+      "code": "registry_malformed"
+    },
+    {
+      "id": "scope-missing",
+      "base": "alpha",
+      "set": [
+        [
+          [
+            "types",
+            0,
+            "identity",
+            "scope"
+          ],
+          {
+            "$delete": true
+          }
+        ]
+      ],
+      "code": "registry_malformed"
+    },
+    {
+      "id": "identity-extra-field",
+      "base": "alpha",
+      "set": [
+        [
+          [
+            "types",
+            0,
+            "identity",
+            "owner"
+          ],
+          "x"
+        ]
+      ],
+      "code": "registry_malformed"
+    },
+    {
+      "id": "owner-change-events",
+      "base": "alpha",
+      "set": [
+        [
+          [
+            "types",
+            0,
+            "capabilities",
+            "declared"
+          ],
+          [
+            "change_events",
+            "inventory"
+          ]
+        ]
+      ],
+      "code": "registry_malformed"
+    },
+    {
+      "id": "owner-configuration-history",
+      "base": "alpha",
+      "set": [
+        [
+          [
+            "types",
+            0,
+            "capabilities",
+            "declared"
+          ],
+          [
+            "configuration_history",
+            "inventory"
+          ]
+        ]
+      ],
+      "code": "registry_malformed"
+    },
+    {
+      "id": "owner-logs",
+      "base": "alpha",
+      "set": [
+        [
+          [
+            "types",
+            0,
+            "capabilities",
+            "declared"
+          ],
+          [
+            "inventory",
+            "logs"
+          ]
+        ]
+      ],
+      "code": "registry_malformed"
+    },
+    {
+      "id": "owner-metrics",
+      "base": "alpha",
+      "set": [
+        [
+          [
+            "types",
+            0,
+            "capabilities",
+            "declared"
+          ],
+          [
+            "inventory",
+            "metrics"
+          ]
+        ]
+      ],
+      "code": "registry_malformed"
+    },
+    {
+      "id": "owner-only-metrics",
+      "base": "alpha",
+      "set": [
+        [
+          [
+            "types",
+            0,
+            "capabilities",
+            "declared"
+          ],
+          [
+            "metrics"
+          ]
+        ]
+      ],
+      "code": "registry_malformed"
+    },
+    {
+      "id": "relationship-from-owner",
+      "base": "alpha",
+      "set": [
+        [
+          [
+            "types",
+            0,
+            "relationships"
+          ],
+          [
+            {
+              "name": "in_network",
+              "target": "alpha.net.network",
+              "cardinality": "one"
+            }
+          ]
+        ]
+      ],
+      "code": "registry_malformed"
+    },
+    {
+      "id": "relationship-to-owner",
+      "base": "alpha",
+      "set": [
+        [
+          [
+            "types",
+            1,
+            "relationships"
+          ],
+          [
+            {
+              "name": "in_network",
+              "target": "alpha.store.bucket",
+              "cardinality": "one"
+            }
+          ]
+        ]
+      ],
+      "code": "registry_malformed"
+    },
+    {
+      "id": "name-sensitive",
+      "base": "alpha",
+      "set": [
+        [
+          [
+            "types",
+            0,
+            "sensitive_fields"
+          ],
+          [
+            {
+              "path": "Name",
+              "handling": "drop"
+            }
+          ]
+        ]
+      ],
+      "code": "registry_malformed"
+    },
+    {
+      "id": "digest-handling",
+      "base": "alpha",
+      "set": [
+        [
+          [
+            "types",
+            0,
+            "sensitive_fields"
+          ],
+          [
+            {
+              "path": "CreatedAt",
+              "handling": "digest"
+            }
+          ]
+        ]
+      ],
+      "code": "registry_malformed"
+    },
+    {
+      "id": "version-0.1",
+      "base": "alpha",
+      "set": [
+        [
+          [
+            "contract_version"
+          ],
+          "ca-resource-registry/0.1"
+        ]
+      ],
+      "code": "registry_version_unsupported"
+    },
+    {
+      "id": "version-0.2",
+      "base": "alpha",
+      "set": [
+        [
+          [
+            "contract_version"
+          ],
+          "ca-resource-registry/0.2"
+        ]
+      ],
+      "code": "registry_version_unsupported"
+    },
+    {
+      "id": "version-0.4",
+      "base": "alpha",
+      "set": [
+        [
+          [
+            "contract_version"
+          ],
+          "ca-resource-registry/0.4"
+        ]
+      ],
+      "code": "registry_version_unsupported"
+    },
+    {
+      "id": "version-0.3.0",
+      "base": "alpha",
+      "set": [
+        [
+          [
+            "contract_version"
+          ],
+          "ca-resource-registry/0.3.0"
+        ]
+      ],
+      "code": "registry_version_unsupported"
+    }
+  ],
+  "manifest_refused": [
+    {
+      "id": "owner-changes",
+      "base": "alpha",
+      "set": [
+        [
+          [
+            "capabilities",
+            "alpha.store.bucket",
+            "changes"
+          ],
+          [
+            "alpha.list_buckets"
+          ]
+        ]
+      ],
+      "code": "manifest_invalid",
+      "reason": "capability_invalid"
+    },
+    {
+      "id": "owner-relationships",
+      "base": "alpha",
+      "set": [
+        [
+          [
+            "capabilities",
+            "alpha.store.bucket",
+            "relationships"
+          ],
+          [
+            "alpha.list_buckets"
+          ]
+        ]
+      ],
+      "code": "manifest_invalid",
+      "reason": "capability_invalid"
+    }
+  ],
+  "capture": [
+    {
+      "id": "object",
+      "text": "{\"a\":1}",
+      "digest": "ca-host-capture-sha256/0.1:015abd7f5cc57a2dd94b7590f04ad8084273905ee33ec5cebeae62276a97f862"
+    },
+    {
+      "id": "same-document-other-spelling",
+      "text": "{\"a\": 1}",
+      "digest": "ca-host-capture-sha256/0.1:f9d86028c6e0d64e225186f96acb69338b2c59764df79162107f5c4bb34d1310"
+    },
+    {
+      "id": "newline",
+      "text": "{\"a\":1}\n",
+      "digest": "ca-host-capture-sha256/0.1:e346432021b04179518d9614f3560ccd71354a4ee101ddcb893d6959a9d6301c"
+    }
+  ],
+  "states": {
+    "all": [
+      "opened",
+      "running",
+      "captured",
+      "accepted",
+      "rejected",
+      "failed"
+    ],
+    "allowed": [
+      [
+        "opened",
+        "running"
+      ],
+      [
+        "opened",
+        "failed"
+      ],
+      [
+        "running",
+        "captured"
+      ],
+      [
+        "running",
+        "failed"
+      ],
+      [
+        "captured",
+        "accepted"
+      ],
+      [
+        "captured",
+        "rejected"
+      ]
+    ],
+    "final": [
+      "accepted",
+      "rejected",
+      "failed"
+    ]
+  }
+}

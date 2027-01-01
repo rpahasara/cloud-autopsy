@@ -1161,7 +1161,9 @@ class CompatibilityTests(unittest.TestCase):
         # B-1 GO: the restricted 0.4 module reuses the 0.3 internals (exact versions; never activated, see
         # test_relationship_identity.ActivationTests); still an exact set.
         allowed = {Path("src/cloud_autopsy/core/protocol_v3.py"), Path("src/cloud_autopsy/app/aws_profile_v3.py"),
-                   Path("src/cloud_autopsy/app/aws_profile_stage2.py"), Path("src/cloud_autopsy/core/protocol_v4.py")}
+                   Path("src/cloud_autopsy/app/aws_profile_stage2.py"), Path("src/cloud_autopsy/core/protocol_v4.py"),
+                   # Stage 3B-1 GO: the inactive 0.5 module reuses the same internals (test_protocol_v5.ActivationTests).
+                   Path("src/cloud_autopsy/core/protocol_v5.py")}
         users = {p.relative_to(REPO) for p in (REPO / "src").rglob("*.py")
                  if "protocol_v3" in p.read_text(encoding="utf-8")}
         self.assertEqual(users, allowed)

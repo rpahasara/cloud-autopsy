@@ -1,0 +1,138 @@
+{
+  "contract_version": "ca-resource-registry/0.3",
+  "registry_id": "synthetic-alpha-registry",
+  "types": [
+    {
+      "type": "alpha.store.bucket",
+      "provider": "alpha",
+      "native_type": "Alpha::Store::Bucket",
+      "category": "storage",
+      "identity": {
+        "native_id": "Name",
+        "kind": "name",
+        "case": "sensitive",
+        "sub_scope": null,
+        "scope": "owner",
+        "generation": {
+          "source": "host",
+          "rule": "acquisition-scoped/0.1"
+        }
+      },
+      "native_schema": "alpha:store#bucket",
+      "normalized_attributes": [
+        {
+          "name": "zone",
+          "path": "Zone",
+          "type": "string"
+        }
+      ],
+      "sensitive_fields": [
+        {
+          "path": "CreatedAt",
+          "handling": "drop"
+        }
+      ],
+      "relationships": [],
+      "capabilities": {
+        "declared": [
+          "inventory"
+        ]
+      },
+      "acquisition": [
+        "alpha.list_buckets"
+      ]
+    },
+    {
+      "type": "alpha.compute.node",
+      "provider": "alpha",
+      "native_type": "Alpha::Compute::Node",
+      "category": "compute",
+      "identity": {
+        "native_id": "NodeId",
+        "kind": "immutable",
+        "case": "sensitive",
+        "sub_scope": null,
+        "scope": "binding",
+        "generation": null
+      },
+      "native_schema": "alpha:compute#node",
+      "normalized_attributes": [
+        {
+          "name": "network_id",
+          "path": "NetworkId",
+          "type": "string"
+        }
+      ],
+      "sensitive_fields": [],
+      "relationships": [
+        {
+          "name": "in_network",
+          "target": "alpha.net.network",
+          "cardinality": "one"
+        }
+      ],
+      "capabilities": {
+        "declared": [
+          "change_events",
+          "inventory"
+        ]
+      },
+      "acquisition": [
+        "alpha.audit_log",
+        "alpha.list_nodes"
+      ]
+    },
+    {
+      "type": "alpha.net.network",
+      "provider": "alpha",
+      "native_type": "Alpha::Net::Network",
+      "category": "network",
+      "identity": {
+        "native_id": "NetworkId",
+        "kind": "immutable",
+        "case": "sensitive",
+        "sub_scope": null,
+        "scope": "binding",
+        "generation": null
+      },
+      "native_schema": "alpha:net#network",
+      "normalized_attributes": [],
+      "sensitive_fields": [],
+      "relationships": [],
+      "capabilities": {
+        "declared": [
+          "inventory"
+        ]
+      },
+      "acquisition": [
+        "alpha.list_networks"
+      ]
+    },
+    {
+      "type": "alpha.compute.group",
+      "provider": "alpha",
+      "native_type": "Alpha::Compute::Group",
+      "category": "compute",
+      "identity": {
+        "native_id": "Name",
+        "kind": "name",
+        "case": "sensitive",
+        "sub_scope": null,
+        "scope": "binding",
+        "generation": "CreatedAt"
+      },
+      "native_schema": "alpha:compute#group",
+      "normalized_attributes": [],
+      "sensitive_fields": [],
+      "relationships": [],
+      "capabilities": {
+        "declared": [
+          "inventory"
+        ]
+      },
+      "acquisition": [
+        "alpha.list_groups"
+      ]
+    }
+  ]
+}

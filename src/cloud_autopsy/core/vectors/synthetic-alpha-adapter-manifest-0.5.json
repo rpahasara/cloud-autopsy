@@ -1,0 +1,119 @@
+{
+  "contract_version": "ca-adapter-protocol/0.5",
+  "kind": "adapter-manifest",
+  "adapter_id": "synthetic-alpha",
+  "adapter_version": "0.1.0",
+  "provider": "alpha",
+  "partitions": [
+    "synthetic"
+  ],
+  "registry": {
+    "registry_id": "synthetic-alpha-registry",
+    "registry_digest": "ca-jcs-profile-sha256/0.1-provisional:1d2450fbb54c4b4480ddbd72e566d32c7b9baa5c282f31694ce36561b5462baf"
+  },
+  "resource_types": [
+    "alpha.compute.group",
+    "alpha.compute.node",
+    "alpha.net.network",
+    "alpha.store.bucket"
+  ],
+  "operations": [
+    "alpha.audit_log",
+    "alpha.list_buckets",
+    "alpha.list_groups",
+    "alpha.list_networks",
+    "alpha.list_nodes"
+  ],
+  "required_permissions": [
+    "alpha:audit_log",
+    "alpha:list_buckets",
+    "alpha:list_groups",
+    "alpha:list_networks",
+    "alpha:list_nodes"
+  ],
+  "event_sources": [
+    "alpha.audit_log"
+  ],
+  "limits": {
+    "max_resources": 100,
+    "max_output_bytes": 65536,
+    "max_runtime_ms": 10000
+  },
+  "sensitive_fields": [
+    "alpha.store.bucket#CreatedAt"
+  ],
+  "dependencies": [
+    "python-stdlib"
+  ],
+  "acquisition_scopes": [
+    "cluster"
+  ],
+  "operation_permissions": {
+    "alpha.audit_log": [
+      "alpha:audit_log"
+    ],
+    "alpha.list_buckets": [
+      "alpha:list_buckets"
+    ],
+    "alpha.list_groups": [
+      "alpha:list_groups"
+    ],
+    "alpha.list_networks": [
+      "alpha:list_networks"
+    ],
+    "alpha.list_nodes": [
+      "alpha:list_nodes"
+    ]
+  },
+  "evidence_sources": [
+    {
+      "operation": "alpha.audit_log",
+      "source": "alpha.audit",
+      "id_scheme": "alpha.audit.event_id",
+      "clock_domain_id": "alpha.audit",
+      "timestamp_kinds": [
+        "alpha.audit.event_time"
+      ],
+      "actor_schemes": [],
+      "projection": "alpha.audit.synthetic/0.1"
+    }
+  ],
+  "capabilities": {
+    "alpha.compute.group": {
+      "changes": [],
+      "health": [],
+      "relationships": [],
+      "inventory": [
+        "alpha.list_groups"
+      ]
+    },
+    "alpha.compute.node": {
+      "changes": [
+        "alpha.audit_log"
+      ],
+      "health": [],
+      "inventory": [
+        "alpha.list_nodes"
+      ],
+      "relationships": [
+        "alpha.list_nodes"
+      ]
+    },
+    "alpha.net.network": {
+      "changes": [],
+      "health": [],
+      "relationships": [],
+      "inventory": [
+        "alpha.list_networks"
+      ]
+    },
+    "alpha.store.bucket": {
+      "changes": [],
+      "health": [],
+      "relationships": [],
+      "inventory": [
+        "alpha.list_buckets"
+      ]
+    }
+  }
+}
