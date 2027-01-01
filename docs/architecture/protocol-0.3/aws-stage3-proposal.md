@@ -5,7 +5,7 @@
 | Increment | Type | State |
 |---|---|---|
 | **Stage 3A** | EBS volumes ([§2](#ebs)) | Integrated on `main` at `c483cd9`, synthetic only, not activated ([record](aws-stage3a-ebs-implementation.md)) |
-| **Stage 3B** | S3 buckets ([§3](#s3)) | **Design for review (2027-01-01), not implemented** ([design](aws-stage3b-s3-design.md)). Protocol 0.4 cannot carry it. Increments 3B-1 (protocol 0.5) and 3B-2 (S3 adapter) are approved in principle, and each needs its own implementation GO |
+| **Stage 3B** | S3 buckets ([§3](#s3)) | **Design integrated at `bd21978`** ([design](aws-stage3b-s3-design.md)). Protocol 0.4 cannot carry it. Increment 3B-1 (protocol 0.5) is in a draft pull request, synthetic only ([record](protocol-0.5-implementation.md)). Increment 3B-2 (S3 adapter) needs its own implementation GO |
 | **Stage 3C** | Lambda functions ([§4](#lambda)) | **Not authorized, not started.** Needs its own GO and the sensitive-response security review |
 
 For EBS, the implementation record governs wherever it differs from this plan ([§5b](#reconciliation3a)). The text below is kept as the proposal that was reviewed.

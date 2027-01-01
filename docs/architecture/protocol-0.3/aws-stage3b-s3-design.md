@@ -1,6 +1,6 @@
 # AWS Stage 3B (S3 general purpose buckets): synthetic design, with the PR #74 integration record
 
-**Status: DESIGN AMENDED FOR REVIEW. DECISIONS D-1 TO D-8 APPROVED IN PRINCIPLE. NOT IMPLEMENTED, NOT AUTHORIZED FOR IMPLEMENTATION.**
+**Status: DESIGN INTEGRATED ON `main` AT `bd21978` (PR #76), DECISIONS D-1 TO D-8 APPROVED. INCREMENT 3B-1 IS IN A DRAFT PULL REQUEST ([record](protocol-0.5-implementation.md)). INCREMENT 3B-2 (S3 ADAPTER) IS NOT AUTHORIZED.** The rest of this document is kept as written before the integration.
 
 - **Authority.** The owner's "GO — PR #74 controlled integration and AWS Stage 3B design" (2027-01-01). Phase A authorized the integration of PR #74 ([§1](#integration74)). Phase B authorized this design only. The owner's "GO — Protocol 0.5 architecture decision and final Stage 3B design amendment" (2027-01-01) approved D-1 to D-8 in principle and required the amendments [listed in §15](#decisions). Increments 3B-1 and 3B-2 each need their own implementation GO.
 - **Scope.** Documentation only. No code, protocol, registry, manifest, vector, migration, dependency or workflow is changed, and no AWS call was made.

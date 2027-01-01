@@ -1032,7 +1032,9 @@ class ActivationTests(unittest.TestCase):
         # Extended for the inactive Stage 3A modules (documented in the Stage 3A record): they build on the 0.4 path
         # and are themselves used by tests only.
         profile, adapters = "src/cloud_autopsy/app/", "src/cloud_autopsy/worker/adapters/aws_adapter/"
-        self.assertEqual(self.users("protocol_v4"), {profile + "aws_profile_v4.py", profile + "aws_profile_stage3a.py"})
+        # Stage 3B-1 GO: the inactive 0.5 module reuses the 0.4 edge rules (see test_protocol_v5.ActivationTests).
+        self.assertEqual(self.users("protocol_v4"), {profile + "aws_profile_v4.py", profile + "aws_profile_stage3a.py",
+                                                     "src/cloud_autopsy/core/protocol_v5.py"})
         self.assertEqual(self.users("aws_profile_v4"), {profile + "aws_profile_stage3a.py"})
         self.assertEqual(self.users("adapter_v4"), {adapters + "adapter_stage3a.py"})
         self.assertEqual(self.users("relationships_v4"), {profile + "aws_profile_v4.py", adapters + "adapter_v4.py",
