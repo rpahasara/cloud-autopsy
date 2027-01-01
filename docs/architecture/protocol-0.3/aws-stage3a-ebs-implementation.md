@@ -2,12 +2,12 @@
 
 **Status: IMPLEMENTED FOR REVIEW, SYNTHETIC ONLY, NOT INTEGRATED, NOT ACTIVATED.**
 
-- **Authority.** Prepared under the owner's "CA-MS-06 — Partition Boundary Controlled Integration and AWS Stage 3A (EBS) Synthetic Implementation GO". Part A authorized the integration of PR #72 ([its record](partition-boundary-hardening.md#integration72)). Part C authorized this increment.
+- **Authority.** Prepared under the owner's "CA-MS-06 — Partition Boundary Controlled Integration and AWS Stage 3A (EBS) Synthetic Implementation GO". Part A authorized the integration of PR #72 ([its record](partition-boundary-hardening.md#integration72)). Part C authorized this increment. The owner's "CA-MS-06 — AWS Stage 3A EBS Final Boundary Hardening GO" authorized one correction cycle, recorded in [§15](#hardening).
 - **State.** A separate draft pull request that stops at the controlled-integration checkpoint. Merging it is not authorized.
 - **Scope.** EBS only. S3 (Stage 3B) and Lambda (Stage 3C) are not authorized and not started ([plan](aws-stage3-proposal.md)).
 - **No acceptance.** Nothing here is a formal security, privacy, provider or architecture acceptance. No residual risk is accepted, and every specialist review stays open.
 
-Contents: [1 Design](#design) · [2 Provider sources](#sources) · [3 Assumptions](#assumptions) · [4 Identity and ownership](#identity) · [5 Relationships](#relationships) · [6 Coverage](#coverage) · [7 Change evidence](#changes) · [8 Privacy](#privacy) · [9 Tests](#tests) · [10 Mutation checks](#mutation) · [11 Preservation](#preservation) · [12 Regression](#regression) · [13 Limitations and gates](#limitations) · [14 Candidate](#candidate)
+Contents: [1 Design](#design) · [2 Provider sources](#sources) · [3 Assumptions](#assumptions) · [4 Identity and ownership](#identity) · [5 Relationships](#relationships) · [6 Coverage](#coverage) · [7 Change evidence](#changes) · [8 Privacy](#privacy) · [9 Tests](#tests) · [10 Mutation checks](#mutation) · [11 Preservation](#preservation) · [12 Regression](#regression) · [13 Limitations and gates](#limitations) · [14 Candidate](#candidate) · [15 Final boundary hardening](#hardening)
 
 ## <a id="design"></a>1. Final design
 
@@ -26,9 +26,10 @@ Contents: [1 Design](#design) · [2 Provider sources](#sources) · [3 Assumption
 - New: `worker/adapters/aws_adapter/{specs,relationships,adapter}_stage3a.py`, the profile, the two vectors, `tests/app/aws_stage3a_fixtures.py` and `tests/app/test_aws_stage3a_ebs.py`.
 - Changed: `adapter_stage2.py` gains class-level extension points (type table, order, excluded codes, caller, listing subject). Their defaults are the Stage 2 values, and all Stage 2 and B-1 outputs are byte-identical ([§11](#preservation)).
 - Changed: two exact-set activation guards ([§9](#tests)).
-- No protocol, host-validation, contract, engine, collector, database or workflow file changed. No dependency was added.
+- No contract, engine, collector, database or workflow file changed. No dependency was added.
+- Changed by the [hardening](#hardening): `core/protocol_v4.py` (two host checks), `app/aws_profile_v4.py` (names its configuration) and one line in `adapter_stage2.py`. The protocol version, the wire format and every registry and manifest are unchanged.
 
-**Selection is exact.** `acquire_selected` serves `0.4` with adapter `0.4.0` here and passes every other pair to the B-1 selection. The B-1 path refuses `0.4.0`. Results, manifests and profiles of the two versions are refused in each other's place.
+**Selection is exact.** `acquire_selected` serves `0.4` with adapter `0.4.0` here and passes every other pair to the B-1 selection. The B-1 path refuses `0.4.0`. Results, manifests and profiles of the two versions are refused in each other's place, whatever the result holds ([EBS-1](#ebs1)).
 
 ## <a id="sources"></a>2. Provider sources (official AWS references, read 2026-12-31)
 
@@ -97,8 +98,9 @@ Each is synthetic only and must be verified before any live acquisition.
 | Null, not a list, non-object entries, more than 16 entries | The volume is refused; nothing is truncated |
 | AWS-managed entry without instance ID | **Withheld**: the entry stays visible without its reference; `partial` with `resource_type_unsupported` |
 | Other volume ID or zone, missing or malformed instance ID, unknown state | Withheld; `partial` with `invalid_response` |
-| Identical entries | Counted once |
-| Entries that disagree about one instance | One withheld entry; neither version is chosen |
+| Entries identical in every member | Counted once |
+| Different entries that name one instance, usable or not | The instance is contested: one withheld entry for the usable ones, one for each unusable one, and no edge ([EBS-3](#ebs3)) |
+| The named instance was observed in another Availability Zone | No edge; `partial` with `invalid_response`. The entry stays as projected ([EBS-2](#ebs2)) |
 | `in-use` without, or `available` with, a current attachment | Edges kept; `partial` |
 | Several current attachments without `MultiAttachEnabled` | Edges kept; `partial` |
 
@@ -141,7 +143,7 @@ Canaries in each forbidden category are absent from result bytes, identifiers, d
 
 ## <a id="tests"></a>9. Tests
 
-`tests/app/test_aws_stage3a_ebs.py` has 62 tests, synthetic only:
+`tests/app/test_aws_stage3a_ebs.py` had 62 tests at the implementation commit, synthetic only ([§15](#hardening) adds 20):
 
 - artefact pins and exact differences from B-1, permissions, exact dispatch and activation;
 - B-1 output equality for the eight earlier types under every B-1 response and job combination;
@@ -186,7 +188,9 @@ Computed with one script at `240f3a2` and at the implementation commit, and comp
 
 Byte-identical to `240f3a2`: contracts, engine, collector, API, `protocol.py`, registry and identity code, every earlier vector, registry and manifest, migrations 0001–0014 (none added), `.github`, product kit and prototype. Candidate tag `7796c08` and its manifest are unchanged. CA-DEC-006 stays Proposed.
 
-## <a id="regression"></a>12. Local regression (sequential)
+## <a id="regression"></a>12. Local regression (sequential), implementation commit `c374976`
+
+Historical evidence, kept as recorded. The run after the hardening is in [§15](#hardening-regression).
 
 Run at the implementation commit in one worktree, **strictly one suite at a time**. The whole sequence was run twice, because the first one had failures. **Neither sequence was free of failures.** Every suite has at least one complete passing run on this commit.
 
@@ -231,7 +235,8 @@ Every run that overlapped standby failed, and every run without it passed. All f
 - **Ownership availability** ([§4](#identity)) may make real inventories partial or empty.
 - **Provider assumptions** E-1 to E-10 are unverified.
 - **Volume changes and health** are unsupported.
-- **Hidden managed EC2 instances (found here, not changed).** The same visibility setting applies to `DescribeInstances`. The existing EC2 listings of 0.2 to 0.4 do not ask for managed instances, so a `complete` instance inventory could leave out hidden ones. Correcting that changes pinned baselines and needs its own owner decision. It must be settled before live acquisition.
+- **Hidden managed EC2 instances (found here, not changed; [owner decision](#hardening-decisions)).** The same visibility setting applies to `DescribeInstances`. The existing EC2 listings of 0.2 to 0.4 do not ask for managed instances, so a `complete` instance inventory could leave out hidden ones. Correcting that changes pinned baselines and needs its own owner decision. It must be settled before live acquisition.
+- **The 0.3 boundary has no exact-configuration check** ([EBS-1](#ebs1)). Reproduced, not changed.
 - **0.2 binding consistency** is a mandatory hardening requirement before 0.2 callers or trust boundaries expand ([decision](partition-boundary-hardening.md#decisions72)).
 - **Load-sensitive collector test**, tracked separately ([decision](partition-boundary-hardening.md#decisions72)).
 - **Open gates:** security, privacy, provider and architecture reviews; CA-DEC-006, 009 and 010 (Proposed); G11, G12 and G13.
@@ -239,4 +244,113 @@ Every run that overlapped standby failed, and every run without it passed. All f
 
 ## <a id="candidate"></a>14. Integration candidate
 
-The implementation is commit `c374976`; later commits on the branch change documentation only. The candidate is the final head of the draft pull request. A commit cannot record its own SHA, so the head, tree and CI run IDs are recorded in the pull-request conversation.
+The implementation is commit `c374976` and the boundary hardening is commit `8273490`. The other commits on the branch change documentation only. The candidate is the final head of the draft pull request. A commit cannot record its own SHA, so the head, tree and CI run IDs are recorded in the pull-request conversation.
+
+## <a id="hardening"></a>15. Final boundary hardening (2027-01-01)
+
+One correction cycle on the draft pull request. It started from head `8bad2b6`, tree `ecf2a2e`, on `main` `240f3a2`. Each finding was reproduced on that head before anything was changed.
+
+| Finding | Reproduced | Disposition |
+|---|---|---|
+| [EBS-1](#ebs1) Exact trusted profile compatibility | Yes, in both directions | Corrected at the 0.4 boundary |
+| [EBS-2](#ebs2) Availability Zone consistency across resources | Yes, by acquisition and by the host | Corrected in both |
+| [EBS-3](#ebs3) Mixed-validity attachment conflicts | Partly: the gap was honest, but the contested edge was kept | Corrected in the projection |
+
+### <a id="hardening-decisions"></a>Owner decisions
+
+1. **The conservative ownership policy stays.** Ownership evidence is never synthesized. Whether real responses carry `OwnerId` or `VolumeArn` (E-3) is a **mandatory provider-validation gate** before live acquisition.
+2. **Hidden managed EC2 instances are a mandatory acquisition-coverage correction** before live use. The 0.2, 0.3 and B-1 outputs are not changed here. The limitation and the separate versioned increment are in the [managed-instance plan](aws-managed-instance-coverage-proposal.md).
+3. **EBS health and change evidence stay unsupported.**
+
+### <a id="ebs1"></a>EBS-1: one exact trusted configuration
+
+**Before.** The host compared the protocol version, the job's manifest and the binding, but not which adapter version the profile was reviewed for. Nor did it compare the registry passed for validation with the job.
+
+| Result | Own profile | The other version's profile | The other registry |
+|---|---|---|---|
+| Stage 3A, no volume admitted: empty, failed, partial, EC2 only | accepted | **accepted** | accepted for EC2 only; otherwise refused as an unknown type |
+| Stage 3A with a volume | accepted | refused, only because of the volume | refused as an unknown type |
+| B-1: empty, failed, partial, EC2 only, all types | accepted | **accepted** | **accepted** |
+
+Another manifest was already refused (`result_job_mismatch`).
+
+**Correction.** A 0.4 profile names the one configuration it was reviewed for: adapter ID, adapter version, manifest digest and registry digest (`trusted_configuration`). The host requires the job and the registry in use to be exactly that. A profile that names none is refused. The check runs before any resource is read, so it cannot depend on a resource type. No wire field was added.
+
+**Changed negative-test expectation (one).** A Stage 3A result with a volume under the B-1 profile is now refused as `result_invalid` (`binding_inconsistent`), where it was `result_field_not_allowed`. It is still refused, but earlier.
+
+**Same weakness at 0.3, not changed.** The WP4-A profile (adapter `0.1.0`) accepts an EC2-only Stage 2 result (adapter `0.2.0`). The GO covers the 0.4 boundary only, so correcting 0.3 needs its own owner decision.
+
+### <a id="ebs2"></a>EBS-2: Availability Zones across resources
+
+**Before.** A volume in `us-east-1b` with an attachment to an observed instance in `us-east-1a` gave an edge and `complete` relationships. The host accepted both. Each resource passed its own regional check, and nothing compared the two.
+
+**Semantics now.**
+
+- **Contradiction.** An attachment, in any state, that names an instance observed in another zone. Both resources are of one account and region, so zone names are comparable.
+- **Adapter.** No edge for that pair, and relationships are `partial` with `invalid_response`. Both projections stay as observed, so the contradiction is visible.
+- **Host, independently.** It derives no such edge, so it refuses one in any result (`relationship_rejected`). It also refuses a `complete` claim over the contradiction (`result_invalid`), through a new optional 0.4 profile check, `relationships_consistent`. The check defaults to "no rule", and B-1 does not define one.
+- **Kept.** Edges to other instances of the same volume, and the instance's own edges.
+- **Dangling references.** An instance that was not acquired, or was refused, contradicts nothing. Its edge stays a reference and does not establish existence.
+- **The entry's own zone.** Optional. Missing or null is no contradiction. Another or malformed value withholds the entry, as before.
+- **Detached entries** in another zone are contradictory as well. They never had an edge.
+
+**Limit.** If a resource bound leaves the contradictory instance out of the result, the adapter still withholds the edge and reports the gap, but the host cannot see the contradiction. This depends on truthful acquisition.
+
+### <a id="ebs3"></a>EBS-3: contested attachments
+
+**Before.** When a usable entry and an unusable entry named the same instance, the unusable one was withheld and the usable one kept its edge. Coverage was already `partial`, and the order did not matter. The conflict itself was settled silently in favour of the usable entry.
+
+**Semantics now.**
+
+- **Contested:** two or more *different* entries name the same valid `InstanceId`, whatever makes them differ: state, volume, zone, `DeleteOnTermination`, managed-resource members, or a member that is never projected.
+- **Result:** no usable entry for that instance is kept and it gets no edge. One empty withheld entry stands for the usable ones, and each unusable entry keeps its own marker. Relationships are `partial` with `invalid_response`.
+- **Legitimate duplicate:** only entries equal in every member. They count once and stay `complete`.
+- **Deliberately strict:** a null member and an absent one differ, as do two attach times or a `detached` and an `attached` entry. AWS documents neither an order nor a history for this list, so nothing says which entry is current.
+- **No contest:** an entry without a valid instance ID contests nothing. Other instances of the volume keep their edges.
+- **Privacy:** markers hold at most a documented `State`.
+
+**Limit.** A contest is found within one volume item. The host sees the markers but not which instance they stand for.
+
+### Tests, mutations and outputs
+
+- **Tests:** 20 new, 82 in total: 4 for EBS-1 (each result kind in both directions, with every profile, registry and manifest combination), 11 for EBS-2 and 5 for EBS-3, including every order of the entries.
+- **Mutations:** 64 of 64 detected, and the unmutated control passed. 38 repeat [§10](#mutation) (two adapted to the changed lines), and 26 are new: 10 for EBS-1, 11 for EBS-2 and 5 for EBS-3.
+- **Stage 3A outputs:** the 62 earlier tests produce 410 distinct inputs. 290 outputs are byte-identical to `8bad2b6`. The other 120 are one contested EBS-3 case in its 120 orders: the contested edge is gone and its entry is withheld. Status, coverage and gaps are equal.
+
+### Preservation
+
+Computed on the corrected tree and identical to `240f3a2`: AWS 0.2 (119 and 34), WP4-A (138), Stage 2 (45), B-1 (45), every earlier vector, registry and manifest, contracts, engine, collector, API, migrations 0001–0014 (none added), `.github`, product kit and prototype. The collector listing (147) and the six replay digests are also unchanged. Candidate tag `7796c08` and its manifest are unchanged, and CA-DEC-006 stays Proposed. The two Stage 3A pins and both activation guard sets are unchanged, and `coverage_verified` stays false.
+
+### <a id="hardening-regression"></a>Local regression after the hardening
+
+Run at commit `8273490` in a clean worktree, **strictly one suite at a time**, on AC power, with the product kit first and `demo` last. The whole sequence was run twice because the first one had two failures. **The second sequence had no failure.**
+
+| Suite | Discovered | Passed | Failed | Skipped | First sequence |
+|---|---|---|---|---|---|
+| app | 923 | 880 | 0 | 43 | same |
+| contracts | 326 | 326 | 0 | 0 | same |
+| collector | 233 | 233 | 0 | 0 | **231 passed, 2 failed** |
+| product kit | 204 | 204 | 0 | 0 | same |
+| engine | 154 | 154 | 0 | 0 | same |
+| prototype | 96 | 95 | 0 | 1 | same |
+| supply chain | 81 | 81 | 0 | 0 | same |
+| api | 60 | 60 | 0 | 0 | same |
+| browser | 54 | 53 | 0 | 1 | same |
+| heldout | 37 | 35 | 0 | 2 | same |
+| eval | 19 | 19 | 0 | 0 | same |
+| **Total** | **2187** | **2140** | **0** | **47** | 2138 passed, 2 failed, 47 skipped |
+
+verify-fixtures, the three document validators, offline bundles, advisory fixtures, the supply-chain check and demo exited 0 in both. The 47 skipped tests need POSIX, Linux isolation, privileges or the database driver tree. They are not counted as passes.
+
+**First sequence: two collector failures.**
+
+- `test_configmap_session.Positive.test_profile_4_mixed_consumption_through_the_pipeline`
+- `test_window_scope.NarrowedSession.test_a_clean_session_narrows_keeps_everything_and_replays`
+
+Both check real-time collection windows. In the second one, the verified interval began about 0.5 s after the requested start. Collector, contracts, engine and their tests are byte-identical to `main`, and the two test modules import none of the changed files. Run alternately afterwards, both passed 8 of 8 times on `240f3a2` and 8 of 8 on `8273490`. In that first sequence the product kit took 834 s against 397 s in the second, and the collector 462 s against 297 s, so the machine was slower. Load is a possible cause. **It was not reproduced, so no cause is claimed**, and the collector was not modified.
+
+**Standby.** Sleep was already set to "never" on this machine, but the display turns off after 60 s and Modern Standby follows. A process-scoped request kept the display on during the runs. No power setting was changed, and the request ended with the process. The power log shows no standby during either sequence, and the browser suite passed in both (391 s and 445 s). This fits the earlier correlation in [§12](#regression), but still does not prove standby as the cause of the earlier failures.
+
+### Remaining gates
+
+[§13](#limitations) still applies in full. No residual risk is accepted and no specialist review gate is closed. The final head, tree and CI run IDs are recorded in the pull-request conversation, because a commit cannot record its own SHA.
