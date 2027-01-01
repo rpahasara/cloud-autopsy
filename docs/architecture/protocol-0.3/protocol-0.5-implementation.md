@@ -157,4 +157,3 @@ The full sequential regression, pull-request CI and manual CI run on the final c
 - **Not authorized and not done:** merging, Stage 3B-2 (the S3 adapter), Lambda, Azure, live access, credential broker changes, runtime, worker, scheduler or agent activation, persistence, receipt storage, changes to 0.2, the collector or managed EC2 acquisition.
 - **Open reviews and gates.** Security, privacy, provider and architecture reviews; CA-DEC-006, 009 and 010 (Proposed); G11, G12 and G13; BL-2 to BL-6 of the [design](aws-stage3b-s3-design.md#decisions).
 - **Unexplained failure.** The product-kit job of manual run 53109662176 stays a failure without a known cause ([issue 75](https://github.com/rpahasara/cloud-autopsy/issues/75)).
-
