@@ -1,9 +1,9 @@
 # AWS Stage 3A (EBS volumes): synthetic implementation record
 
-**Status: IMPLEMENTED FOR REVIEW, SYNTHETIC ONLY, NOT INTEGRATED, NOT ACTIVATED.**
+**Status: INTEGRATED ON `main` AT `c483cd9`, SYNTHETIC ONLY, NOT ACTIVATED.** The sections below describe the reviewed change as it was prepared. Its integration is recorded [separately](trusted-configuration-hardening.md#integration73).
 
 - **Authority.** Prepared under the owner's "CA-MS-06 — Partition Boundary Controlled Integration and AWS Stage 3A (EBS) Synthetic Implementation GO". Part A authorized the integration of PR #72 ([its record](partition-boundary-hardening.md#integration72)). Part C authorized this increment. The owner's "CA-MS-06 — AWS Stage 3A EBS Final Boundary Hardening GO" authorized one correction cycle, recorded in [§15](#hardening).
-- **State.** A separate draft pull request that stops at the controlled-integration checkpoint. Merging it is not authorized.
+- **State.** Integrated through PR #73 under a separate owner GO ([record](trusted-configuration-hardening.md#integration73)).
 - **Scope.** EBS only. S3 (Stage 3B) and Lambda (Stage 3C) are not authorized and not started ([plan](aws-stage3-proposal.md)).
 - **No acceptance.** Nothing here is a formal security, privacy, provider or architecture acceptance. No residual risk is accepted, and every specialist review stays open.
 
@@ -236,7 +236,7 @@ Every run that overlapped standby failed, and every run without it passed. All f
 - **Provider assumptions** E-1 to E-10 are unverified.
 - **Volume changes and health** are unsupported.
 - **Hidden managed EC2 instances (found here, not changed; [owner decision](#hardening-decisions)).** The same visibility setting applies to `DescribeInstances`. The existing EC2 listings of 0.2 to 0.4 do not ask for managed instances, so a `complete` instance inventory could leave out hidden ones. Correcting that changes pinned baselines and needs its own owner decision. It must be settled before live acquisition.
-- **The 0.3 boundary has no exact-configuration check** ([EBS-1](#ebs1)). Reproduced, not changed.
+- **The 0.3 boundary has no exact-configuration check** ([EBS-1](#ebs1)). Reproduced, not changed here. Corrected later in a separate draft pull request ([record](trusted-configuration-hardening.md)).
 - **0.2 binding consistency** is a mandatory hardening requirement before 0.2 callers or trust boundaries expand ([decision](partition-boundary-hardening.md#decisions72)).
 - **Load-sensitive collector test**, tracked separately ([decision](partition-boundary-hardening.md#decisions72)).
 - **Open gates:** security, privacy, provider and architecture reviews; CA-DEC-006, 009 and 010 (Proposed); G11, G12 and G13.
@@ -278,7 +278,7 @@ Another manifest was already refused (`result_job_mismatch`).
 
 **Changed negative-test expectation (one).** A Stage 3A result with a volume under the B-1 profile is now refused as `result_invalid` (`binding_inconsistent`), where it was `result_field_not_allowed`. It is still refused, but earlier.
 
-**Same weakness at 0.3, not changed.** The WP4-A profile (adapter `0.1.0`) accepts an EC2-only Stage 2 result (adapter `0.2.0`). The GO covers the 0.4 boundary only, so correcting 0.3 needs its own owner decision.
+**Same weakness at 0.3, not changed.** The WP4-A profile (adapter `0.1.0`) accepts an EC2-only Stage 2 result (adapter `0.2.0`). The GO covers the 0.4 boundary only, so correcting 0.3 needs its own owner decision. That decision followed, and the correction is in a separate draft pull request ([record](trusted-configuration-hardening.md)).
 
 ### <a id="ebs2"></a>EBS-2: Availability Zones across resources
 

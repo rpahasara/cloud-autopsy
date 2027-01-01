@@ -4,7 +4,7 @@
 
 | Increment | Type | State |
 |---|---|---|
-| **Stage 3A** | EBS volumes ([§2](#ebs)) | Authorized, synthetic only. Implemented for review in a draft pull request, not integrated ([record](aws-stage3a-ebs-implementation.md)) |
+| **Stage 3A** | EBS volumes ([§2](#ebs)) | Integrated on `main` at `c483cd9`, synthetic only, not activated ([record](aws-stage3a-ebs-implementation.md)) |
 | **Stage 3B** | S3 buckets ([§3](#s3)) | **Not authorized, not started.** Needs its own GO |
 | **Stage 3C** | Lambda functions ([§4](#lambda)) | **Not authorized, not started.** Needs its own GO and the sensitive-response security review |
 
