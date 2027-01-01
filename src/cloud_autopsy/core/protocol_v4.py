@@ -53,6 +53,16 @@ A resolved and an unresolved target are never the same edge. Names are never can
 bound to another partition with the same account and region would admit native identifiers of that partition
 under identities formed in the binding's partition. The shared 0.3 boundary now makes the same comparison; this
 0.4 check is kept as an independent second layer (see the implementation record).
+
+**Exact trusted configuration (EBS-1).** Several adapter versions share 0.4, each with its own manifest, registry and
+trusted profile. The profile must name the one configuration it was reviewed for
+(``ProviderProfileV4.trusted_configuration``), and the job, its manifest and the registry used for validation must be
+exactly that one. Whether a result happens to hold a resource type that only one of them knows decides nothing:
+empty, failed and partial results are refused in the same way. The 0.3 boundary has no such check.
+
+**Evidence across resources (EBS-2).** ``relationships_observed`` sees one projection at a time. A profile whose
+relationship evidence can be contradicted by another resource of the same result says so in
+``relationships_consistent``, and a ``complete`` relationships claim over such a contradiction is refused.
 """
 
 import sys
@@ -82,6 +92,11 @@ class ProviderProfileV4(P3.ProviderProfileV3):
                                                 ``type_key`` inside this profile's bound scope (default: none)
     ``bound_partition()``                       the partition of the trusted binding this profile was bound to;
                                                 ``None`` (default, unbound) is refused
+    ``trusted_configuration()``                 the one ``(adapter_id, adapter_version, manifest digest, registry
+                                                digest)`` this profile may validate; ``None`` (default) is refused
+    ``relationships_consistent(type_key, objects)``  False when the accepted ``(type, native)`` objects contradict
+                                                each other about ``type_key``'s relationships (default: True, no
+                                                rule across resources)
     """
 
     protocols = (PROTOCOL_VERSION,)
@@ -91,6 +106,12 @@ class ProviderProfileV4(P3.ProviderProfileV3):
 
     def bound_partition(self):
         return None
+
+    def trusted_configuration(self):
+        return None
+
+    def relationships_consistent(self, type_key, objects):
+        return True
 
 
 def _reject(detail, code=E.RELATIONSHIP_REJECTED):
@@ -245,10 +266,36 @@ def _partition_boundary(binding, profile):
         raise P3._refuse(E.RESULT_INVALID, "binding_inconsistent", "profile is not bound to the binding's partition")
 
 
+def _exact_configuration(job, registry, profile):
+    """EBS-1: the job (whose manifest the shared rules already compared) and the registry are exactly the ones the
+    trusted profile was reviewed for."""
+    d, expected = job.document, profile.trusted_configuration()
+    stated = (d["adapter_id"], d["adapter_version"], d["manifest_digest"], d["registry_digest"])
+    if expected is None or stated != expected or registry.digest != d["registry_digest"]:
+        raise P3._refuse(E.RESULT_INVALID, "binding_inconsistent",
+                         "profile, adapter version, manifest and registry are not one trusted configuration")
+
+
+def _evidence_across_resources(doc, accepted, profile):
+    """EBS-2: no complete relationships claim over resources that contradict each other."""
+    objects = [(r["type"], r["native"]) for r in doc["resources"]]
+    for type_key, _sub, capability, outcome, _basis in accepted.coverage:
+        if (capability, outcome) == ("relationships", "complete") and \
+                not profile.relationships_consistent(type_key, objects):
+            raise P3._refuse(E.RESULT_INVALID, "coverage_outcome_invalid",
+                             "complete relationships are contradicted by another resource of the result")
+
+
 def validate_result(doc, job, manifest, registry, binding, profile):
     """Accept a 0.4 result only inside its job, manifest, registry, binding and the trusted 0.4 profile."""
-    return P3._validate_result(PROTOCOL_VERSION, doc, job, manifest, registry, binding, profile,
-                               relationships=_edges, boundary=_partition_boundary)
+    def boundary(trusted_binding, trusted_profile):
+        _partition_boundary(trusted_binding, trusted_profile)
+        _exact_configuration(job, registry, trusted_profile)
+
+    accepted = P3._validate_result(PROTOCOL_VERSION, doc, job, manifest, registry, binding, profile,
+                                   relationships=_edges, boundary=boundary)
+    _evidence_across_resources(doc, accepted, profile)
+    return accepted
 
 
 def decode_result(data, job, manifest, registry, binding, profile):

@@ -22,6 +22,9 @@ input:
 * ``bound_partition`` (F-2) reports the partition of the bound scope, which the 0.4 host compares with the
   trusted binding's partition (``protocol_v4``): ``bound_scope`` carries only the account and region.
 
+``trusted_configuration`` (EBS-1) names the one adapter version, manifest and registry this profile was reviewed for:
+results of another 0.4 adapter version are refused even when they hold only types this profile knows.
+
 Bound to exactly one protocol version (0.4): the 0.3 host refuses this profile, and the 0.4 host refuses the
 Stage 2 profile. Not used by the worker, the scheduler, an agent or the runtime.
 """
@@ -46,6 +49,7 @@ APPROVED_MANIFEST_DIGEST = ("ca-jcs-profile-sha256/0.1-provisional:"
                             "3f0b759e3f7d412518178a00d49d9e41918e54f94575ef7f9ce54efe33e57abb")
 APPROVED_MANIFEST_BASE_DIGEST = ("ca-jcs-profile-sha256/0.1-provisional:"
                                  "242192de3a774b246d51096e233659614d30b570117ac0799d4fff4916ed6e2c")
+TRUSTED_CONFIGURATION = ("aws-ec2", "0.3.0", APPROVED_MANIFEST_DIGEST, APPROVED_REGISTRY_DIGEST)
 ARN_TYPES = (S2.ASG, S2.LOAD_BALANCER, S2.TARGET_GROUP)
 REFERENCE_LISTS = {S2.ASG: "TargetGroupARNs", S2.TARGET_GROUP: "LoadBalancerArns"}
 
@@ -86,6 +90,9 @@ class AwsProfileV4(AP2.AwsProfileStage2, P4.ProviderProfileV4):
 
     def bound_partition(self):
         return None if self._scope is None else self._scope.partition
+
+    def trusted_configuration(self):
+        return TRUSTED_CONFIGURATION
 
 
 PROFILE = AwsProfileV4()

@@ -92,10 +92,21 @@ RDS_BINDING_ASSUMPTION = ("synthetic: an accepted RDS call's CloudTrail record s
 _SKIP = A._SKIP
 
 
+class Caller(V.Caller):
+    """The WP4-A caller over the Stage 2 catalogue (the EC2 reads plus exactly the five Stage 2 reads)."""
+
+    CATALOGUE = S2.READ_OPERATIONS
+
+
 class Context(V.Context):
-    """The parts of a Stage 2 job this adapter uses, checked before any request is made."""
+    """The parts of a Stage 2 job this adapter uses, checked before any request is made.
+
+    The class attributes are one exact version's closed configuration: a later version's subclass names its own
+    protocol pair, reviewed types, order, caller catalogue and excluded-item codes. The Stage 2 values are pinned
+    by its output baseline."""
 
     PROTOCOL, VERSION, LABEL = PROTOCOL_VERSION, ADAPTER_VERSION, "Stage 2"  # one exact pair per subclass
+    SPECS, ORDER, EXCLUDED_CODES, CALLER = S2.SPECS, S2.ORDER, S2.EXCLUDED_CODES, Caller
 
     def __init__(self, job):  # noqa: C901 - one linear checklist
         if not isinstance(job, dict) or job.get("contract_version") != self.PROTOCOL or job.get("kind") != "job":
@@ -114,11 +125,11 @@ class Context(V.Context):
                 S.text(self.partition, S2.PARTITION) is None:
             raise ValueError("job scope is not an AWS partition, account and region")
         self.scope = S2.Scope(self.partition, self.account, self.region)
-        if not isinstance(types, list) or not types or not all(isinstance(t, str) and t in S2.SPECS for t in types):
+        if not isinstance(types, list) or not types or not all(isinstance(t, str) and t in self.SPECS for t in types):
             raise ValueError("job names a type this adapter does not support")
         if not isinstance(ops, list) or not all(isinstance(o, str) for o in ops):
             raise ValueError("job operations are malformed")
-        if any(S2.SPECS[t].list_operation not in ops for t in types):
+        if any(self.SPECS[t].list_operation not in ops for t in types):
             raise ValueError("every requested type needs its listing operation")
         self.types = frozenset(types)
         self.caps = {t: set() for t in types}
@@ -159,11 +170,9 @@ class Context(V.Context):
         an absent reference list)."""
         return []
 
-
-class Caller(V.Caller):
-    """The WP4-A caller over the Stage 2 catalogue (the EC2 reads plus exactly the five Stage 2 reads)."""
-
-    CATALOGUE = S2.READ_OPERATIONS
+    def list_subject(self, spec):
+        """The transport subject of a type's listing request, or ``None`` (every Stage 2 listing)."""
+        return None
 
 
 def _exclude(stream, code):
@@ -175,7 +184,7 @@ def _exclude(stream, code):
 
 
 def _list(caller, spec, stream, ctx):
-    pages = caller.pages(spec.list_operation, stream, spec.items_field, spec.token_field)
+    pages = caller.pages(spec.list_operation, stream, spec.items_field, spec.token_field, ctx.list_subject(spec))
     if pages is None:
         return
     for page in pages:
@@ -186,7 +195,7 @@ def _list(caller, spec, stream, ctx):
             try:
                 native = ctx.project(spec.type_key, item)
             except S.ItemInvalid as exc:
-                if exc.code in S2.EXCLUDED_CODES:
+                if exc.code in ctx.EXCLUDED_CODES:
                     _exclude(stream, exc.code)
                 else:
                     stream.refuse(exc.code)
@@ -403,8 +412,8 @@ def _acquire(job, transport, clock, sleep, context, derive):
     ctx = context(job)
     start = clock()
     budget = max(1, job["limits"]["max_runtime_ms"] - A.RUNTIME_MARGIN_MS)
-    caller = Caller(job, transport, clock, sleep, start + budget)
-    streams = [A.Stream(t) for t in S2.ORDER if t in ctx.types]
+    caller = ctx.CALLER(job, transport, clock, sleep, start + budget)
+    streams = ctx.streams = [A.Stream(t) for t in ctx.ORDER if t in ctx.types]  # kept for a version's edge rule
     health, history, members = A.Stream(S.INSTANCE), A.Stream(S.INSTANCE), A.Stream(S2.TARGET_GROUP)
     for stream in streams:
         t = stream.type_key
@@ -419,7 +428,7 @@ def _acquire(job, transport, clock, sleep, context, derive):
         elif t in S.SPECS:
             A._list_network(caller, S.SPECS[t], stream, ctx.account, ctx.region)
         else:
-            _list(caller, S2.SPECS[t], stream, ctx)
+            _list(caller, ctx.SPECS[t], stream, ctx)
             if t == S2.TARGET_GROUP and stream.listed and ctx.members:
                 _members(caller, stream, members)
     events = None
@@ -457,7 +466,9 @@ def _coverage(ctx, caller, streams, health, history, members, resources, edge_cu
                                  if r["type"] == S.INSTANCE)
                     hr = V._merge(hr, ["invalid_response"] if unread else [])
                     report(t, "health", *V._scanned(True, hr), hr)
-        if "changes" in caps:
+        if "changes" in caps and t not in ctx.change_types:  # declared without operations (no Stage 2 type)
+            report(t, "changes", "unsupported", "none", [])
+        elif "changes" in caps:
             cr = V._merge(history.gaps, ["invalid_response"] if t in ctx.contested else [],
                           ["limit_reached"] if changes_dropped else [])
             if events is None or changes_dropped:
@@ -531,7 +542,7 @@ def _assemble(job, ctx, caller, streams, health, history, members, events, deriv
     max_resources = job["limits"]["max_resources"]
     resources, diag = [], {k: 0 for k in A.DIAGNOSTICS}
     for stream in streams:
-        spec = S2.SPECS[stream.type_key]
+        spec = ctx.SPECS[stream.type_key]
         cap = min(spec.max_items, max_resources - len(resources))
         ids = sorted(stream.items)
         if len(ids) > cap:

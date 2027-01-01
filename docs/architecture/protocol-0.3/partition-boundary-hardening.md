@@ -1,9 +1,9 @@
 # Inherited 0.3 partition boundary: security correction (implementation record, with the PR #71 integration record)
 
-**Status: IMPLEMENTED FOR REVIEW, SYNTHETIC ONLY, NOT INTEGRATED, NOT ACTIVATED.**
+**Status: INTEGRATED ON `main` AT `240f3a2`, SYNTHETIC ONLY, NOT ACTIVATED.** The sections below describe the reviewed change as it was prepared; [§10](#integration72) records its integration and [§11](#decisions72) the owner decisions that followed.
 
 - **Authority.** Prepared under the owner's "CA-MS-06 — B-1 Controlled Integration and Legacy Partition Boundary Hardening GO". Part A authorized the integration of PR #71 ([§1](#integration71)); Part B authorized this correction.
-- **State.** A separate draft pull request that stops at the controlled-integration checkpoint. Merging it is not authorized.
+- **State.** Integrated through PR #72 under a separate owner GO ([§10](#integration72)).
 - **Scope.** A narrow correction of the trusted boundary of `ca-adapter-protocol/0.3`. No wire field, protocol version, registry, manifest, provider or type is added.
 - **No acceptance.** Nothing here is a formal security or architecture acceptance. No residual risk is accepted, and every specialist review stays open.
 
@@ -160,3 +160,39 @@ Every repeated failure had the same assertion. The test is sensitive to machine 
 ## <a id="candidate"></a>9. Integration candidate
 
 The correction is commit `12d28b7`. The candidate is the final head of the draft pull request. A commit cannot record its own SHA, so the head, tree and CI run IDs are recorded in the pull-request conversation.
+
+## <a id="integration72"></a>10. PR #72 integration record
+
+| Item | Value |
+|---|---|
+| Reviewed head | `9509dec997cf6af6f7feddb65f9ece7880fe3cae` (2 ahead, 0 behind; 9 files; draft; auto-merge off) |
+| Reviewed tree = merged tree | `fe9109f8a463426a45ee256cb9503e9c7c2333ad` |
+| Merge commit, resulting `main` | `240f3a280234ecab2725e69c43008ecee2cad1c5`, 2026-12-31T05:22:53Z |
+| Parents | `67522ee34921a67d74665f3ab2ee7c1a8818b16a` (main), then the reviewed head |
+| Commands | `gh pr ready 72`, then `gh pr merge 72 --merge --match-head-commit 9509dec997cf6af6f7feddb65f9ece7880fe3cae` |
+| Not used | squash, rebase, force-push, check bypass, tag, branch deletion |
+
+| CI run | Event | Executed | Skipped (not passes) |
+|---|---|---|---|
+| 52892570697 | manual dispatch, `9509dec` | 10/10 jobs successful | 0 steps |
+| 52892569901 | pull request, `9509dec` | 10/10 jobs successful | 66 path-gated steps |
+| 52908087440 | push, `240f3a2` | 3 jobs successful: offline-checks, db-integration, advisory-evidence | 7 whole jobs, which run only on pull requests and manual dispatch |
+
+The five AWS baselines were recomputed on `240f3a2` and are unchanged. Record in the PR conversation: <https://github.com/rpahasara/cloud-autopsy/pull/72#issuecomment-8245406729>.
+
+## <a id="decisions72"></a>11. Owner decisions (2026-12-31)
+
+**1. The 0.2 binding property ([§2](#finding)).** The existing 0.2 behaviour stays unchanged in this increment.
+
+- **The limitation, reproduced independently:** called on its own, the 0.2 validator accepts a binding with the job's tenant and binding identifiers but another scope or partition.
+- **Mandatory hardening requirement.** It must be corrected **before** any new 0.2 caller is added or any 0.2 trust boundary is expanded.
+- **Guarantee to preserve until then.** `platform_worker` loads one trusted binding and uses it to decode the job, bind the profile and validate the result.
+- **This is not a residual-risk acceptance.**
+
+**2. The load-sensitive collector test ([§7](#regression)).** It is tracked separately, and the collector is not modified during the EBS implementation.
+
+- **Test:** `test_pod_log_session.Faults.test_lines_without_a_verified_lower_bound_have_no_observed_time`.
+- **Evidence kept:** the failure and the comparison in [§7](#regression): 0 of 5 alone on both commits; 6 of 18 on `67522ee` and 4 of 18 on `12d28b7` under load.
+- **Open:** the exact race is not investigated and no root cause is claimed.
+
+**3. Stage 3 is split** into 3A (EBS), 3B (S3) and 3C (Lambda). Only 3A is authorized ([plan](aws-stage3-proposal.md)).
