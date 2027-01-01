@@ -427,6 +427,10 @@ class ProviderProfileV3:
     ``bound_partition()``                                        the partition of that trusted binding, which
                                                                  ``bound_scope`` does not carry; ``None``
                                                                  (unbound or not declared) is refused
+    ``trusted_configuration()``                                  the one ``(adapter_id, adapter_version, manifest
+                                                                 digest, registry digest)`` this profile was
+                                                                 reviewed for, a tuple of four strings; ``None``
+                                                                 (default) and any other shape are refused
     """
 
     provider = None
@@ -490,6 +494,9 @@ class ProviderProfileV3:
         return None
 
     def bound_partition(self):
+        return None
+
+    def trusted_configuration(self):
         return None
 
 
@@ -1010,17 +1017,32 @@ def _trusted_boundary(job, manifest, binding, profile):
         raise _refuse(E.RESULT_INVALID, "binding_inconsistent", "profile is not bound to the binding's partition")
 
 
+def _exact_configuration(job, registry, profile):
+    """Several adapter versions share 0.3, each with its own manifest, registry and trusted profile. The job (whose
+    manifest was already compared with the one in use) and the registry in use must be exactly those the profile was
+    reviewed for, whatever the result holds: an empty, failed or EC2-only result names no type that could tell the
+    versions apart. The declaration must be four plain strings, so that nothing in it can match by comparison alone."""
+    d, expected = job.document, profile.trusted_configuration()
+    if type(expected) is not tuple or len(expected) != 4 or any(type(v) is not str for v in expected):
+        raise _refuse(E.RESULT_INVALID, "binding_inconsistent", "profile declares no exact trusted configuration")
+    stated = (d["adapter_id"], d["adapter_version"], d["manifest_digest"], d["registry_digest"])
+    if stated != expected or getattr(registry, "digest", None) != d["registry_digest"]:
+        raise _refuse(E.RESULT_INVALID, "binding_inconsistent",
+                      "profile, adapter version, manifest and registry are not one trusted configuration")
+
+
 def validate_result(doc, job, manifest, registry, binding, profile):
     """Accept a 0.3 result only inside its job, manifest, registry, binding and the trusted 0.3 profile."""
-    return _validate_result(PROTOCOL_VERSION, doc, job, manifest, registry, binding, profile)
+    return _validate_result(PROTOCOL_VERSION, doc, job, manifest, registry, binding, profile,
+                            boundary=lambda _binding, trusted: _exact_configuration(job, registry, trusted))
 
 
-def _validate_result(version, doc, job, manifest, registry, binding, profile, relationships=None, boundary=None):
+def _validate_result(version, doc, job, manifest, registry, binding, profile, relationships=None, *, boundary):
     """Shared result rules for exact versions with the 0.3 result shape. ``relationships`` (None: the 0.3 rule,
     legacy targets through the 0.2 edge rules) is the version's edge rule:
-    ``relationships(items, job, manifest, registry, binding, profile, by_uid) -> edges``. ``boundary`` (None: the
-    0.3 rule) is a version's additional trusted-boundary check, ``boundary(binding, profile)``, run right after
-    ``_trusted_boundary``."""
+    ``relationships(items, job, manifest, registry, binding, profile, by_uid) -> edges``. ``boundary`` is the
+    version's own trusted-configuration check, ``boundary(binding, profile)``, run right after ``_trusted_boundary``
+    and before any evidence is read. It has no default: a version cannot leave it out by omission."""
     bad = E.RESULT_INVALID
     _envelope(doc, "result", _RESULT, bad, version)
     if not isinstance(job, Job) or not isinstance(manifest, Manifest) or \
@@ -1036,8 +1058,7 @@ def _validate_result(version, doc, job, manifest, registry, binding, profile, re
     if (binding.tenant_id, binding.binding_id) != (job.tenant_id, job.binding_id):
         raise ProtocolError(E.RESULT_JOB_MISMATCH, "binding differs from the originating job")
     _trusted_boundary(job, manifest, binding, profile)
-    if boundary is not None:
-        boundary(binding, profile)
+    boundary(binding, profile)
     if doc["status"] not in STATUSES:
         raise _refuse(bad, "shape_invalid", "status must be complete, partial or failed")
     for name in ("resources", "coverage", "gaps", "changes", "relationships", "events", "principals"):

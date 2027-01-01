@@ -3,8 +3,8 @@
 Provisional, unreviewed. A separate trusted profile (D-S2-1): the approved EC2 registry, manifests, digests and
 profiles (``aws_profile``, ``aws_profile_v3``) are unchanged and still describe only the four EC2 types. This
 profile admits results of the Stage 2 manifest (``aws-ec2`` adapter version ``0.2.0``, protocol 0.3, registry
-``aws-stage2-registry``), both pinned here by digest. It is validated by the unchanged 0.3 host
-(``core.protocol_v3``); nothing in the protocol is changed or weakened.
+``aws-stage2-registry``), both pinned here by digest and named in ``trusted_configuration``: the 0.3 host
+(``core.protocol_v3``) refuses every other configuration, and refuses this one under the WP4-A profile.
 
 What the host admits:
 
@@ -53,6 +53,7 @@ APPROVED_MANIFEST_DIGEST = ("ca-jcs-profile-sha256/0.1-provisional:"
                             "ba9defb747937d5742ffdc541db843cf27bad9689e52020746c686bb71536067")
 APPROVED_MANIFEST_BASE_DIGEST = ("ca-jcs-profile-sha256/0.1-provisional:"
                                  "416ae06f9cd357c3438e5db12aaab7d353adcf0a72a1acab7800a1d7a6f1b5be")
+TRUSTED_CONFIGURATION = ("aws-ec2", "0.2.0", APPROVED_MANIFEST_DIGEST, APPROVED_REGISTRY_DIGEST)
 SOURCE, ID_SCHEME, EVENT_TIME, EVENT_ID = AP3.SOURCE, AP3.ID_SCHEME, AP3.EVENT_TIME, AP3.EVENT_ID
 EC2, ELB, AUTOSCALING, RDS = ("ec2.amazonaws.com", "elasticloadbalancing.amazonaws.com",
                               "autoscaling.amazonaws.com", "rds.amazonaws.com")
@@ -108,6 +109,9 @@ class AwsProfileStage2(P3.ProviderProfileV3):
 
     def bound_partition(self):
         return None if self._scope is None else self._scope.partition
+
+    def trusted_configuration(self):
+        return TRUSTED_CONFIGURATION
 
     def conforms(self, type_key, native):
         if type_key in S.SPECS:

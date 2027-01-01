@@ -15,6 +15,8 @@ an AWS account, a credential or the runtime. It defines what the host admits fro
   ``changes`` complete); health is observed only when a status reading exists (the 0.2 projection's
   ``unknown``/``unknown`` placeholder is indistinguishable from an unread status, so it never counts);
 * binding: the profile must be bound (``for_binding``) to the same partition and scope as the trusted binding;
+* configuration: results of adapter version ``0.1.0`` under its own manifest and registry only
+  (``trusted_configuration``), even when another 0.3 version's result holds EC2 types alone or nothing;
 * time: occurrence ``aws.cloudtrail.event_time`` only; no recording time; no clock domain is declared, so
   every provider-time comparison is unordered (D-3: no real-provider continuity assumption is approved).
 """
@@ -30,6 +32,7 @@ from . import aws_profile as AP
 MANIFEST_FILE = os.path.join(AP.VECTORS, "aws-ec2-adapter-manifest-0.3.json")
 APPROVED_MANIFEST_DIGEST = ("ca-jcs-profile-sha256/0.1-provisional:"
                             "cd25e24c18d462838b250b12d076e3f5655d121bf3487cdb4a081511e16e4e69")
+TRUSTED_CONFIGURATION = ("aws-ec2", "0.1.0", APPROVED_MANIFEST_DIGEST, AP.APPROVED_REGISTRY_DIGEST)
 SOURCE = "aws.cloudtrail"
 ID_SCHEME = "aws.cloudtrail.event_id"
 EVENT_TIME = "aws.cloudtrail.event_time"
@@ -65,6 +68,9 @@ class AwsProfileV3(P3.ProviderProfileV3):
 
     def bound_partition(self):
         return self._partition
+
+    def trusted_configuration(self):
+        return TRUSTED_CONFIGURATION
 
     # 0.2 meaning, reused unchanged
     def conforms(self, type_key, native):
