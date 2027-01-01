@@ -2,7 +2,7 @@
 
 Synthetic fixtures and deterministic doubles only: no AWS account, SDK, endpoint, credential or database
 connection. Results are produced in-process by ``aws_adapter.adapter_stage3a`` (adapter 0.4.0) and accepted or
-refused by the unchanged ``core.protocol_v4`` host with the trusted Stage 3A profile bound to the binding.
+refused by the ``core.protocol_v4`` host with the trusted Stage 3A profile bound to the binding.
 
 Expected outcomes come from the owner's Stage 3A GO, the 0.3 and 0.4 rules and the AWS references recorded in
 ``docs/architecture/protocol-0.3/aws-stage3a-ebs-implementation.md``, not from implementation output.
@@ -217,7 +217,8 @@ class DispatchTests(unittest.TestCase):
         j = job()
         _acc, doc = run(j=j)
         b = binding()
-        self.assertEqual(refusal(validate, doc, j, b, AP4.PROFILE.for_binding(b)).code, E.RESULT_FIELD_NOT_ALLOWED)
+        # EBS-1: refused for the configuration before any resource is read (RESULT_FIELD_NOT_ALLOWED before)
+        self.assertEqual(refusal(validate, doc, j, b, AP4.PROFILE.for_binding(b)).code, E.RESULT_INVALID)
         reg4 = AP4.load_registry()
         man4 = AP4.load_manifest(reg4)
         self.assertEqual(refusal(P4.validate_result, doc, j, man4, reg4, b, AP.PROFILE.for_binding(b)).code,
@@ -238,6 +239,82 @@ class DispatchTests(unittest.TestCase):
             self.assertEqual(dict(doc5, adapter_version="0.3.0", manifest_digest=j4.document["manifest_digest"]),
                              doc4, f"{r}/{name}")
             self.assertEqual(tr5.requests, tr4.requests)
+
+
+class TrustedConfigurationTests(unittest.TestCase):
+    """EBS-1: a 0.4 result is validated only under the profile, adapter, manifest and registry of its own job."""
+
+    CODE, TEXT = E.RESULT_INVALID, "not one trusted configuration"
+
+    def cases(self):
+        """``(name, accepted status, document, job, own configuration, other configuration)``, both directions."""
+        b = binding()
+        s3a = (MAN, REG, AP.PROFILE.for_binding(b))
+        b1 = (RI.MAN4, RI.REG4, AP4.PROFILE.for_binding(b))
+        denied = (F.err(403, "UnauthorizedOperation"),)
+        for name, j, resp, status in (
+                ("empty", job(), X.responses([]), "complete"), ("nonempty", job(), X.responses(), "complete"),
+                ("partial, nothing admitted", job(), X.responses([X.volume(OwnerId=OTHER)]), "partial"),
+                ("partial, nonempty", job(), X.responses([X.volume(), X.volume(X.vol(2), OwnerId=OTHER)]), "partial"),
+                ("failed", job(), X.responses(denied), "failed"),
+                ("EC2 only", job((INST,), skip=()), X.responses(), "complete"),
+                ("EC2 only, empty", job((INST,), skip=()), X.responses(instances=[]), "complete"),
+                ("EC2 and no volume", job((VOL, INST)), X.responses([]), "complete"),
+                ("earlier types, watch", job(RI.M.ALL, mode="watch", skip=()), X.responses(), "partial")):
+            yield f"3A {name}", status, produce(resp, j.document)[0], j, s3a, b1
+        yield "3A platform failure", "failed", P4.failed_result(job(), "timeout"), job(), s3a, b1
+        ec2, every = RI.job4((INST,), mode="scan"), RI.job4(mode="scan", skip=("health",))
+        for name, j, resp, status in (
+                ("empty", every, RI.RESPONSES["empty"](), "complete"),
+                ("nonempty", every, RI.RESPONSES["default"](), "complete"),
+                ("partial", every, RI.RESPONSES["rds-denied"](), "partial"),
+                ("failed", ec2, dict(F.responses(), **{"ec2:DescribeInstances": list(denied)}), "failed"),
+                ("EC2 only", ec2, F.responses(), "complete"), ("watch", RI.job4(), F.responses(), "partial")):
+            yield f"B-1 {name}", status, RI.produce4(resp, j.document), j, b1, s3a
+        yield "B-1 platform failure", "failed", P4.failed_result(ec2, "timeout"), ec2, b1, s3a
+
+    def test_only_the_jobs_own_configuration_is_accepted_in_both_directions(self):
+        b, seen = binding(), set()
+        for name, status, doc, j, (man, reg, own), (other_man, other_reg, other) in self.cases():
+            seen.add((name.split()[0], status))
+            with self.subTest(name):
+                self.assertEqual(P4.validate_result(doc, j, man, reg, b, own).status, status)
+                for registry, profile in ((reg, other), (other_reg, own), (other_reg, other)):
+                    exc = refusal(P4.validate_result, doc, j, man, registry, b, profile)
+                    self.assertEqual(getattr(exc, "code", None), self.CODE)
+                    self.assertIn(self.TEXT, str(exc))
+                for registry, profile in itertools.product((reg, other_reg), (own, other)):  # another manifest
+                    exc = refusal(P4.validate_result, doc, j, other_man, registry, b, profile)
+                    self.assertEqual(getattr(exc, "code", None), E.RESULT_JOB_MISMATCH)
+        self.assertEqual(seen, set(itertools.product(("3A", "B-1"), ("complete", "partial", "failed"))))
+
+    def test_the_byte_decoder_applies_the_same_rule(self):
+        b = binding()
+        raw = A.encode(produce(X.responses([]), job().document)[0])
+        self.assertEqual(P4.decode_result(raw, job(), MAN, REG, b, AP.PROFILE.for_binding(b)).status, "complete")
+        self.assertEqual(refusal(P4.decode_result, raw, job(), MAN, REG, b, AP4.PROFILE.for_binding(b)).code, self.CODE)
+
+    def test_a_job_cannot_mix_registry_and_manifest(self):
+        b, j = binding(), job()
+        grant = P2.ClusterGrant(b.tenant_id, b.binding_id, frozenset((VOL,)))
+        self.assertEqual(refusal(P4.decode_job, j.document, MAN, RI.REG4, b, grant).code, E.REGISTRY_BINDING_MISMATCH)
+        self.assertIsNotNone(refusal(P4.decode_job, j.document, RI.MAN4, REG, b, grant))
+
+    def test_a_profile_states_its_configuration_exactly_or_is_refused(self):
+        good = (MAN.document["adapter_id"], MAN.document["adapter_version"], MAN.digest, REG.digest)
+        self.assertEqual(AP.PROFILE.trusted_configuration(), good)
+        self.assertEqual(AP4.PROFILE.trusted_configuration(),
+                         (RI.MAN4.document["adapter_id"], RI.MAN4.document["adapter_version"], RI.MAN4.digest,
+                          RI.REG4.digest))
+        self.assertIsNone(P4.ProviderProfileV4().trusted_configuration())  # deny by default
+        j = job()
+        doc = produce(X.responses([]), j.document)[0]
+        other = ("aws-other", "0.3.0", RI.MAN4.digest, RI.REG4.digest)
+        wrong = [None, (), good[:3]] + [good[:n] + (other[n],) + good[n + 1:] for n in range(4)]
+        for value in wrong:
+            profile = type("P", (AP.AwsProfileStage3A,), {"trusted_configuration": lambda self, v=value: v})
+            exc = refusal(validate, doc, j, None, profile(SCOPE))
+            self.assertEqual(getattr(exc, "code", None), self.CODE, value)
 
 
 # --------------------------------------------------------------------------------------------- inventory
@@ -508,6 +585,187 @@ class AttachmentTests(Base):
         acc, doc = run([X.volume(attachments=MISSING), X.volume(X.vol(2))],
                        job(skip=("health", "relationships")))
         self.assertEqual((acc.status, doc["relationships"], doc["gaps"]), ("complete", [], []))
+
+
+class ZoneConsistencyTests(Base):
+    """EBS-2: a single-AZ volume and its instance share one Availability Zone."""
+
+    JOB = job((VOL, INST))
+    B = REGION + "b"
+
+    @staticmethod
+    def instances(*pairs):
+        return [dict(F.AF.instance(i), Placement={"AvailabilityZone": zone}) for i, zone in pairs]
+
+    def zoned(self, volumes, *pairs, j=None):
+        return run(volumes, j or self.JOB, instances=self.instances(*pairs))
+
+    def assert_conflict(self, doc, expected_edges):
+        """Edges and coverage of the adapter, then every claim the host must refuse on its own."""
+        self.assertEqual(edges(doc), expected_edges)
+        self.assertEqual({c["outcome"] for c in doc["coverage"] if (c["type"], c["capability"]) == REL}, {"partial"})
+        self.assertEqual({c["outcome"] for c in doc["coverage"] if (c["type"], c["capability"]) == INV}, {"complete"})
+        self.assertEqual(gaps(doc, "relationships"), {"invalid_response"})
+        exc = refusal(validate, forge(doc, (REL,)), self.JOB)
+        self.assertEqual(getattr(exc, "code", None), E.RESULT_INVALID)
+        self.assertIn("contradicted by another resource", str(exc))
+
+    def test_both_resources_are_in_scope_and_still_contradict_each_other(self):
+        acc, doc = self.zoned([X.volume()], (I1, self.B))
+        self.assertEqual({r.type_key for r in acc.resources}, {VOL, INST})  # each passes its own regional check
+        self.assertEqual(natives(doc)[X.vol()]["Attachments"][0]["InstanceId"], I1)  # the evidence stays visible
+        self.assert_conflict(doc, set())
+        acc, doc = self.zoned([X.volume(AvailabilityZone=self.B)], (I1, self.B))
+        self.assertEqual((edges(doc), cov(acc)[REL][0]), ({(X.vol(), I1)}, "complete"))
+
+    def test_the_host_refuses_a_contradicted_edge_even_in_a_partial_result(self):
+        _acc, doc = self.zoned([X.volume()], (I1, self.B))
+        edge = RL3.derive([(VOL, S3.project_volume(X.volume(), SCOPE)[0])], SCOPE)[0]
+        for forged in (doc, forge(doc, (REL,))):
+            forged = copy.deepcopy(forged)
+            forged["relationships"].append(edge)
+            self.assertEqual(refusal(validate, forged, self.JOB).code, E.RELATIONSHIP_REJECTED)
+
+    def test_valid_targets_survive_beside_contradictory_ones_in_any_order(self):
+        for order in itertools.permutations((I1, I2, X.I3, X.I4)):  # I4 is never acquired
+            volumes = [X.multi_attach(order), X.volume(X.vol(2), [X.attachment(I2, X.vol(2))])]
+            acc, doc = self.zoned(volumes, (I1, X.ZONE), (I2, self.B), (X.I3, X.ZONE))
+            self.assert_conflict(doc, {(X.vol(), I1), (X.vol(), X.I3), (X.vol(), X.I4)})
+            self.assertEqual({e.target.car.rsplit(":", 1)[1] for e in P4.dangling(acc) if e.source.type_key == VOL},
+                             {X.I4})
+        _acc, doc = self.zoned([X.multi_attach([I1, I2])], (I1, self.B), (I2, self.B))
+        self.assert_conflict(doc, set())
+
+    def test_edges_of_the_instance_itself_are_unaffected(self):
+        instance = {(e["name"], e["target"]["uid"]) for zone in (X.ZONE, self.B)
+                    for e in self.zoned([X.volume()], (I1, zone))[1]["relationships"] if e["source"]["type"] == INST}
+        self.assertEqual({n for n, _t in instance}, {"in_subnet", "in_vpc", "uses_security_group"})
+        per_zone = [[e for e in self.zoned([X.volume()], (I1, zone))[1]["relationships"]
+                     if e["source"]["type"] == INST] for zone in (X.ZONE, self.B)]
+        self.assertEqual(per_zone[0], per_zone[1])
+
+    def test_an_instance_that_was_not_acquired_is_no_contradiction(self):
+        for j, pairs in ((self.JOB, ((I2, self.B),)), (self.JOB, ()), (job(), ((I1, self.B),))):
+            acc, doc = self.zoned([X.volume()], *pairs, j=j)
+            self.assertEqual((edges(doc), cov(acc)[REL][0]), ({(X.vol(), I1)}, "complete"))
+            self.assertEqual([e.target.car.rsplit(":", 1)[1] for e in P4.dangling(acc) if e.source.type_key == VOL],
+                             [I1])
+        refused = dict(self.instances((I1, self.B))[0], InstanceType=None)  # listed, but never admitted
+        acc, doc = run([X.volume()], self.JOB, instances=[refused])
+        self.assertEqual((edges(doc), cov(acc)[REL][0]), ({(X.vol(), I1)}, "complete"))
+        self.assertEqual(cov(acc)[(INST, "inventory")][0], "partial")
+
+    def test_a_detached_entry_in_another_zone_is_contradictory_too(self):
+        volume = X.volume(attachments=[X.attachment(state="detached")], state="available")
+        self.assert_conflict(self.zoned([volume], (I1, self.B))[1], set())
+        acc, doc = self.zoned([volume], (I1, X.ZONE))
+        self.assertEqual((edges(doc), cov(acc)[REL][0]), (set(), "complete"))
+
+    def test_the_entrys_own_zone_is_optional_but_never_contradictory_or_malformed(self):
+        for value in (MISSING, None, X.ZONE):
+            acc, doc = self.zoned([X.volume(attachments=[X.attachment(AvailabilityZone=value)])], (I1, X.ZONE))
+            self.assertEqual((edges(doc), cov(acc)[REL][0]), ({(X.vol(), I1)}, "complete"), value)
+            _acc, doc = self.zoned([X.volume(attachments=[X.attachment(AvailabilityZone=value)])], (I1, self.B))
+            self.assert_conflict(doc, set())  # an agreeing entry does not excuse the observed instance
+        for value in (self.B, "us-east-1", "", 7, [X.ZONE], {"AvailabilityZone": X.ZONE}):
+            for zone in (X.ZONE, self.B):
+                acc, doc = self.zoned([X.volume(attachments=[X.attachment(AvailabilityZone=value)])], (I1, zone))
+                self.assertEqual((edges(doc), cov(acc)[REL][0]), (set(), "partial"), value)
+                self.assertEqual(natives(doc)[X.vol()]["Attachments"], [{"State": "attached"}])
+
+    def test_without_the_relationships_capability_nothing_is_claimed(self):
+        acc, doc = self.zoned([X.volume()], (I1, self.B), j=job((VOL, INST), skip=("health", "relationships")))
+        self.assertEqual((acc.status, doc["relationships"], doc["gaps"]), ("complete", [], []))
+
+    def test_an_observed_instance_left_out_by_a_bound_still_counts(self):
+        specs = dict(S3.SPECS, **{INST: S.Spec(INST, S3.SPECS[INST].list_operation, "Reservations", "InstanceId", 1)})
+        with mock.patch.object(A.Context, "SPECS", specs):
+            _acc, doc = self.zoned([X.multi_attach([I1, I2])], (I1, X.ZONE), (I2, self.B))
+        self.assertEqual([r["native"]["InstanceId"] for r in doc["resources"] if r["type"] == INST], [I1])
+        self.assertEqual((edges(doc), gaps(doc, "relationships")), ({(X.vol(), I1)}, {"invalid_response"}))
+        # Truthful acquisition: the host sees no instance I2 and could not refuse a complete claim here.
+        self.assertEqual(S3.zone_conflicts((r["type"], r["native"]) for r in doc["resources"]), frozenset())
+
+    def test_the_earlier_profile_has_no_rule_across_resources(self):
+        self.assertTrue(P4.ProviderProfileV4().relationships_consistent(INST, []))
+        _acc, doc = self.zoned([X.volume()], (I1, self.B))
+        objects = [(r["type"], r["native"]) for r in doc["resources"]]
+        self.assertTrue(AP4.PROFILE.for_binding(binding()).relationships_consistent(VOL, objects))
+        bound = AP.PROFILE.for_binding(binding())
+        self.assertEqual([bound.relationships_consistent(t, objects) for t in (INST, VOL)], [True, False])
+
+    def test_malformed_objects_never_raise(self):
+        for native in (None, [], {}, {"InstanceId": [I1], "Placement": {}}, {"InstanceId": I1, "Placement": None},
+                       {"VolumeId": [1], "Attachments": []}, {"VolumeId": X.vol(), "Attachments": [None, {}]},
+                       {"VolumeId": X.vol(), "Attachments": [{"InstanceId": [I1]}]}):
+            self.assertEqual(S3.zone_conflicts([(VOL, native), (INST, native)]), frozenset())
+
+
+class ContestedAttachmentTests(Base):
+    """EBS-3: an instance that several different entries name is never settled by dropping one of them."""
+
+    KEPT = {"InstanceId": I2, "State": "attached", "DeleteOnTermination": False}
+
+    def unusable(self):
+        """Entries that name the valid instance ``I1`` and are unusable: ``(entry, code, its own marker)``."""
+        state = {"State": "attached"}
+        missing = X.attachment()
+        del missing["State"]
+        yield missing, "attachment_state_unknown", {}
+        for more, code, left in (
+                ({"State": "pending"}, "attachment_state_unknown", {}),
+                ({"State": None}, "attachment_state_unknown", {}), ({"State": 7}, "attachment_state_unknown", {}),
+                ({"VolumeId": X.vol(7)}, "attachment_volume_mismatch", state),
+                ({"VolumeId": 7}, "attachment_volume_mismatch", state),
+                ({"AvailabilityZone": REGION + "b"}, "attachment_zone_mismatch", state),
+                ({"AvailabilityZone": 7}, "attachment_zone_mismatch", state),
+                ({"DeleteOnTermination": "no"}, "attachment_field_invalid", state),
+                ({"DeleteOnTermination": 0}, "attachment_field_invalid", state),
+                ({"AssociatedResource": "arn:PLANTED"}, "attachment_instance_invalid", state),
+                ({"InstanceOwningService": "PLANTED"}, "attachment_instance_invalid", state)):
+            yield dict(X.attachment(), **more), code, left
+
+    def test_a_usable_entry_does_not_win_over_an_unusable_one(self):
+        for bad, code, left in self.unusable():
+            outputs = set()
+            for order in itertools.permutations((X.attachment(), bad, X.attachment(I2))):
+                volume = X.multi_attach([])
+                volume.update(Attachments=list(order), State="in-use")
+                doc = self.assert_partial_relationships([volume], {(X.vol(), I2)})  # the unrelated edge survives
+                self.assertEqual(natives(doc)[X.vol()]["Attachments"], [self.KEPT, {}, left], code)
+                self.assertEqual(context([volume])[0].withheld, {code: 1, "attachment_conflict": 1})
+                self.assertNotIn("PLANTED", A.encode(doc).decode())
+                outputs.add(A.encode(doc))
+            self.assertEqual(len(outputs), 1, code)  # the response order decides nothing
+
+    def test_two_usable_and_one_unusable_entry_leave_one_marker_each_way(self):
+        volume = X.multi_attach([I2])
+        volume["Attachments"] += [X.attachment(), X.attachment(state="busy"), X.attachment(state="pending")]
+        doc = self.assert_partial_relationships([volume], {(X.vol(), I2)})
+        self.assertEqual(natives(doc)[X.vol()]["Attachments"], [self.KEPT, {}, {}])
+        self.assertEqual(context([volume])[0].withheld, {"attachment_conflict": 1, "attachment_state_unknown": 1})
+
+    def test_exact_repetition_is_one_observation_and_any_difference_is_not(self):
+        acc, doc = run([X.volume(attachments=[X.attachment()] * 3)])
+        self.assertEqual((acc.status, len(natives(doc)[X.vol()]["Attachments"])), ("complete", 1))
+        for more in ({"AttachTime": "2026-01-02T00:00:00.000Z"}, {"Device": "/dev/other"}, {"State": "detached"},
+                     {"DeleteOnTermination": None}, {"Unreviewed": None}):
+            volume = X.multi_attach([I2])
+            volume["Attachments"] += [X.attachment(), dict(X.attachment(), **more)]
+            doc = self.assert_partial_relationships([volume], {(X.vol(), I2)})
+            self.assertEqual(natives(doc)[X.vol()]["Attachments"], [self.KEPT, {}], more)
+
+    def test_an_entry_that_names_no_valid_instance_contests_none(self):
+        for bad in (X.managed(), X.attachment("i-PLANTED"), X.attachment([I1]), X.attachment(I1.upper()), {}):
+            volume = X.multi_attach([I1, I2])
+            volume["Attachments"].append(bad)
+            reason = "resource_type_unsupported" if bad == X.managed() else "invalid_response"
+            self.assert_partial_relationships([volume], {(X.vol(), I1), (X.vol(), I2)}, reason)
+
+    def test_a_contest_is_local_to_its_volume(self):
+        contested = X.multi_attach([I1])
+        contested["Attachments"].append(X.attachment(state="pending"))
+        self.assert_partial_relationships([contested, X.volume(X.vol(2))], {(X.vol(2), I1)})
 
 
 class HostRefusalTests(Base):

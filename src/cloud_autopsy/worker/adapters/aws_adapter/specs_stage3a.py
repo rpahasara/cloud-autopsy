@@ -22,9 +22,13 @@ volumes (``MultiAvailabilityZoneConfiguration``) are outside the subset: not pro
 an observed empty list, and a null, malformed or over-bound list refuses the item. Each entry is either
 identified (``InstanceId``, ``State`` and optionally ``DeleteOnTermination``) or **withheld**: an entry without
 ``InstanceId``, holding at most its documented ``State``. An entry is withheld when it is AWS-managed (no
-instance ID), names another volume, zone or a malformed instance, has an unknown state, or conflicts with
-another entry for the same instance. The withheld entry stays visible so that the trusted host can refuse a
-complete relationships claim on its own (``attachments_observed``).
+instance ID), names another volume, zone or a malformed instance, has an unknown state, or is **contested**: another,
+different entry names the same instance, whether or not that other entry is usable itself. Only entries equal in
+every provider member are one observation made twice. The withheld entry stays visible so that the trusted host can
+refuse a complete relationships claim on its own (``attachments_observed``).
+
+**Zones across resources.** A single-AZ volume and its instance share one Availability Zone. ``zone_conflicts`` finds
+the attachments whose named instance was observed in another zone. An instance that was not observed is no conflict.
 
 **Never projected:** KMS, snapshot and source-volume identifiers, Outpost ARNs, device paths, tags, AWS-managed
 resource ARNs, owning services, operator metadata, creation and attachment times and every other field.
@@ -148,24 +152,27 @@ def _project_attachment(entry, volume_id, zone):
 
 
 def _project_attachments(entries, volume_id, zone):
-    """``(projected list, withheld-entry codes)``. Identical entries count once; entries that disagree about one
-    instance leave one withheld entry for it. Order does not matter: AWS documents none."""
+    """``(projected list, withheld-entry codes)``. Identical entries count once. An instance that several different
+    entries name is contested, even when only one of them is usable: no usable entry for it is kept, one withheld
+    entry stands for those, and each unusable entry stays withheld on its own. Order does not matter: AWS documents
+    none."""
     if not isinstance(entries, list) or len(entries) > MAX_ATTACHMENTS or \
             not all(isinstance(e, dict) for e in entries):
         raise ItemInvalid("attachments_invalid")
     unique = list({json.dumps(e, sort_keys=True): e for e in entries}.values())
+    named = [S.text(e.get("InstanceId"), S.IDS[INSTANCE]) for e in unique]  # None: names no instance, contests none
     identified, withheld, codes = {}, [], []
     for entry in unique:
         out, code = _project_attachment(entry, volume_id, zone)
         if code is None:
-            identified.setdefault(out["InstanceId"], []).append(out)
+            identified[out["InstanceId"]] = out
         else:
             withheld.append(out)
             codes.append(code)
     kept = []
     for instance in sorted(identified):
-        if len(identified[instance]) == 1:
-            kept.append(identified[instance][0])
+        if named.count(instance) == 1:
+            kept.append(identified[instance])
         else:
             withheld.append({})
             codes.append("attachment_conflict")
@@ -273,3 +280,22 @@ def attachments_observed(native):
     withheld entry. Structural only: an adapter that leaves an entry out, or reads an absent list as ``[]``, is
     not detected here (``coverage_verified`` stays false)."""
     return attachments_consistent(native) and all("InstanceId" in a for a in native["Attachments"])
+
+
+def zone_conflicts(objects):
+    """The ``(VolumeId, InstanceId)`` pairs of ``(type, native)`` objects whose attachment, in any state, names an
+    instance observed in another Availability Zone than the volume. Zone names are comparable: both are of one
+    account and region. Used by the adapter and, independently, by the trusted host."""
+    objects, zones = [(t, n) for t, n in objects if isinstance(n, dict)], {}
+    for type_key, native in objects:
+        placement, instance = native.get("Placement"), S.text(native.get("InstanceId"), S.IDS[INSTANCE])
+        if type_key == INSTANCE and instance is not None and isinstance(placement, dict):
+            zones[instance] = placement.get("AvailabilityZone")
+    out = set()
+    for type_key, native in objects:
+        volume, entries = S.text(native.get("VolumeId"), VOLUME_ID), native.get("Attachments")
+        if type_key != VOLUME or volume is None or not isinstance(entries, list):
+            continue
+        ids = {S.text(a.get("InstanceId"), S.IDS[INSTANCE]) for a in entries if isinstance(a, dict)}
+        out |= {(volume, i) for i in ids if i in zones and zones[i] != native.get("AvailabilityZone")}
+    return frozenset(out)

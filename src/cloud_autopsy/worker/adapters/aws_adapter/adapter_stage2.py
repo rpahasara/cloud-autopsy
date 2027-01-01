@@ -413,7 +413,7 @@ def _acquire(job, transport, clock, sleep, context, derive):
     start = clock()
     budget = max(1, job["limits"]["max_runtime_ms"] - A.RUNTIME_MARGIN_MS)
     caller = ctx.CALLER(job, transport, clock, sleep, start + budget)
-    streams = [A.Stream(t) for t in ctx.ORDER if t in ctx.types]
+    streams = ctx.streams = [A.Stream(t) for t in ctx.ORDER if t in ctx.types]  # kept for a version's edge rule
     health, history, members = A.Stream(S.INSTANCE), A.Stream(S.INSTANCE), A.Stream(S2.TARGET_GROUP)
     for stream in streams:
         t = stream.type_key

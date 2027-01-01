@@ -7,7 +7,8 @@ The B-1 acquisition (``adapter_v4``) for the eight earlier types, unchanged, plu
   (``specs_stage3a.LIST_PARAMETERS``): hidden managed volumes would otherwise be missing without any sign.
 * **Relationships.** Complete only when every listed volume has consistent, fully identified attachment evidence.
   An AWS-managed attachment adds ``resource_type_unsupported``; every other missing, withheld or contradictory
-  attachment adds ``invalid_response``. Valid edges are kept.
+  attachment adds ``invalid_response``. So does an attachment whose instance this job observed in another
+  Availability Zone; it gives no edge. Valid edges are kept.
 * **Health** and **changes** are declared without operations, so both are ``unsupported``. The official references do
   not state how CloudTrail names the volume of a ``CreateVolume``, ``DeleteVolume``, ``AttachVolume``, ``DetachVolume``
   or ``ModifyVolume`` event, so no such event is mapped: it stays outside the reviewed projection.
@@ -42,7 +43,8 @@ class Context(A4.Context):
         super().__init__(job)
         self.change_types -= {S3.VOLUME}  # declared without operations: reported as unsupported
         self.changes = bool(self.change_types)
-        self.withheld = {}                # withheld-attachment code -> count (review and tests only)
+        self.withheld = {}                # withheld-attachment code -> count (fixed codes only)
+        self.zone_conflicts = frozenset()
 
     def project(self, type_key, item):
         if type_key != S3.VOLUME:
@@ -59,13 +61,17 @@ class Context(A4.Context):
         if stream.type_key != S3.VOLUME:
             return super().relationship_gaps(stream)
         gaps = ["resource_type_unsupported"] if S3.MANAGED in self.withheld else []
-        if set(self.withheld) - {S3.MANAGED} or not all(map(S3.attachments_consistent, stream.items.values())):
+        if set(self.withheld) - {S3.MANAGED} or self.zone_conflicts or \
+                not all(map(S3.attachments_consistent, stream.items.values())):
             gaps.append("invalid_response")
         return gaps
 
 
 def _edges(objects, ctx):
-    return RL3.derive(objects, ctx.scope)
+    """Over everything acquired, not only the reported ``objects``: an instance that a resource bound left out of the
+    result was still observed."""
+    ctx.zone_conflicts = S3.zone_conflicts((s.type_key, n) for s in ctx.streams for n in s.items.values())
+    return RL3.derive(objects, ctx.scope, ctx.zone_conflicts)
 
 
 def acquire(job, transport, clock, sleep):

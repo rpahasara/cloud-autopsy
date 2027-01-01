@@ -11,11 +11,15 @@ trusted configuration, checked again by the host whatever the adapter reports:
 * **Relationships**: ``derive`` is ``relationships_stage3a.derive``; ``relationships_observed`` refuses a complete claim
   over a missing attachment list, a withheld entry or contradictory states (``specs_stage3a.attachments_observed``).
   Structural only; ``coverage_verified`` stays false.
+* **Zones across resources** (``relationships_consistent``): a volume and an instance that one of its attachments names
+  must be in one Availability Zone. ``derive`` gives no edge for a contradicted pair, so the host refuses one, and a
+  complete claim is refused. An instance that is not in the result contradicts nothing.
 * **Health and changes** of a volume: declared without operations, so the 0.4 host admits ``unsupported`` only. No
   volume call is in the event table and no change may name a volume, so none can be claimed, from any event.
 * A volume is never a relationship target: ``car_target_native`` refuses it.
 
-It validates one manifest (adapter version ``0.4.0``) and registry, both pinned here. Not used by the worker, the
+It validates one manifest (adapter version ``0.4.0``) and registry, both pinned here (``trusted_configuration``); the
+B-1 configuration is refused, and the B-1 profile refuses this one. Not used by the worker, the
 scheduler, an agent or the runtime.
 """
 
@@ -38,6 +42,7 @@ APPROVED_MANIFEST_DIGEST = ("ca-jcs-profile-sha256/0.1-provisional:"
                             "b430f25dc5698e0406440e5dd20e48f86e7b6220dc2bc2fc3727c46279d4d000")
 APPROVED_MANIFEST_BASE_DIGEST = ("ca-jcs-profile-sha256/0.1-provisional:"
                                  "c98aecfa0cbbc514407ce5ed015c446362fcbe1c612114f272005591850a0124")
+TRUSTED_CONFIGURATION = ("aws-ec2", "0.4.0", APPROVED_MANIFEST_DIGEST, APPROVED_REGISTRY_DIGEST)
 
 
 class AwsProfileStage3A(AP4.AwsProfileV4):
@@ -66,6 +71,12 @@ class AwsProfileStage3A(AP4.AwsProfileV4):
         if type_key != S3.VOLUME:
             return super().relationships_observed(type_key, native)
         return S3.attachments_observed(native)
+
+    def relationships_consistent(self, type_key, objects):
+        return type_key != S3.VOLUME or not S3.zone_conflicts(objects)
+
+    def trusted_configuration(self):
+        return TRUSTED_CONFIGURATION
 
 
 PROFILE = AwsProfileStage3A()
