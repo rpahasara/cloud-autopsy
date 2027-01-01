@@ -1,6 +1,6 @@
 # Exact trusted configuration at the 0.3 boundary (implementation record, with the PR #73 integration record)
 
-**Status: IMPLEMENTED FOR REVIEW, SYNTHETIC ONLY, NOT INTEGRATED, NOT ACTIVATED.**
+**Status: INTEGRATED ON `main` AT `8182da0` (PR #74), SYNTHETIC ONLY, NOT ACTIVATED.** The [integration record](aws-stage3b-s3-design.md#integration74) is in the Stage 3B design. The rest of this document is kept as written before the integration.
 
 - **Authority.** Prepared under the owner's "GO — controlled integration of AWS Stage 3A and targeted protocol 0.3 boundary hardening" (2027-01-01). Its first part authorized the integration of PR #73 ([§1](#integration73)), its second part this correction.
 - **State.** A separate draft pull request that stops at the controlled-integration checkpoint. Merging it is not authorized.

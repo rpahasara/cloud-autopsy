@@ -5,7 +5,7 @@
 | Increment | Type | State |
 |---|---|---|
 | **Stage 3A** | EBS volumes ([§2](#ebs)) | Integrated on `main` at `c483cd9`, synthetic only, not activated ([record](aws-stage3a-ebs-implementation.md)) |
-| **Stage 3B** | S3 buckets ([§3](#s3)) | **Not authorized, not started.** Needs its own GO |
+| **Stage 3B** | S3 buckets ([§3](#s3)) | **Design for review (2027-01-01), not implemented** ([design](aws-stage3b-s3-design.md)). It is blocked on an owner decision about protocol 0.4. Implementation needs its own GO |
 | **Stage 3C** | Lambda functions ([§4](#lambda)) | **Not authorized, not started.** Needs its own GO and the sensitive-response security review |
 
 For EBS, the implementation record governs wherever it differs from this plan ([§5b](#reconciliation3a)). The text below is kept as the proposal that was reviewed.
@@ -123,6 +123,8 @@ The B-1 increment ([record](relationship-identity-implementation.md)) adds canon
 | Plain `DescribeVolumes` listing | Always with `IncludeManagedResources=true` | AWS-managed volumes can be hidden without any sign |
 | `DescribeVolumeStatus` as a health candidate | Not added; health `unsupported` | Owner decision |
 | Five CloudTrail calls mapped as `requested` | All five deferred; changes `unsupported` | The references do not state the resource references of these events |
+
+**S3 (2027-01-01).** The [Stage 3B design](aws-stage3b-s3-design.md) governs wherever it differs from [§3](#s3) and [§5a](#reconciliation). The differences are [listed there](aws-stage3b-s3-design.md#reconciliation).
 
 **Lesson for 3B and 3C.** Check each listing for documented conditions under which it leaves resources out, before any completeness claim.
 
