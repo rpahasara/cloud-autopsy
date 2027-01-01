@@ -204,7 +204,7 @@ Outstanding for ING-007 and ING-008: C1 to C3 for the seven unimplemented catego
 | P-4 | No live transport: SigV4 signing, EC2 Query/XML parsing, endpoints, retries against real throttling | SDK or stdlib client under CA-PAD-003 (§9) plus an isolation design for outbound HTTPS to allowlisted AWS endpoints only |
 | P-5 | Persistence keeps identities and event summaries only (no resource snapshots, attributes or edges) | Resource snapshots, change records and edges belong to CA-MS-08 (URM-003 to URM-005) |
 | P-6 | CloudTrail LookupEvents is rate limited and returns management events only, with delay | For production: an organization trail to an S3 location with EventBridge notification, read through its own reviewed operations; data events out of scope |
-| P-7 | Region-scoped binding versus global services (IAM, S3 listing) | Scope decision before the identity-metadata and storage categories |
+| P-7 | Region-scoped binding versus global services (IAM, S3 listing) | Scope decision before the identity-metadata and storage categories. **Update 2027-01-01:** decided for S3 by the owner (partition and owning account; no creation-date generation), see the [Stage 3B design](../../architecture/protocol-0.3/aws-stage3b-s3-design.md). IAM stays open |
 
 ## <a id="sdk"></a>9. SDK dependency assessment (for later approval; nothing admitted)
 

@@ -236,7 +236,7 @@ Every run that overlapped standby failed, and every run without it passed. All f
 - **Provider assumptions** E-1 to E-10 are unverified.
 - **Volume changes and health** are unsupported.
 - **Hidden managed EC2 instances (found here, not changed; [owner decision](#hardening-decisions)).** The same visibility setting applies to `DescribeInstances`. The existing EC2 listings of 0.2 to 0.4 do not ask for managed instances, so a `complete` instance inventory could leave out hidden ones. Correcting that changes pinned baselines and needs its own owner decision. It must be settled before live acquisition.
-- **The 0.3 boundary has no exact-configuration check** ([EBS-1](#ebs1)). Reproduced, not changed here. Corrected later in a separate draft pull request ([record](trusted-configuration-hardening.md)).
+- **The 0.3 boundary has no exact-configuration check** ([EBS-1](#ebs1)). Reproduced, not changed here. Corrected later in PR #74 ([record](trusted-configuration-hardening.md), [integrated](aws-stage3b-s3-design.md#integration74) at `8182da0`).
 - **0.2 binding consistency** is a mandatory hardening requirement before 0.2 callers or trust boundaries expand ([decision](partition-boundary-hardening.md#decisions72)).
 - **Load-sensitive collector test**, tracked separately ([decision](partition-boundary-hardening.md#decisions72)).
 - **Open gates:** security, privacy, provider and architecture reviews; CA-DEC-006, 009 and 010 (Proposed); G11, G12 and G13.
@@ -278,7 +278,7 @@ Another manifest was already refused (`result_job_mismatch`).
 
 **Changed negative-test expectation (one).** A Stage 3A result with a volume under the B-1 profile is now refused as `result_invalid` (`binding_inconsistent`), where it was `result_field_not_allowed`. It is still refused, but earlier.
 
-**Same weakness at 0.3, not changed.** The WP4-A profile (adapter `0.1.0`) accepts an EC2-only Stage 2 result (adapter `0.2.0`). The GO covers the 0.4 boundary only, so correcting 0.3 needs its own owner decision. That decision followed, and the correction is in a separate draft pull request ([record](trusted-configuration-hardening.md)).
+**Same weakness at 0.3, not changed.** The WP4-A profile (adapter `0.1.0`) accepts an EC2-only Stage 2 result (adapter `0.2.0`). The GO covers the 0.4 boundary only, so correcting 0.3 needs its own owner decision. That decision followed, and the correction is integrated at `8182da0` ([record](trusted-configuration-hardening.md), [integration](aws-stage3b-s3-design.md#integration74)).
 
 ### <a id="ebs2"></a>EBS-2: Availability Zones across resources
 

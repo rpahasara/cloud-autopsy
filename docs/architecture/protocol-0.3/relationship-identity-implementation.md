@@ -305,6 +305,8 @@ Outside the domain the formatter raises `ValueError`; it never produces a best-e
 
 ## <a id="global"></a>11. Global identity disposition (documentation only; no runtime implementation)
 
+**Update 2027-01-01.** The owner confirmed partition plus owning account as the identity scope, with the region never part of it. For S3, the generation "from first observation" below is replaced by one host-assigned generation per acquisition (approved in principle), because a name must never establish continuity ([Stage 3B design](aws-stage3b-s3-design.md#identity)). Nothing is implemented.
+
 This disposition answers the proposal's open question on global types. It is a proposal for owner review, and nothing here is implemented. No global-scope runtime rule was needed for the vectors. The S3 vector shows only that name-based targets are refused.
 
 **Separate the concepts.**
