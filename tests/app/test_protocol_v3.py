@@ -152,8 +152,22 @@ def variant_manifest(edit):
     return P3.decode_manifest(doc, REGISTRY)
 
 
+# Exact test-only configurations: each synthetic variant manifest below has one literal digest and one profile that
+# names it. The approved profile refuses all three (test_trusted_configuration_v3).
+def variant_configuration(digest):
+    return "aws-ec2", "0.1.0", "ca-jcs-profile-sha256/0.1-provisional:" + digest, AP.APPROVED_REGISTRY_DIGEST
+
+
+NOID_CONFIGURATION = variant_configuration("89debf586201c6af8be383dcfbe64fc227d229134902bcc368a062415bad8b38")
+CONT_CONFIGURATION = variant_configuration("f40b2a245460bd6c481c556fb1a51a9f7628508c4c2b0412dff9c9885af59c8e")
+NOHEALTH_CONFIGURATION = variant_configuration("2a9f9515abf23b70bba674467876d538ec52e0bfe8655dc76f56cbc2e0d87abf")
+
+
 class NoIdSourceProfile(AV.AwsProfileV3):
     """Synthetic source without provider event IDs or actors (V07, V10). Not a real provider profile."""
+
+    def trusted_configuration(self):
+        return NOID_CONFIGURATION
 
     def records_actors(self, source):
         return False
@@ -168,6 +182,9 @@ NOID_MANIFEST = variant_manifest(lambda d: d["evidence_sources"][0].update(id_sc
 class ContinuousProfile(AV.AwsProfileV3):
     """Synthetic trusted profile declaring continuity and a recording invariant (D-3: fixtures only)."""
 
+    def trusted_configuration(self):
+        return CONT_CONFIGURATION
+
     def clock_domains(self, source):
         return {"aws.cloudtrail": T.clock_domain("aws.cloudtrail", T.UNKNOWN, continuity=T.CONTINUOUS)}
 
@@ -176,6 +193,13 @@ class ContinuousProfile(AV.AwsProfileV3):
 
     def recording_kinds(self, source):
         return ("synthetic.recorded",)
+
+
+class NoHealthProfile(AV.AwsProfileV3):
+    """The approved rules for the synthetic manifest that declares health without operations (V33)."""
+
+    def trusted_configuration(self):
+        return NOHEALTH_CONFIGURATION
 
 
 CONT_MANIFEST = variant_manifest(lambda d: d["evidence_sources"][0].update(
@@ -741,7 +765,8 @@ class CoverageTests(unittest.TestCase):
         j = job(manifest=NOHEALTH_MANIFEST, ops=(LIST, EVENTS))
         coverage = [cov("inventory", "complete", "full_scan"), cov("health", "unsupported", "none"),
                     cov("changes", "partial", "query_window")]
-        self.assertIsNone(outcome(validate, result(j, coverage=coverage), j, b, None, NOHEALTH_MANIFEST))
+        self.assertIsNone(outcome(validate, result(j, coverage=coverage), j, b, NoHealthProfile().for_binding(b),
+                                  NOHEALTH_MANIFEST))
         coverage[1] = cov("health", "unsupported", "none")
         self.assertEqual(self._cov(coverage), (E.RESULT_INVALID, "coverage_outcome_invalid"))  # ops declared
 

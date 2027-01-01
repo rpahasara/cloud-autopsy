@@ -52,11 +52,22 @@ def result_of(fn, *args):
     return None if exc is None else (exc.code, getattr(exc, "reason", None))
 
 
-class Path03:
-    """One 0.3 path (manifest, registry, profile, acquisition) under any partition."""
+def pinned(profile, configuration):
+    """Test-only: ``profile``'s rules for one other, exactly named configuration."""
+    class Pinned(type(profile)):
+        def trusted_configuration(self):
+            return configuration
+    return Pinned()
 
-    def __init__(self, manifest, registry, profile, acquire):
+
+class Path03:
+    """One 0.3 path (manifest, registry, profile, acquisition) under any partition. ``configuration`` is the
+    exact one of its test-only manifest, which only the test-only profile of ``profiles`` names."""
+
+    def __init__(self, manifest, registry, profile, acquire, configuration):
         self.registry, self.profile, self.acquire = registry, profile, acquire
+        multi_profile = pinned(profile, configuration)
+        self.profiles = {p: profile if p == "aws" else multi_profile for p in PARTITIONS}
         # The test-only manifest serves every partition: the profile is compared with the binding, not the manifest.
         served = dict(json.loads(json.dumps(manifest.document)), partitions=list(PARTITIONS))
         multi = P3.decode_manifest(served, registry)
@@ -78,8 +89,12 @@ class Path03:
                                   self.registry, binding, profile)
 
 
-STAGE2 = Path03(M.MAN, M.REG, M.P.PROFILE, lambda src, j: M.produce(src, j.document)[0])
-WP4A = Path03(W.MANIFEST3, W.REGISTRY, AV.PROFILE, lambda src, j: W.produce(src, j.document)[0])
+STAGE2 = Path03(M.MAN, M.REG, M.P.PROFILE, lambda src, j: M.produce(src, j.document)[0],
+                ("aws-ec2", "0.2.0", "ca-jcs-profile-sha256/0.1-provisional:"
+                 "05b04ad22b57d579c10ec1890c9585b576689902fad49e8aa2270c461d9ae1e3", M.P.APPROVED_REGISTRY_DIGEST))
+WP4A = Path03(W.MANIFEST3, W.REGISTRY, AV.PROFILE, lambda src, j: W.produce(src, j.document)[0],
+              ("aws-ec2", "0.1.0", "ca-jcs-profile-sha256/0.1-provisional:"
+               "f2f48eb6cda2175c9f070c3675faef536951f168ff2d5bd46462ad3856fa2073", AP.APPROVED_REGISTRY_DIGEST))
 
 
 def stage2_cases():
@@ -119,7 +134,7 @@ class MatrixTests(unittest.TestCase):
                 self.assertEqual(doc["status"], status, (label, own))
                 docs = {"adapter": doc, "platform failure": P3.failed_result(job, "timeout")}
                 for bound in PARTITIONS:
-                    profile = path.profile.for_binding(bind(bound))
+                    profile = path.profiles[own].for_binding(bind(bound))  # only its partition can differ
                     self.assertEqual(profile.bound_scope(), (M.ACCOUNT, M.REGION))  # the old check saw no difference
                     for kind, candidate in docs.items():
                         # native ARNs of the binding's partition, and ARNs that fit only the mismatched profile
@@ -127,7 +142,7 @@ class MatrixTests(unittest.TestCase):
                         for arns in {text, text.replace(f"arn:{own}:", f"arn:{bound}:")}:
                             got = result_of(path.validate, json.loads(arns), job, bind(own), profile)
                             self.assertEqual(got, None if bound == own else MISMATCH, (label, kind, own, bound))
-                accepted = path.validate(doc, job, bind(own), path.profile.for_binding(bind(own)))
+                accepted = path.validate(doc, job, bind(own), path.profiles[own].for_binding(bind(own)))
                 self.assertEqual(accepted.status, status)
                 self.assertIs(accepted.coverage_verified, False)
                 for r in accepted.resources:
@@ -200,8 +215,8 @@ class BoundaryTests(unittest.TestCase):
     def test_incompatible_profiles_are_refused(self):
         self.assertEqual(self.outcome(AP.PROFILE.for_binding(bind()))[0], E.RESULT_INVALID)   # a 0.2 profile
         self.assertEqual(self.outcome(AP4.PROFILE.for_binding(bind()))[0], E.RESULT_INVALID)  # 0.4 only
-        self.assertEqual(self.outcome(AV.PROFILE.for_binding(bind())),                        # EC2 types only
-                         (E.RESULT_FIELD_NOT_ALLOWED, None))
+        # The WP4-A profile is refused for its configuration, before any resource is read.
+        self.assertEqual(self.outcome(AV.PROFILE.for_binding(bind())), MISMATCH)
         for account, region in ((M.OTHER, M.REGION), (M.ACCOUNT, "eu-west-1")):
             self.assertEqual(self.outcome(M.P.PROFILE.for_binding(bind(account=account, region=region))), MISMATCH)
 

@@ -58,7 +58,7 @@ under identities formed in the binding's partition. The shared 0.3 boundary now 
 trusted profile. The profile must name the one configuration it was reviewed for
 (``ProviderProfileV4.trusted_configuration``), and the job, its manifest and the registry used for validation must be
 exactly that one. Whether a result happens to hold a resource type that only one of them knows decides nothing:
-empty, failed and partial results are refused in the same way. The 0.3 boundary has no such check.
+empty, failed and partial results are refused in the same way. The 0.3 boundary makes its own, separate comparison.
 
 **Evidence across resources (EBS-2).** ``relationships_observed`` sees one projection at a time. A profile whose
 relationship evidence can be contradicted by another resource of the same result says so in
