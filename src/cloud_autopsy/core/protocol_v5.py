@@ -22,8 +22,11 @@ the invocation that captured them. ``coverage_verified`` stays false: structural
 """
 
 import base64
+import re
 import sys
+from collections.abc import Iterator, KeysView, ValuesView
 from dataclasses import dataclass, field
+from types import MappingProxyType
 
 from ..contracts import canonical
 from ..contracts.errors import ContractError
@@ -87,6 +90,11 @@ class ProviderProfileV5(P4.ProviderProfileV4):
     ``admits_session(binding, session)``  does the credential session, as observed by the trusted issuer, belong to
                                         this binding? ``session`` maps names to strings that only the profile
                                         interprets. Only ``True`` admits; the default refuses
+
+    Only ``for_binding`` may raise to say no. Attributes and answers are ``None``, ``bool``, ``int``, ``str``, a
+    compiled pattern or its match, the trusted binding, or a ``tuple``, ``list``, ``set``, ``frozenset`` or ``dict``
+    of these. At the top also an iterator, a view of keys or values, or a read-only ``dict``. Subclasses are not.
+    Anything else, and anything a method raises, means that the profile could not judge; its text is never shown.
     """
 
     protocols = (PROTOCOL_VERSION,)
@@ -99,6 +107,77 @@ class ProviderProfileV5(P4.ProviderProfileV4):
 
     def admits_session(self, binding, session):
         return False
+
+
+class _ProfileFailure(Exception):
+    """The trusted profile could not answer. Always this fixed text: what the profile raised may quote native values,
+    references or the session, also when it is a typed platform error. It is not one itself, so that no host rule
+    takes it for a refusal of the evidence."""
+
+    def __init__(self):
+        super().__init__("the trusted profile could not answer")
+
+
+_SCALARS = frozenset({bool, int, str, type(None), re.Pattern, re.Match, I.Binding})
+_GROUPS = frozenset({tuple, list, set, frozenset})
+
+
+def _ask(call, *args):
+    """Call into the trusted profile. Nothing it raises gets out, neither as text nor as the context of another
+    exception. Running out of memory is no answer and stays what it is, without its text."""
+    try:
+        return call(*args)
+    except MemoryError:
+        failed = MemoryError
+    except Exception:  # noqa: BLE001 - see above
+        failed = _ProfileFailure
+    raise failed()
+
+
+def _plain(value):
+    """``value`` when it is made of plain values down to the last one, so that no later use of it runs foreign code.
+    Everything lazy is read here, where an exception is still the profile's."""
+    if isinstance(value, (Iterator, KeysView, ValuesView)):
+        value = list(value)
+    elif type(value) is MappingProxyType:
+        value = dict(value)  # what is behind it may be a subclass
+    if type(value) in _GROUPS:
+        for item in value:
+            if _plain(item) is not item:
+                raise TypeError("lazy and read-only values are copied only at the top")
+    elif type(value) is dict:
+        _plain(list(value.items()))
+    elif type(value) not in _SCALARS:
+        raise TypeError("not a plain value")
+    return value
+
+
+def _answer(call, *args):
+    return _plain(call(*args))
+
+
+def _attribute(profile, name):
+    value = getattr(profile, name)
+    return value if callable(value) else _plain(value)
+
+
+class _GuardedProfile(ProviderProfileV5):
+    """The trusted profile as the host's rules see it: every attribute and every call goes through ``_ask``."""
+
+    def __init__(self, profile):
+        object.__setattr__(self, "_inner", profile)
+
+    def __getattribute__(self, name):
+        if name.startswith("__"):
+            return object.__getattribute__(self, name)
+        value = _ask(_attribute, object.__getattribute__(self, "_inner"), name)
+        return (lambda *args: _ask(_answer, value, *args)) if callable(value) else value
+
+
+def _guarded(profile):
+    """Only a 0.5 profile is wrapped; anything else stays what it is and is refused by the checks."""
+    return _GuardedProfile(profile) if isinstance(profile, ProviderProfileV5) and \
+        type(profile) is not _GuardedProfile else profile
 
 
 def _registry(registry):
@@ -186,14 +265,31 @@ def acquisition_generation(tenant_id, binding_id, job_id, acquisition_id, type_k
     return GENERATION_PREFIX + base64.b32encode(raw).decode("ascii").rstrip("=").lower()
 
 
+class _BoundaryRefusal(P3.Refusal):
+    """The trusted configuration itself is refused. It says nothing about the evidence."""
+
+
 def _inconsistent(detail):
-    return P3._refuse(E.RESULT_INVALID, "binding_inconsistent", detail)
+    return _BoundaryRefusal(E.RESULT_INVALID, "binding_inconsistent", detail)
+
+
+def _ask_boundary(rule, *args):
+    """A public boundary rule called directly: a profile that could not answer is a refusal like any other."""
+    try:
+        return rule(*args)
+    except _ProfileFailure:
+        pass
+    raise _inconsistent("the trusted profile could not answer")
 
 
 def identity_rules(job, registry, binding, profile):
     """The host identity rule of every owner-scoped type of ``job``, as ``((type, segments, rule), ...)``. Registry
     and trusted profile must agree for every type of the job, in both directions."""
-    registry, out = _registry(registry), []
+    return _ask_boundary(_identity_rules, job, registry, binding, profile)
+
+
+def _identity_rules(job, registry, binding, profile):
+    registry, profile, out = _registry(registry), _guarded(profile), []
     for type_key in job.to_document()["resource_types"]:
         rule = profile.host_identity(type_key)
         if not registry.owner_scoped(type_key):
@@ -210,8 +306,13 @@ def identity_rules(job, registry, binding, profile):
 def trusted_boundary(job, manifest, registry, binding, profile):
     """Binding, job, manifest, registry and trusted profile are one exact configuration. Returns what the profile
     declared, for a later comparison: ``(configuration, scope, partition, identity rules)``."""
+    return _ask_boundary(_trusted_boundary, job, manifest, registry, binding, profile)
+
+
+def _trusted_boundary(job, manifest, registry, binding, profile):
     if type(binding) is not I.Binding or type(job) is not Job or type(manifest) is not Manifest:
         raise _inconsistent("a trusted binding, a 0.5 job and its manifest are required")
+    profile = _guarded(profile)
     if not isinstance(profile, ProviderProfileV5) or profile.provider != binding.provider or \
             tuple(profile.protocols) != (PROTOCOL_VERSION,):
         raise _inconsistent("a trusted 0.5 provider profile for the binding's provider is required")
@@ -229,7 +330,7 @@ def trusted_boundary(job, manifest, registry, binding, profile):
     in_use = (manifest.adapter_id, manifest.adapter_version, manifest.digest, _registry(registry).document_digest)
     if stated != expected or in_use != expected:
         raise _inconsistent("profile, adapter version, manifest and registry are not one trusted configuration")
-    return expected, binding.scope, binding.partition, identity_rules(job, registry, binding, profile)
+    return expected, binding.scope, binding.partition, _identity_rules(job, registry, binding, profile)
 
 
 def _no_claim_over_time(doc, registry):
@@ -248,17 +349,27 @@ def _no_claim_over_time(doc, registry):
                 raise P3._refuse(code, "capability_invalid", "an owner-scoped type supports no claim over time")
 
 
+def _natives_are_objects(doc):
+    """Before the profile is asked about them, so that malformed evidence is not taken for a failing profile."""
+    for name in ("resources", "changes"):
+        for item in doc[name] if isinstance(doc[name], list) else ():
+            if isinstance(item, dict) and "native" in item and not isinstance(item["native"], dict):
+                raise P3._refuse(E.NATIVE_OBJECT_INVALID, "shape_invalid", "a native value is not an object")
+
+
 def _accept(data, job, manifest, registry, binding, grant, profile, declared, acquisition_id):
     """Decode and validate captured bytes. Internal to the invocation ledger, which has already established that
     ``data`` is the output of ``acquisition_id`` for exactly this job; ``declared`` is what ``trusted_boundary``
     returned when that invocation was opened."""
+    profile = _guarded(profile)
     rules = {t: (segments, acquisition_generation(job.tenant_id, job.binding_id, job.job_id, acquisition_id, t))
              for t, segments, _rule in declared[3]}
 
     def boundary(_binding, _profile):
-        if trusted_boundary(job, manifest, registry, binding, profile) != declared:
+        if _trusted_boundary(job, manifest, registry, binding, profile) != declared:
             raise _inconsistent("the trusted profile changed after the invocation was opened")
         _no_claim_over_time(doc, registry)
+        _natives_are_objects(doc)
 
     with registry._view(rules) as view:
         inner_manifest = _inner_manifest(manifest, registry, view)

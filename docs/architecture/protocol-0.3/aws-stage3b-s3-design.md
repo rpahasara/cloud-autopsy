@@ -1,6 +1,6 @@
 # AWS Stage 3B (S3 general purpose buckets): synthetic design, with the PR #74 integration record
 
-**Status: DESIGN INTEGRATED ON `main` AT `bd21978` (PR #76), DECISIONS D-1 TO D-8 APPROVED. INCREMENT 3B-1 IS IN A DRAFT PULL REQUEST ([record](protocol-0.5-implementation.md)). INCREMENT 3B-2 (S3 ADAPTER) IS NOT AUTHORIZED.** The rest of this document is kept as written before the integration.
+**Status: DESIGN INTEGRATED ON `main` AT `bd21978` (PR #76), DECISIONS D-1 TO D-8 APPROVED. INCREMENT 3B-1 IS INTEGRATED AT `c6ce559` (PR #77, [record](protocol-0.5-implementation.md)); ITS LIFECYCLE HARDENING IS IN A DRAFT PULL REQUEST ([record](protocol-0.5-lifecycle-hardening.md)). INCREMENT 3B-2 (S3 ADAPTER) IS NOT AUTHORIZED.** The rest of this document is kept as written before the integration.
 
 - **Authority.** The owner's "GO — PR #74 controlled integration and AWS Stage 3B design" (2027-01-01). Phase A authorized the integration of PR #74 ([§1](#integration74)). Phase B authorized this design only. The owner's "GO — Protocol 0.5 architecture decision and final Stage 3B design amendment" (2027-01-01) approved D-1 to D-8 in principle and required the amendments [listed in §15](#decisions). Increments 3B-1 and 3B-2 each need their own implementation GO.
 - **Scope.** Documentation only. No code, protocol, registry, manifest, vector, migration, dependency or workflow is changed, and no AWS call was made.
@@ -192,6 +192,8 @@ Then the bytes are decoded and the boundary of binding, partition and configurat
 | `accepted` | The captured bytes are valid | none | Same bytes give the same result again. Other bytes are refused |
 | `rejected` | The captured bytes are not a valid result | none | The same refusal again |
 | `failed` | Issuer refusal or error, failed check, unclean end, or any exception or interruption before capture | none | Refused |
+
+**Amended by the owner's lifecycle decisions (2027-01-01):** `opened` and `captured` can also become `abandoned`, a final state, on an explicit host call. `rejected` also covers a broken association and a failed validation of the trusted boundary. Details and the rules for lost issuer answers: [hardening record](protocol-0.5-lifecycle-hardening.md#lifecycle).
 
 - Every other transition is refused. A state never goes back.
 - **Parallel attempts are allowed.** After a lost lease, attempt B can start while A still runs. Their entries are independent. Which attempt counts for the job is decided by the job lease, as today.

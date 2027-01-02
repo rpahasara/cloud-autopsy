@@ -544,18 +544,23 @@ class StateTests(LedgerTests):
             acquisition, data = world.attempt()
             if state == "accepted":
                 world.ledger.accept(acquisition, data)
+            elif state == "abandoned":
+                world.ledger.abandon(acquisition)
         if state != "running":
             self.assertEqual(world.state(acquisition), state)
         return world, acquisition, data
 
     def test_the_states_and_transitions_are_the_approved_ones(self):
-        states = X.VECTORS["states"]
+        states, added = X.VECTORS["states"], X.LIFECYCLE["states"]
+        states = {"all": states["all"] + added["added"], "allowed": states["allowed"] + added["allowed"],
+                  "final": states["final"] + added["final"]}
         self.assertEqual(L.STATES, tuple(states["all"]))
         self.assertEqual(L.TRANSITIONS, {tuple(p) for p in states["allowed"]})
         self.assertEqual(L.FINAL_STATES, set(states["final"]))
+        self.assertFalse({(s, "abandoned") for s in added["never_from"]} & L.TRANSITIONS)
         for pair in itertools.product(states["all"], repeat=2):
             entry = L._Entry(None)
-            entry.state = pair[0]
+            entry.status = entry.status._replace(state=pair[0])
             with self.subTest(pair):
                 if list(pair) in states["allowed"]:
                     L.InvocationLedger._move(entry, pair[1])
@@ -567,8 +572,10 @@ class StateTests(LedgerTests):
 
     def test_every_call_in_every_state(self):
         """Which public call is possible in which state; every other one is refused and changes nothing."""
-        possible = {"run": {"opened"}, "accept": {"captured", "accepted"}, "failure": {"failed", "rejected"},
-                    "remove": {"accepted", "rejected", "failed"}, "receipt": set(L.STATES) - {"running"}}
+        possible = {"run": {"opened"}, "accept": {"captured", "accepted"},
+                    "failure": {"failed", "rejected", "abandoned"}, "abandon": {"opened", "captured"},
+                    "remove": {"accepted", "rejected", "failed", "abandoned"},
+                    "receipt": set(L.STATES) - {"running"}}
         for state, call in itertools.product(set(L.STATES) - {"running"}, possible):
             with self.subTest(state=state, call=call):
                 world, acquisition, data = self.entry(state)
@@ -586,7 +593,7 @@ class StateTests(LedgerTests):
         def during(request):
             a = request.acquisition_id
             found["state"] = world.state(a)
-            for name, args in (("run", ()), ("accept", (b"{}",)), ("failure", ()), ("remove", ())):
+            for name, args in (("run", ()), ("accept", (b"{}",)), ("failure", ()), ("remove", ()), ("abandon", ())):
                 found[name] = refusal(getattr(world.ledger, name), a, *args)
             found["after"] = world.state(a)
         world.executor.before = during
@@ -703,14 +710,18 @@ class StateTests(LedgerTests):
         self.assertEqual(world.state(acquisition), "captured")
         self.assertIsNotNone(world.ledger.accept(acquisition, data))
 
-    def test_an_abandoned_entry_keeps_its_place(self):
-        """An open limitation: the approved states have no way to give up an opened or a captured invocation."""
+    def test_an_unfinished_entry_keeps_its_place_until_it_is_abandoned_and_removed(self):
         world = X.World(max_entries=2)
         world.open()
         world.attempt()
         self.assertEqual(refusal(world.open).reason, "limit_exceeded")
         for acquisition in list(world.ledger._entries):
             self.assertIsNotNone(refusal(world.ledger.remove, acquisition))
+            world.ledger.abandon(acquisition)
+            self.assertEqual(refusal(world.open).reason, "limit_exceeded")  # abandoning alone frees nothing
+        for acquisition in list(world.ledger._entries):
+            world.ledger.remove(acquisition)
+        self.assertIsNotNone(world.accepted())
 
     def test_rejected_output_stays_rejected_with_the_same_refusal(self):
         bad = {"not json": b"{", "not utf-8": b"\xff", "not a result": b"{}", "empty": b"",
@@ -779,7 +790,7 @@ class StateTests(LedgerTests):
             lifetime.ledger.remove(acquisition)
         self.assertEqual(refusal(lifetime.open).reason, "limit_exceeded")
         for bad in (0, -1, True, 1.0, None, "5"):
-            for name in ("max_entries", "max_invocations"):
+            for name in ("max_entries", "max_invocations", "max_references"):
                 with self.assertRaises(ValueError):
                     X.World(**{name: bad})
 
@@ -787,7 +798,7 @@ class StateTests(LedgerTests):
         world = X.World()
         for value in (None, "", X.JOB_ID, 1, [], {}, b"x", ("a",)):
             for call, args in ((world.ledger.run, ()), (world.ledger.accept, (b"{}",)), (world.ledger.failure, ()),
-                               (world.ledger.receipt, ()), (world.ledger.remove, ())):
+                               (world.ledger.receipt, ()), (world.ledger.remove, ()), (world.ledger.abandon, ())):
                 self.assertEqual(refusal(call, value, *args).reason, "binding_inconsistent")
 
 
@@ -1304,14 +1315,14 @@ class PrivacyTests(LedgerTests):
                         lambda d: X.result(d, [dict(X.bucket("x"), type="canary.a.b")])):
             c, data = w.attempt(adapter=adapter)
             note(refusal(w.ledger.accept, c, data))
-        for target, name in ((w.issuer, "alter_issue"), (w.executor, "before"), (w.issuer, "alter_release")):
+        for target, name in (("issuer", "alter_issue"), ("executor", "before"), ("issuer", "alter_release")):
             def fail(*_args):
                 raise RuntimeError("canary")
-            setattr(target, name, fail)
+            setattr(w.executor if target == "executor" else w.issuer, name, fail)
             d = w.open()
             note(w.ledger.run(d))
             note(w.ledger.failure(d))
-            setattr(target, name, None)
+            w = world()  # the ledger of an issuer that gave no answer runs nothing any more
         w.issuer.session = {"owner": "canary"}
         e = w.open()
         note(w.ledger.run(e))
