@@ -34,6 +34,7 @@ def vector(name):
 
 
 VECTORS = vector("ca-invocation-0.5.json")
+LIFECYCLE = vector("ca-invocation-lifecycle-0.5.json")
 REGISTRY_DOCS = {k: vector(name) for k, name in VECTORS["registries"].items()}
 MANIFEST_DOCS = {k: vector(name) for k, name in VECTORS["manifests"].items()}
 REGISTRIES = {k: R3.from_document(doc) for k, doc in REGISTRY_DOCS.items()}
@@ -224,12 +225,13 @@ def encode(doc):
 # ------------------------------------------------------------------------------------- synthetic issuer, executor
 
 class SyntheticIssuer(L.CredentialIssuer):
-    """Invents one reference per invocation. ``alter`` hooks misrepresent its answers or its release records."""
+    """Invents one reference per invocation. ``alter`` hooks misrepresent its answers or its release records. With
+    ``fixed`` it really issues and releases that one reference, again and again, or what that function gives."""
 
     def __init__(self, prefix="ref"):
         self.numbers, self.lock = itertools.count(1), threading.Lock()
         self.prefix, self.requests, self.issued, self.log, self.revoked = prefix, [], {}, [], set()
-        self.session, self.alter_issue, self.alter_release = None, None, None
+        self.session, self.alter_issue, self.alter_release, self.fixed = None, None, None, None
 
     def issue(self, request):
         with self.lock:
@@ -238,7 +240,8 @@ class SyntheticIssuer(L.CredentialIssuer):
         document = json.loads(request.job_bytes)
         provider = document["adapter_id"].rsplit("-", 1)[1]
         session = sessions(BINDINGS[provider]) if self.session is None else self.session
-        answer = L.IssuedCredentials(f"{self.prefix}-{number:06d}", request.acquisition_id, request.job_digest,
+        answer = L.IssuedCredentials((self.fixed() if callable(self.fixed) else self.fixed) or
+                                     f"{self.prefix}-{number:06d}", request.acquisition_id, request.job_digest,
                                      request.tenant_id, session)
         self.issued[request.acquisition_id] = answer
         return self.alter_issue(answer) if self.alter_issue else answer

@@ -1,6 +1,6 @@
 # Protocol 0.5, registry 0.3 and the invocation ledger (Stage 3B-1, implementation record)
 
-**Status: IMPLEMENTED IN A DRAFT PULL REQUEST, SYNTHETIC ONLY. NOT INTEGRATED, NOT ACTIVATED.**
+**Status: INTEGRATED ON `main` AT `c6ce559` (PR #77, [integration record](protocol-0.5-lifecycle-hardening.md#integration77)), SYNTHETIC ONLY. NOT ACTIVATED.** R-1, R-9 and the meaning of `rejected` were decided or taken up afterwards: see the [lifecycle hardening](protocol-0.5-lifecycle-hardening.md). The rest of this document is kept as written before the integration.
 
 - **Authority.** The owner's "GO — Integrate PR #76 and implement Stage 3B-1" (2027-01-01). Phase A authorized the integration of PR #76 ([§1](#integration76)). Phase B authorized this increment. The GO approved D-1 to D-8, including the amended D-3, and the five details chosen in the [design](aws-stage3b-s3-design.md#decisions).
 - **Scope.** The provider-neutral foundation only: `ca-adapter-protocol/0.5`, `ca-resource-registry/0.3` and an in-memory invocation ledger, with two invented providers in the tests. No S3, Lambda or Azure adapter, no live call, no credential broker, no persistence, no dependency and no migration.

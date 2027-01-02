@@ -900,7 +900,8 @@ class SurfaceTests(unittest.TestCase):
                    if inspect.isfunction(f) and not n.startswith("_")}
         self.assertEqual(methods, {"open_invocation": ("job_document", "binding", "grant"), "run": ("acquisition_id",),
                                    "accept": ("acquisition_id", "data"), "failure": ("acquisition_id",),
-                                   "receipt": ("acquisition_id",), "remove": ("acquisition_id",)})
+                                   "receipt": ("acquisition_id",), "remove": ("acquisition_id",),
+                                   "abandon": ("acquisition_id",), "unfinished": (), "unaccounted": ()})
 
     def test_there_is_no_other_way_to_accept_a_result(self):
         for name in ("validate_result", "decode_result", "failed_result"):
@@ -936,9 +937,10 @@ class ActivationTests(unittest.TestCase):
         self.assertEqual(imports, {("protocol_v5.py", "registry_v3"), ("invocation_v5.py", "protocol_v5")})
 
     def test_the_new_modules_import_only_the_core_and_pure_standard_modules(self):
-        allowed = {"protocol_v5": {"base64", "sys", "dataclasses"},
+        allowed = {"protocol_v5": {"base64", "collections.abc", "dataclasses", "re", "sys", "types"},
                    "registry_v3": {"dataclasses", "threading", "contextlib"},
-                   "invocation_v5": {"hashlib", "re", "threading", "uuid", "dataclasses", "types"}}
+                   "invocation_v5": {"hashlib", "itertools", "re", "threading", "uuid", "dataclasses", "types",
+                                     "typing"}}
         for name, names in allowed.items():
             found = set()
             for node in ast.walk(ast.parse((CORE / f"{name}.py").read_bytes())):

@@ -1,0 +1,41 @@
+{
+  "contract": "invocation lifecycle of ca-adapter-protocol/0.5: abandonment and rejection, additional vectors",
+  "status": "PROVISIONAL synthetic vectors. They add to the states of ca-invocation-0.5.json, which stays unchanged: every state and transition listed there keeps its meaning. No digest or identity depends on them.",
+  "states": {
+    "added": [
+      "abandoned"
+    ],
+    "allowed": [
+      [
+        "opened",
+        "abandoned"
+      ],
+      [
+        "captured",
+        "abandoned"
+      ]
+    ],
+    "final": [
+      "abandoned"
+    ],
+    "never_from": [
+      "running"
+    ]
+  },
+  "rejections": {
+    "evidence_invalid": "the captured bytes are not a valid result for the job",
+    "association_broken": "issued, released and used reference and the release record do not belong to this invocation alone",
+    "boundary_failed": "the trusted configuration, profile or session was refused or could not be validated"
+  },
+  "platform_failure": {
+    "gap_reasons_used": [
+      "adapter_error",
+      "limit_reached",
+      "timeout"
+    ],
+    "provider_failure": "not_established"
+  },
+  "limits": {
+    "max_releases": 16
+  }
+}
