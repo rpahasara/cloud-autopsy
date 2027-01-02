@@ -926,15 +926,18 @@ class ActivationTests(unittest.TestCase):
     def test_0_5_is_used_by_its_own_modules_and_by_nothing_else(self):
         own = {"core/protocol_v5.py", "core/registry_v3.py", "core/invocation_v5.py"}
         self.assertEqual(self.users("invocation_v5"), {"core/protocol_v5.py"})  # its documentation only
-        self.assertEqual(self.users("protocol_v5"), {"core/invocation_v5.py"})
-        self.assertEqual(self.users("registry_v3"), {"core/protocol_v5.py"})
-        self.assertEqual(self.users("ca-adapter-protocol/0.5"), own)
+        # Stage 3B-2 GO: the inactive S3 profile and adapter are the first users; still exact sets.
+        s3_profile, s3_adapter = "app/aws_profile_s3.py", "worker/adapters/aws_adapter/adapter_s3.py"
+        self.assertEqual(self.users("protocol_v5"), {"core/invocation_v5.py", s3_profile})
+        self.assertEqual(self.users("registry_v3"), {"core/protocol_v5.py", s3_profile})
+        self.assertEqual(self.users("ca-adapter-protocol/0.5"), own | {s3_adapter})
         self.assertEqual(self.users("ca-resource-registry/0.3"), {"core/protocol_v5.py", "core/registry_v3.py"})
         imports = {(p.name, n) for p in (REPO / "src").rglob("*.py") for node in ast.walk(ast.parse(p.read_bytes()))
                    if isinstance(node, (ast.Import, ast.ImportFrom)) for a in node.names
                    for n in MODULES if n in (a.name.rsplit(".", 1)[-1], (getattr(node, "module", None) or "")
                                              .rsplit(".", 1)[-1])}
-        self.assertEqual(imports, {("protocol_v5.py", "registry_v3"), ("invocation_v5.py", "protocol_v5")})
+        self.assertEqual(imports, {("protocol_v5.py", "registry_v3"), ("invocation_v5.py", "protocol_v5"),
+                                   ("aws_profile_s3.py", "registry_v3"), ("aws_profile_s3.py", "protocol_v5")})
 
     def test_the_new_modules_import_only_the_core_and_pure_standard_modules(self):
         allowed = {"protocol_v5": {"base64", "collections.abc", "dataclasses", "re", "sys", "types"},

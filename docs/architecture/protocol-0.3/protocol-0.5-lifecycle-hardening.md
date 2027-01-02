@@ -1,6 +1,6 @@
 # Invocation lifecycle of protocol 0.5: hardening record, with the PR #77 integration record
 
-**Status: IMPLEMENTED IN A DRAFT PULL REQUEST, SYNTHETIC ONLY. NOT INTEGRATED, NOT ACTIVATED.**
+**Status: INTEGRATED ON `main` AT `ebdc29a` (PR #78, [integration record](aws-stage3b2-s3-implementation.md#integration78)), SYNTHETIC ONLY. NOT ACTIVATED.** The owner decided on the recovery proposal afterwards ([§5a](#disposition)). The rest of this document is kept as written before the integration.
 
 - **Authority.** The owner's "GO — Integrate PR #77 and harden the protocol 0.5 invocation lifecycle" (2027-01-01). Phase A authorized the integration of PR #77 ([§1](#integration77)). Phase B authorized this hardening.
 - **Owner decisions.** An unfinished invocation can be abandoned explicitly. `rejected` covers invalid captured evidence, a broken association and a failed validation of the trusted boundary. Not being able to validate is no evidence that the provider failed.
@@ -14,7 +14,7 @@
 3. Text of exceptions raised by a trusted profile no longer leaves the host.
 4. **Recovery from a lost answer needs a wider issuer contract.** It is proposed in [§5](#proposal) and not implemented. This is the decision the owner is asked for.
 
-Contents: [1 PR #77 integration](#integration77) · [2 Findings](#findings) · [3 Lifecycle](#lifecycle) · [4 Rules](#rules) · [5 Proposal to the owner](#proposal) · [6 Tests](#tests) · [7 Independent review](#review) · [8 Baselines](#baselines) · [9 Limitations](#limits) · [10 Open points](#open)
+Contents: [1 PR #77 integration](#integration77) · [2 Findings](#findings) · [3 Lifecycle](#lifecycle) · [4 Rules](#rules) · [5 Proposal to the owner](#proposal) · [5a Owner disposition](#disposition) · [6 Tests](#tests) · [7 Independent review](#review) · [8 Baselines](#baselines) · [9 Limitations](#limits) · [10 Open points](#open)
 
 ## <a id="integration77"></a>1. PR #77 integration record (Stage 3B-1)
 
@@ -108,6 +108,25 @@ An earlier version of this change asked `releases` again later. The independent 
 | E. The issuer guarantees that no reference is ever issued twice | Uniqueness for the issuer's whole lifetime | A gap would no longer matter, but the ledger could not check the guarantee |
 
 Until such a decision, option A applies. Option C touches the interface between ledger and broker. It should be reviewed together with the credential broker and needs its own GO.
+
+## <a id="disposition"></a>5a. Owner disposition (2027-01-02)
+
+**Option C is approved in principle as the future recovery design. Its implementation is not authorized.** Option A, the implemented rule, stays in force: an unaccounted reference stops the ledger.
+
+Required before any real credential issuer is connected:
+
+| ID | Requirement | Today |
+|---|---|---|
+| RC-1 | Authoritative credential-release records for each invocation | Synthetic records, read once after the run |
+| RC-2 | An explicit difference between "nothing was issued" and "unknown whether something was issued" | Only `None` says that nothing was issued. Everything else that is not legible is unknown |
+| RC-3 | All unresolved references are reconciled in one atomic step | Not implemented |
+| RC-4 | Protection against late and contradictory release records | Not implemented. Records are read only once |
+| RC-5 | Every reservation of an identifier or credential reference is kept | Kept within one ledger. Lost when the process ends |
+| RC-6 | The surviving concurrency mutation is tested deterministically (the claim of an invocation made outside the lock, [§6](#tests)) | Open. No test detects it |
+
+- **Unknown or contradictory evidence leaves the ledger stopped.**
+- **Replacing or resetting the ledger must not be used to get around the protection of real credential references.** A new ledger knows none of the used references. [§5](#proposal) calls it the only way on; that is acceptable with synthetic references only.
+- The collector and browser test failures of the PR #78 regression are tracked separately, in issues [79](https://github.com/rpahasara/cloud-autopsy/issues/79) and [80](https://github.com/rpahasara/cloud-autopsy/issues/80). Their causes are not proven.
 
 ## <a id="tests"></a>6. Tests
 
@@ -210,7 +229,7 @@ The full sequential regression, pull-request CI and manual CI run on the final c
 
 ## <a id="open"></a>10. Open points
 
-- **Owner decision:** the option in [§5](#proposal).
+- **Owner decision:** the option in [§5](#proposal). Decided on 2027-01-02, see [§5a](#disposition).
 - **Not authorized and not done:** merging, the S3 adapter (3B-2), Lambda, Azure, live access, credential broker changes, persistence, and runtime, worker, scheduler or agent activation.
 - **Open reviews and gates.** Security, privacy, provider and architecture reviews; CA-DEC-006, 009 and 010 (Proposed); G11, G12 and G13; BL-2 to BL-6 of the [design](aws-stage3b-s3-design.md#decisions).
 - **Unexplained failure.** The product-kit job of manual run 53109662176 stays a failure without a known cause ([issue 75](https://github.com/rpahasara/cloud-autopsy/issues/75)).
