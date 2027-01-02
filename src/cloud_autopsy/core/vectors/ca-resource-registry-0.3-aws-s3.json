@@ -1,0 +1,50 @@
+{
+  "contract_version": "ca-resource-registry/0.3",
+  "registry_id": "aws-s3-registry",
+  "types": [
+    {
+      "type": "aws.s3.bucket",
+      "provider": "aws",
+      "native_type": "AWS::S3::Bucket",
+      "category": "storage",
+      "identity": {
+        "native_id": "Name",
+        "kind": "name",
+        "case": "sensitive",
+        "sub_scope": null,
+        "scope": "owner",
+        "generation": {
+          "source": "host",
+          "rule": "acquisition-scoped/0.1"
+        }
+      },
+      "native_schema": "aws:s3#Bucket",
+      "normalized_attributes": [
+        {
+          "name": "bucket_region",
+          "path": "BucketRegion",
+          "type": "string"
+        }
+      ],
+      "sensitive_fields": [
+        {
+          "path": "BucketArn",
+          "handling": "drop"
+        },
+        {
+          "path": "CreationDate",
+          "handling": "drop"
+        }
+      ],
+      "relationships": [],
+      "capabilities": {
+        "declared": [
+          "inventory"
+        ]
+      },
+      "acquisition": [
+        "aws.s3_list_buckets"
+      ]
+    }
+  ]
+}

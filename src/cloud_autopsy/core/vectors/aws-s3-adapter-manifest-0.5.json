@@ -1,0 +1,55 @@
+{
+  "contract_version": "ca-adapter-protocol/0.5",
+  "kind": "adapter-manifest",
+  "adapter_id": "aws-s3",
+  "adapter_version": "0.1.0",
+  "provider": "aws",
+  "partitions": [
+    "aws"
+  ],
+  "registry": {
+    "registry_id": "aws-s3-registry",
+    "registry_digest": "ca-jcs-profile-sha256/0.1-provisional:52070392045b31b8ee4e080d8634e68bc5d0bf251b66dad73518f37e6aac1431"
+  },
+  "resource_types": [
+    "aws.s3.bucket"
+  ],
+  "operations": [
+    "aws.s3_list_buckets"
+  ],
+  "required_permissions": [
+    "s3:ListAllMyBuckets"
+  ],
+  "event_sources": [],
+  "limits": {
+    "max_resources": 5000,
+    "max_output_bytes": 1048576,
+    "max_runtime_ms": 120000
+  },
+  "sensitive_fields": [
+    "aws.s3.bucket#BucketArn",
+    "aws.s3.bucket#CreationDate"
+  ],
+  "dependencies": [
+    "python-stdlib"
+  ],
+  "acquisition_scopes": [
+    "cluster"
+  ],
+  "operation_permissions": {
+    "aws.s3_list_buckets": [
+      "s3:ListAllMyBuckets"
+    ]
+  },
+  "evidence_sources": [],
+  "capabilities": {
+    "aws.s3.bucket": {
+      "changes": [],
+      "health": [],
+      "inventory": [
+        "aws.s3_list_buckets"
+      ],
+      "relationships": []
+    }
+  }
+}
